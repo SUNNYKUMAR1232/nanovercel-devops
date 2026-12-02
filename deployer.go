@@ -805,6 +805,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		finalStage = "failed"
 	}
 	updateRecord(finalStage, status, commit, fin, true)
+	invalidateHostCaches()
 	stream.finish(status)
 }
 

@@ -12,10 +12,43 @@ import (
 	"time"
 )
 
+type projectHealthSnapshot struct {
+	state     string
+	httpCode  int
+	latencyMs int64
+	updatedAt time.Time
+}
+
 var (
 	historyMu sync.RWMutex
 	history   []MetricSample
+
+	statsCacheMu     sync.Mutex
+	cachedDisk       []DiskEntry
+	cachedDiskAt     time.Time
+	cachedPostgres   map[string]any
+	cachedPostgresAt time.Time
+	cachedTunnel     TunnelStatus
+	cachedTunnelAt   time.Time
+	cachedSvc        = map[string]struct {
+		active bool
+		at     time.Time
+	}{}
+	cachedHealth = map[string]projectHealthSnapshot{}
 )
+
+func invalidateHostCaches() {
+	statsCacheMu.Lock()
+	defer statsCacheMu.Unlock()
+	cachedDiskAt = time.Time{}
+	cachedPostgresAt = time.Time{}
+	cachedTunnelAt = time.Time{}
+	cachedSvc = map[string]struct {
+		active bool
+		at     time.Time
+	}{}
+	cachedHealth = map[string]projectHealthSnapshot{}
+}
 
 func getSystemMetrics() SystemMetrics {
 	host, _ := os.Hostname()
@@ -80,14 +113,64 @@ func getSystemMetrics() SystemMetrics {
 		}
 	}
 
-	m.PostgresUp = isSystemdActive("postgresql")
-	m.CaddyUp = isSystemdActive("caddy")
+	m.PostgresUp = isSystemdActiveCached("postgresql", 12*time.Second)
+	m.CaddyUp = isSystemdActiveCached("caddy", 12*time.Second)
 	return m
 }
 
 func isSystemdActive(service string) bool {
 	out, err := exec.Command("systemctl", "is-active", service).Output()
 	return err == nil && strings.TrimSpace(string(out)) == "active"
+}
+
+func isSystemdActiveCached(service string, ttl time.Duration) bool {
+	statsCacheMu.Lock()
+	entry, ok := cachedSvc[service]
+	if ok && time.Since(entry.at) < ttl {
+		statsCacheMu.Unlock()
+		return entry.active
+	}
+	statsCacheMu.Unlock()
+
+	active := isSystemdActive(service)
+	statsCacheMu.Lock()
+	cachedSvc[service] = struct {
+		active bool
+		at     time.Time
+	}{active: active, at: time.Now()}
+	statsCacheMu.Unlock()
+	return active
+}
+
+func checkServiceHealthCached(p Project) (string, int, int64) {
+	statsCacheMu.Lock()
+	snap, ok := cachedHealth[p.ID]
+	if ok && time.Since(snap.updatedAt) < 10*time.Second {
+		statsCacheMu.Unlock()
+		return snap.state, snap.httpCode, snap.latencyMs
+	}
+	statsCacheMu.Unlock()
+
+	st, code, lat := checkServiceHealth(p)
+	statsCacheMu.Lock()
+	cachedHealth[p.ID] = projectHealthSnapshot{state: st, httpCode: code, latencyMs: lat, updatedAt: time.Now()}
+	statsCacheMu.Unlock()
+	return st, code, lat
+}
+
+func checkAllProjectsHealth(projects []Project) []projectHealthSnapshot {
+	results := make([]projectHealthSnapshot, len(projects))
+	var wg sync.WaitGroup
+	for i, p := range projects {
+		wg.Add(1)
+		go func(idx int, proj Project) {
+			defer wg.Done()
+			st, code, lat := checkServiceHealthCached(proj)
+			results[idx] = projectHealthSnapshot{state: st, httpCode: code, latencyMs: lat}
+		}(i, p)
+	}
+	wg.Wait()
+	return results
 }
 
 func checkServiceHealth(p Project) (string, int, int64) {
@@ -152,6 +235,57 @@ func getHistory() []MetricSample {
 	historyMu.RLock()
 	defer historyMu.RUnlock()
 	return append([]MetricSample(nil), history...)
+}
+
+func getCachedDiskBreakdown() []DiskEntry {
+	statsCacheMu.Lock()
+	if len(cachedDisk) > 0 && time.Since(cachedDiskAt) < 60*time.Second {
+		out := append([]DiskEntry(nil), cachedDisk...)
+		statsCacheMu.Unlock()
+		return out
+	}
+	statsCacheMu.Unlock()
+
+	fresh := getDiskBreakdown()
+	statsCacheMu.Lock()
+	cachedDisk = append([]DiskEntry(nil), fresh...)
+	cachedDiskAt = time.Now()
+	statsCacheMu.Unlock()
+	return fresh
+}
+
+func getCachedPostgresOverview() map[string]any {
+	statsCacheMu.Lock()
+	if cachedPostgres != nil && time.Since(cachedPostgresAt) < 60*time.Second {
+		out := cachedPostgres
+		statsCacheMu.Unlock()
+		return out
+	}
+	statsCacheMu.Unlock()
+
+	fresh := getPostgresOverview()
+	statsCacheMu.Lock()
+	cachedPostgres = fresh
+	cachedPostgresAt = time.Now()
+	statsCacheMu.Unlock()
+	return fresh
+}
+
+func getCachedTunnelStatus() TunnelStatus {
+	statsCacheMu.Lock()
+	if time.Since(cachedTunnelAt) < 30*time.Second {
+		out := cachedTunnel
+		statsCacheMu.Unlock()
+		return out
+	}
+	statsCacheMu.Unlock()
+
+	fresh := getTunnelStatus()
+	statsCacheMu.Lock()
+	cachedTunnel = fresh
+	cachedTunnelAt = time.Now()
+	statsCacheMu.Unlock()
+	return fresh
 }
 
 func getDiskBreakdown() []DiskEntry {

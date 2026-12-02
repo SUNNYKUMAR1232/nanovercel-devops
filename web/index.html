@@ -7,27 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-          },
-          colors: {
-            canvas: '#09090b',
-            surface: '#111114',
-            elevated: '#16161a',
-            accent: '#7c3aed',
-            accentSoft: '#a78bfa',
-          }
-        }
-      }
-    };
-  </script>
+  <link rel="stylesheet" href="styles.css" />
   <style>
     :root { color-scheme: dark; }
     body {
@@ -1142,24 +1122,50 @@
         <polyline fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />`;
     }
 
+    let isRefreshing = false;
+    const lastSig = { projects: '', deployments: '', pg: '', disk: '', inc: '', tunnel: '' };
+
     async function refreshAll(manual = false) {
+      if (isRefreshing && !manual) return;
+      isRefreshing = true;
       try {
         const data = await api('/api/metrics');
         stateCache = data;
         renderTelemetryStrip(data);
-        renderInfraMetrics(data);
-        renderProjects(data.projects || []);
-        renderDeployments(data.deployments || []);
-        renderAppSelectors(data.projects || []);
-        renderTerminalDirs(data.projects || []);
-        renderPostgres(data.postgres || {});
-        renderDisk(data.diskBreakdown || []);
-        renderIncidents(data.incidents || []);
-        renderTunnel(data.tunnel || {});
+        if (activeTab === 'infra' || manual) renderInfraMetrics(data);
+
+        const pSig = JSON.stringify((data.projects || []).map(p => [p.id, p.serviceState, p.httpCode, p.latencyMs, p.lastCommit, p.lastStatus, p.autoHeal, p.publicUrl, p.isPrimary, p.role, p.stack, p.rootDir, p.apiBackendId]));
+        if (manual || pSig !== lastSig.projects) {
+          lastSig.projects = pSig;
+          renderProjects(data.projects || []);
+          renderAppSelectors(data.projects || []);
+          renderTerminalDirs(data.projects || []);
+        }
+
+        const dSig = JSON.stringify((data.deployments || []).map(d => [d.id, d.status, d.stage, d.finishedAt]));
+        if (manual || dSig !== lastSig.deployments) {
+          lastSig.deployments = dSig;
+          renderDeployments(data.deployments || []);
+        }
+
+        const pgSig = JSON.stringify(data.postgres || {});
+        if (manual || pgSig !== lastSig.pg) { lastSig.pg = pgSig; renderPostgres(data.postgres || {}); }
+
+        const dkSig = JSON.stringify(data.diskBreakdown || []);
+        if (manual || dkSig !== lastSig.disk) { lastSig.disk = dkSig; renderDisk(data.diskBreakdown || []); }
+
+        const inSig = JSON.stringify(data.incidents || []);
+        if (manual || inSig !== lastSig.inc) { lastSig.inc = inSig; renderIncidents(data.incidents || []); }
+
+        const tuSig = JSON.stringify(data.tunnel || {});
+        if (manual || tuSig !== lastSig.tunnel) { lastSig.tunnel = tuSig; renderTunnel(data.tunnel || {}); }
+
         syncBuildDrawerWithState(data.deployments || []);
         if (manual) toast('Telemetry refreshed', 'ok');
       } catch (e) {
         if (manual && e.message !== 'Unauthorized') toast(e.message, 'error');
+      } finally {
+        isRefreshing = false;
       }
     }
 
@@ -1661,7 +1667,7 @@
       }
     });
 
-    function showDeployLog(d) {
+    async function showDeployLog(d) {
       stopStream();
       document.getElementById('log-title').textContent = `Build ${d.id} (${d.projectId})`;
       const st = document.getElementById('log-status');
@@ -1670,8 +1676,21 @@
         d.status === 'ready' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
       }`;
       const out = document.getElementById('log-output');
-      out.textContent = d.log || '(empty log)';
-      out.scrollTop = out.scrollHeight;
+      if (d.log) {
+        out.textContent = d.log;
+        out.scrollTop = out.scrollHeight;
+        return;
+      }
+      out.textContent = 'Loading build log...';
+      try {
+        const res = await api(`/api/deployments/log?id=${encodeURIComponent(d.id)}`);
+        const logText = res?.deployment?.log || '(empty log)';
+        d.log = logText;
+        out.textContent = logText;
+        out.scrollTop = out.scrollHeight;
+      } catch (e) {
+        out.textContent = `Failed to load log: ${e.message}`;
+      }
     }
 
     function streamSelectedAppLogs() {
@@ -2916,11 +2935,24 @@ curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/ma
         showLogin();
       }
 
-      setInterval(() => {
-        if (!document.getElementById('app-view').classList.contains('hidden')) {
+      function scheduleNextPoll() {
+        const hasBuilding = (stateCache.deployments || []).some(d => d.status === 'building');
+        setTimeout(() => {
+          if (!document.hidden && !document.getElementById('app-view').classList.contains('hidden')) {
+            refreshAll().finally(scheduleNextPoll);
+          } else {
+            scheduleNextPoll();
+          }
+        }, hasBuilding ? 3000 : 10000);
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !document.getElementById('app-view').classList.contains('hidden')) {
           refreshAll();
         }
-      }, 5000);
+      });
+
+      scheduleNextPoll();
     })();
   </script>
 </body>

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"compress/gzip"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,7 +23,7 @@ import (
 	"time"
 )
 
-//go:embed web/index.html install.sh
+//go:embed web/index.html web/styles.css install.sh
 var webFS embed.FS
 
 var (
@@ -251,6 +252,17 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("/styles.css", func(w http.ResponseWriter, r *http.Request) {
+		b, err := webFS.ReadFile("web/styles.css")
+		if err != nil {
+			http.Error(w, "Styles missing", 404)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(b)
+	})
+
 	mux.HandleFunc("/install.sh", func(w http.ResponseWriter, r *http.Request) {
 		b, err := webFS.ReadFile("install.sh")
 		if err != nil {
@@ -315,8 +327,15 @@ func main() {
 
 	mux.HandleFunc("/api/metrics", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		m := getSystemMetrics()
-		tunnel := getTunnelStatus()
+		tunnel := getCachedTunnelStatus()
 		mu.RLock()
+		projsSnapshot := append([]Project(nil), appState.Projects...)
+		rawDeps := append([]DeploymentRecord(nil), appState.Deployments...)
+		incs := append([]IncidentRecord(nil), appState.Incidents...)
+		mu.RUnlock()
+
+		healthSnaps := checkAllProjectsHealth(projsSnapshot)
+
 		type ProjectStatus struct {
 			Project
 			ServiceState string `json:"serviceState"`
@@ -326,10 +345,10 @@ func main() {
 			PathURL      string `json:"pathUrl"`
 			IsPrimary    bool   `json:"isPrimary"`
 		}
-		list := make([]ProjectStatus, 0, len(appState.Projects))
+		list := make([]ProjectStatus, 0, len(projsSnapshot))
 		baseTunnel := strings.TrimRight(tunnel.PublicURL, "/")
-		for idx, p := range appState.Projects {
-			st, code, lat := checkServiceHealth(p)
+		for idx, p := range projsSnapshot {
+			h := healthSnaps[idx]
 			isPrimary := idx == 0
 			pathUrl := ""
 			if baseTunnel != "" {
@@ -352,26 +371,30 @@ func main() {
 			}
 			list = append(list, ProjectStatus{
 				Project:      p,
-				ServiceState: st,
-				HTTPCode:     code,
-				LatencyMs:    lat,
+				ServiceState: h.state,
+				HTTPCode:     h.httpCode,
+				LatencyMs:    h.latencyMs,
 				PublicURL:    pubUrl,
 				PathURL:      pathUrl,
 				IsPrimary:    isPrimary,
 			})
 		}
-		deps := append([]DeploymentRecord(nil), appState.Deployments...)
-		incs := append([]IncidentRecord(nil), appState.Incidents...)
-		mu.RUnlock()
+
+		// Strip bulky build logs from /api/metrics; clients fetch full log on demand via /api/deployments/log
+		depsSummary := make([]DeploymentRecord, len(rawDeps))
+		for i, d := range rawDeps {
+			d.Log = ""
+			depsSummary[i] = d
+		}
 
 		writeJSON(w, 200, map[string]any{
 			"metrics":       m,
 			"history":       getHistory(),
 			"projects":      list,
-			"deployments":   deps,
+			"deployments":   depsSummary,
 			"incidents":     incs,
-			"postgres":      getPostgresOverview(),
-			"diskBreakdown": getDiskBreakdown(),
+			"postgres":      getCachedPostgresOverview(),
+			"diskBreakdown": getCachedDiskBreakdown(),
 			"tunnel":        tunnel,
 		})
 	}))
@@ -809,6 +832,29 @@ func main() {
 		}
 	}))
 
+	mux.HandleFunc("/api/deployments/log", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		depID := strings.TrimSpace(r.URL.Query().Get("id"))
+		if depID == "" {
+			writeJSON(w, 400, map[string]string{"error": "Missing deployment id"})
+			return
+		}
+		mu.RLock()
+		var found *DeploymentRecord
+		for i := range appState.Deployments {
+			if appState.Deployments[i].ID == depID {
+				cp := appState.Deployments[i]
+				found = &cp
+				break
+			}
+		}
+		mu.RUnlock()
+		if found == nil {
+			writeJSON(w, 404, map[string]string{"error": "Deployment not found"})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"deployment": found})
+	}))
+
 	mux.HandleFunc("/api/deployments/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method not allowed", 405)
@@ -1001,6 +1047,7 @@ func main() {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
+		invalidateHostCaches()
 		writeJSON(w, 201, map[string]any{"backup": b, "backups": listBackups()})
 	}))
 
@@ -1035,6 +1082,7 @@ func main() {
 				writeJSON(w, 500, map[string]any{"error": err.Error(), "tunnel": st})
 				return
 			}
+			invalidateHostCaches()
 			writeJSON(w, 200, map[string]any{"ok": true, "tunnel": st})
 			return
 		}
@@ -1049,11 +1097,12 @@ func main() {
 			return
 		}
 		out := cleanupStorage()
+		invalidateHostCaches()
 		writeJSON(w, 200, map[string]any{
 			"ok":            true,
 			"output":        out,
 			"metrics":       getSystemMetrics(),
-			"diskBreakdown": getDiskBreakdown(),
+			"diskBreakdown": getCachedDiskBreakdown(),
 		})
 	}))
 
@@ -1088,5 +1137,42 @@ func main() {
 	})
 
 	log.Printf("NanoVercel DevOps Engine listening on %s", listenAddr)
-	log.Fatal(http.ListenAndServe(listenAddr, mux))
+	log.Fatal(http.ListenAndServe(listenAddr, withGzip(mux)))
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gw *gzip.Writer
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	return g.gw.Write(p)
+}
+
+func (g *gzipResponseWriter) Flush() {
+	_ = g.gw.Flush()
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func withGzip(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+			strings.Contains(r.URL.Path, "/stream") ||
+			r.URL.Path == "/api/terminal/exec" ||
+			r.URL.Path == "/api/backups/download" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Add("Vary", "Accept-Encoding")
+		gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		defer gz.Close()
+		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w, gw: gz}, r)
+	})
 }
