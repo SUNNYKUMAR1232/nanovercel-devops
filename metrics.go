@@ -91,6 +91,27 @@ func isSystemdActive(service string) bool {
 }
 
 func checkServiceHealth(p Project) (string, int, int64) {
+	client := &http.Client{Timeout: 3 * time.Second}
+	if isStaticStack(p.Stack) {
+		serveDir, err := resolveServeDir(p)
+		if err != nil {
+			return "invalid-dir", 0, 0
+		}
+		if info, err := os.Stat(serveDir); err != nil || !info.IsDir() {
+			return "missing", 0, 0
+		}
+		httpCode := 0
+		var latencyMs int64
+		start := time.Now()
+		resp, err := client.Get(fmt.Sprintf("http://127.0.0.1/app/%s/", p.ID))
+		if err == nil {
+			latencyMs = time.Since(start).Milliseconds()
+			httpCode = resp.StatusCode
+			_ = resp.Body.Close()
+		}
+		return "static", httpCode, latencyMs
+	}
+
 	statusOut, err := exec.Command("systemctl", "is-active", p.ServiceName).Output()
 	state := strings.TrimSpace(string(statusOut))
 	if err != nil && state == "" {
@@ -98,10 +119,11 @@ func checkServiceHealth(p Project) (string, int, int64) {
 	}
 	httpCode := 0
 	var latencyMs int64
-	client := &http.Client{Timeout: 3 * time.Second}
-	healthPath := p.HealthPath
+	healthPath := strings.TrimSpace(p.HealthPath)
 	if healthPath == "" {
 		healthPath = "/"
+	} else if !strings.HasPrefix(healthPath, "/") {
+		healthPath = "/" + healthPath
 	}
 	start := time.Now()
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s", p.Port, healthPath))
@@ -159,7 +181,7 @@ func startWatchdog() {
 			mu.RUnlock()
 
 			for _, p := range projs {
-				if !p.AutoHeal || p.LastStatus != "ready" {
+				if !p.AutoHeal || p.LastStatus != "ready" || isStaticStack(p.Stack) {
 					continue
 				}
 				st, code, _ := checkServiceHealth(p)

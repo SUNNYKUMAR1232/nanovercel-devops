@@ -19,13 +19,36 @@ A single-binary Go (`<15 MB` RAM) Vercel-like DevOps Host Engine built specifica
 
 ## Capabilities
 
-- **Multi-Stack Deployments:** Presets for Next.js (Standalone Compressed), Node.js, Python FastAPI/Uvicorn, Go binaries, and Static sites.
+- **Frontend, Backend & Fullstack Deployments:** Presets for Next.js (`nextjs-standalone`), React / Vite / Vue Static SPAs (`frontend-static` at `0 MB` RAM via Caddy), Node.js / Express (`node`), Python FastAPI/Uvicorn (`python`), and Go (`go`).
+- **Monorepo `rootDir` Support:** Deploy multiple services from one repository by targeting subdirectories (e.g., `frontend`, `backend`, `apps/api`).
+- **Zero-CORS `/api/*` Proxy Linking:** Link a `frontend` or `fullstack` app to a `backend` service via `apiBackendId` so Caddy routes `/api/*` straight to the backend's internal port on the same origin.
 - **1-Click Rollbacks & GitHub Webhooks:** Roll back to any deployed commit hash or wire `/api/webhook/<projectId>?key=...` for push-to-deploy.
 - **Watchdog & Auto-Heal:** Checks systemd + HTTP status every `15s`; automatically restarts crashed services and logs incident history.
 - **Real-Time SSE Logs & Metrics Sparklines:** Stream live `journalctl -f` logs directly in the browser alongside RAM/CPU load sparklines.
 - **PostgreSQL Ops & Backups:** Inspect DB sizes, take on-demand `.sql.gz` `pg_dump` snapshots, and download backups directly.
 - **Storage Optimizer:** Post-deploy pruning + on-demand **Clean Storage** button (`npm`/`.next/cache`/`apt`/journal vacuuming) + directory breakdown.
 - **Zero-Config SSL & Domains:** Automatic Caddy reverse-proxy + Let's Encrypt HTTPS configuration via UI.
+
+---
+
+## Frontend, Backend & Monorepo Deployments
+
+NanoVercel supports fullstack apps as well as split Frontend + Backend architectures (from separate repositories or a single monorepo):
+
+### 1. Frontend Static SPA (`frontend-static` — `0 MB` RAM Hosting)
+- Ideal for React, Vite, Vue, Svelte, or static SPAs.
+- Runs your build command (e.g. `npm install --no-audit --no-fund && npm run build && rm -rf node_modules`), requires **no internal port** (`port: 0`) and **no `startCmd`**, and consumes **0 MB runtime RAM**.
+- Caddy serves the built **Publish Directory** (`publishDir`, default `dist`, or `build` / `out` / `.`) directly from disk with SPA fallback (`try_files {path} /index.html`).
+- Status shows `LIVE · 200 · <ms>ms` when Caddy serves HTTP `200–399` (`serviceState: "static"`).
+
+### 2. Monorepo `rootDir` Support
+- Set **Monorepo Root Dir (`rootDir`)** (e.g., `frontend`, `backend`, `apps/web`, `apps/api`) when registering or editing an app.
+- Git clones/pulls the repository once per project, while `.env` files, build commands, and `systemd` service `WorkingDirectory` execute inside `<appDir>/<rootDir>`.
+
+### 3. Linked Frontend ↔ Backend `/api/*` Zero-CORS Proxying
+- Assign each app a **Service Role** (`frontend`, `backend`, or `fullstack`) for clean filtering and architecture visibility.
+- On any `frontend` or `fullstack` project, choose a target backend in **Proxy `/api/*` to Backend (`apiBackendId`)**.
+- Caddy automatically rewrites `/api/*` on the frontend's public domain (and Primary `/`) directly to `127.0.0.1:<backendPort>`, eliminating CORS preflights and cross-origin cookie issues in production.
 
 ---
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -130,9 +131,116 @@ func pruneOldStreamsLocked(keepIDs map[string]struct{}) {
 	}
 }
 
+// isStaticStack reports whether a project stack is served directly by Caddy without a runtime process.
+func isStaticStack(stack string) bool {
+	return stack == "frontend-static" || stack == "static"
+}
+
+// safeJoinSubdir resolves a relative subdirectory under baseDir while rejecting path traversal.
+func safeJoinSubdir(baseDir, sub string) (string, error) {
+	base := filepath.Clean(strings.TrimSpace(baseDir))
+	if base == "" || base == "." {
+		return "", fmt.Errorf("base directory is empty")
+	}
+	rel := strings.TrimSpace(sub)
+	if rel == "" || rel == "." {
+		return base, nil
+	}
+	if strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "\\") {
+		return "", fmt.Errorf("directory path %q must be relative", sub)
+	}
+	normalized := strings.ReplaceAll(rel, "\\", "/")
+	for _, seg := range strings.Split(normalized, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("directory path %q cannot contain '..'", sub)
+		}
+	}
+	cleanRel := filepath.Clean(filepath.FromSlash(normalized))
+	if filepath.IsAbs(cleanRel) || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("directory path %q escapes base directory", sub)
+	}
+	joined := filepath.Join(base, cleanRel)
+	relCheck, err := filepath.Rel(base, joined)
+	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("directory path %q escapes base directory", sub)
+	}
+	return joined, nil
+}
+
+// resolveWorkDir returns the sanitized monorepo working directory inside p.AppDir.
+func resolveWorkDir(p Project) (string, error) {
+	return safeJoinSubdir(p.AppDir, p.RootDir)
+}
+
+// resolveServeDir returns the sanitized static publish directory inside the project's workDir.
+func resolveServeDir(p Project) (string, error) {
+	workDir, err := resolveWorkDir(p)
+	if err != nil {
+		return "", err
+	}
+	pub := strings.TrimSpace(p.PublishDir)
+	if pub == "" {
+		if p.Stack == "frontend-static" {
+			pub = "dist"
+		} else {
+			pub = "."
+		}
+	}
+	return safeJoinSubdir(workDir, pub)
+}
+
+func findBackendPort(projects []Project, backendID string) (int, bool) {
+	id := strings.TrimSpace(backendID)
+	if id == "" {
+		return 0, false
+	}
+	for _, p := range projects {
+		if p.ID == id && !isStaticStack(p.Stack) && p.Port > 0 {
+			return p.Port, true
+		}
+	}
+	return 0, false
+}
+
+func writeCaddyLeaf(sb *strings.Builder, indent string, p Project) error {
+	if isStaticStack(p.Stack) {
+		serveDir, err := resolveServeDir(p)
+		if err != nil {
+			return err
+		}
+		sb.WriteString(fmt.Sprintf("%sroot * %q\n", indent, serveDir))
+		sb.WriteString(fmt.Sprintf("%stry_files {path} /index.html\n", indent))
+		sb.WriteString(fmt.Sprintf("%sfile_server\n", indent))
+		return nil
+	}
+	sb.WriteString(fmt.Sprintf("%sreverse_proxy 127.0.0.1:%d\n", indent, p.Port))
+	return nil
+}
+
+func writeCaddyTarget(sb *strings.Builder, indent string, p Project, projects []Project, includeAPIProxy bool) error {
+	if includeAPIProxy {
+		if bPort, ok := findBackendPort(projects, p.ApiBackendID); ok {
+			sb.WriteString(fmt.Sprintf("%shandle /api/* {\n", indent))
+			sb.WriteString(fmt.Sprintf("%s\treverse_proxy 127.0.0.1:%d\n", indent, bPort))
+			sb.WriteString(fmt.Sprintf("%s}\n", indent))
+			sb.WriteString(fmt.Sprintf("%shandle {\n", indent))
+			if err := writeCaddyLeaf(sb, indent+"\t", p); err != nil {
+				return err
+			}
+			sb.WriteString(fmt.Sprintf("%s}\n", indent))
+			return nil
+		}
+	}
+	return writeCaddyLeaf(sb, indent, p)
+}
+
 func writeEnvFile(p Project) error {
-	mainEnv := filepath.Join(p.AppDir, ".env")
-	standaloneDir := filepath.Join(p.AppDir, ".next", "standalone")
+	workDir, err := resolveWorkDir(p)
+	if err != nil {
+		return err
+	}
+	mainEnv := filepath.Join(workDir, ".env")
+	standaloneDir := filepath.Join(workDir, ".next", "standalone")
 	standaloneEnv := filepath.Join(standaloneDir, ".env")
 
 	var sb strings.Builder
@@ -157,8 +265,8 @@ func writeEnvFile(p Project) error {
 		return nil
 	}
 
-	if _, err := os.Stat(p.AppDir); os.IsNotExist(err) {
-		// Avoid creating AppDir before initial git clone.
+	if _, err := os.Stat(workDir); os.IsNotExist(err) {
+		// Avoid creating workDir before initial git clone.
 		return nil
 	}
 
@@ -177,6 +285,22 @@ func writeEnvFile(p Project) error {
 }
 
 func syncSystemdUnit(p Project) error {
+	unitPath := fmt.Sprintf("/etc/systemd/system/%s.service", p.ServiceName)
+	if isStaticStack(p.Stack) {
+		// Disable and remove any prior unit if switched from dynamic to static.
+		if _, err := os.Stat(unitPath); err == nil {
+			_ = exec.Command("systemctl", "disable", "--now", p.ServiceName).Run()
+			_ = os.Remove(unitPath)
+			_ = exec.Command("systemctl", "daemon-reload").Run()
+		}
+		return nil
+	}
+
+	workDir, err := resolveWorkDir(p)
+	if err != nil {
+		return err
+	}
+
 	unit := fmt.Sprintf(`[Unit]
 Description=NanoVercel App: %s
 After=network.target postgresql.service
@@ -194,9 +318,8 @@ RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
-`, p.Name, p.AppDir, p.Port, p.AppDir, p.StartCmd)
+`, p.Name, workDir, p.Port, workDir, p.StartCmd)
 
-	unitPath := fmt.Sprintf("/etc/systemd/system/%s.service", p.ServiceName)
 	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
 		return err
 	}
@@ -223,7 +346,11 @@ func syncCaddyfile(projects []Project) error {
 
 	for _, p := range projects {
 		sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
-		sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n\t\treverse_proxy 127.0.0.1:%d\n\t}\n", p.ID, p.Port))
+		sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", p.ID))
+		if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+			return err
+		}
+		sb.WriteString("\t}\n")
 	}
 
 	for _, p := range projects {
@@ -234,17 +361,30 @@ func syncCaddyfile(projects []Project) error {
 		if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") {
 			matcher := "h_" + strings.ReplaceAll(p.ID, "-", "_")
 			sb.WriteString(fmt.Sprintf("\t@%s host %s\n", matcher, host))
-			sb.WriteString(fmt.Sprintf("\thandle @%s {\n\t\treverse_proxy 127.0.0.1:%d\n\t}\n", matcher, p.Port))
+			sb.WriteString(fmt.Sprintf("\thandle @%s {\n", matcher))
+			if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+				return err
+			}
+			sb.WriteString("\t}\n")
 		}
 	}
 
-	sb.WriteString("\thandle {\n")
 	if len(projects) > 0 {
-		sb.WriteString(fmt.Sprintf("\t\treverse_proxy 127.0.0.1:%d\n", projects[0].Port))
+		if bPort, ok := findBackendPort(projects, projects[0].ApiBackendID); ok {
+			sb.WriteString("\thandle /api/* {\n")
+			sb.WriteString(fmt.Sprintf("\t\treverse_proxy 127.0.0.1:%d\n", bPort))
+			sb.WriteString("\t}\n")
+		}
+		sb.WriteString("\thandle {\n")
+		if err := writeCaddyTarget(&sb, "\t\t", projects[0], projects, false); err != nil {
+			return err
+		}
+		sb.WriteString("\t}\n")
 	} else {
+		sb.WriteString("\thandle {\n")
 		sb.WriteString("\t\treverse_proxy 127.0.0.1:9090\n")
+		sb.WriteString("\t}\n")
 	}
-	sb.WriteString("\t}\n")
 	sb.WriteString("}\n")
 
 	if err := os.WriteFile(caddyFile, []byte(sb.String()), 0o644); err != nil {
@@ -268,11 +408,65 @@ func cleanupStorage() string {
 				fmt.Sprintf("rm -rf %q/.next/cache %q/node_modules/.cache", p.AppDir, p.AppDir),
 				fmt.Sprintf("git -C %q gc --prune=now --quiet 2>/dev/null || true", p.AppDir),
 			)
+			if workDir, err := resolveWorkDir(p); err == nil && workDir != filepath.Clean(p.AppDir) {
+				cmds = append(cmds,
+					fmt.Sprintf("rm -rf %q/.next/cache %q/node_modules/.cache", workDir, workDir),
+				)
+			}
 		}
 	}
 	mu.RUnlock()
 	out, _ := exec.Command("/bin/bash", "-lc", strings.Join(cmds, " ; ")+" ; df -h /").CombinedOutput()
 	return strings.TrimSpace(string(out))
+}
+
+func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
+	isStatic := isStaticStack(p.Stack)
+	var targetURL string
+	if isStatic {
+		targetURL = fmt.Sprintf("http://127.0.0.1/app/%s/", p.ID)
+	} else {
+		healthPath := strings.TrimSpace(p.HealthPath)
+		if healthPath == "" {
+			healthPath = "/"
+		} else if !strings.HasPrefix(healthPath, "/") {
+			healthPath = "/" + healthPath
+		}
+		targetURL = fmt.Sprintf("http://127.0.0.1:%d%s", p.Port, healthPath)
+	}
+
+	appendLog(fmt.Sprintf("=== Post-Deploy Healthcheck Gate (%s) ===", targetURL))
+	client := &http.Client{Timeout: 2 * time.Second}
+	deadline := time.Now().Add(10 * time.Second)
+	lastErr := "no response"
+
+	for {
+		start := time.Now()
+		resp, err := client.Get(targetURL)
+		latencyMs := time.Since(start).Milliseconds()
+		if err == nil {
+			code := resp.StatusCode
+			_ = resp.Body.Close()
+			healthy := code >= 200 && code < 400
+			if !isStatic && strings.TrimSpace(p.HealthPath) == "" && code >= 400 && code < 500 {
+				healthy = true
+			}
+			if healthy {
+				appendLog(fmt.Sprintf("Healthcheck PASS: HTTP %d (%dms)", code, latencyMs))
+				return nil
+			}
+			lastErr = fmt.Sprintf("HTTP %d", code)
+		} else {
+			lastErr = err.Error()
+		}
+
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+
+	return fmt.Errorf("healthcheck failed after 10s (%s)", lastErr)
 }
 
 func startAsyncDeploy(projectID, trigger, targetCommit string) (DeploymentRecord, error) {
@@ -479,6 +673,19 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		}
 	}
 
+	var workDir string
+	if status != "failed" {
+		var err error
+		workDir, err = resolveWorkDir(*proj)
+		if err != nil {
+			status = "failed"
+			appendLog("ERROR: invalid rootDir: " + err.Error())
+		} else if info, statErr := os.Stat(workDir); statErr != nil || !info.IsDir() {
+			status = "failed"
+			appendLog(fmt.Sprintf("ERROR: working directory %q does not exist in repository", workDir))
+		}
+	}
+
 	// Stage 2: env
 	if status != "failed" {
 		updateRecord("env", "", commit, "", true)
@@ -493,7 +700,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	if status != "failed" {
 		updateRecord("build", "", commit, "", true)
 		if strings.TrimSpace(proj.BuildCmd) != "" {
-			if err := runStep(proj.AppDir, proj.BuildCmd); err != nil {
+			if err := runStep(workDir, proj.BuildCmd); err != nil {
 				status = "failed"
 				appendLog("ERROR: build failed: " + err.Error())
 			}
@@ -507,7 +714,20 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 			appendLog("WARN: post-build .env sync issue: " + err.Error())
 		}
 		_ = exec.Command("chown", "-R", "ubuntu:ubuntu", proj.AppDir).Run()
-		if err := syncSystemdUnit(*proj); err != nil {
+		if isStaticStack(proj.Stack) {
+			appendLog("Static SPA mode — zero-RAM Caddy file_server (no systemd process)")
+			if err := syncSystemdUnit(*proj); err != nil {
+				appendLog("WARN: systemd cleanup issue: " + err.Error())
+			}
+			serveDir, err := resolveServeDir(*proj)
+			if err != nil {
+				status = "failed"
+				appendLog("ERROR: invalid publishDir: " + err.Error())
+			} else if info, statErr := os.Stat(serveDir); statErr != nil || !info.IsDir() {
+				status = "failed"
+				appendLog(fmt.Sprintf("ERROR: static publishDir %q does not exist after build", serveDir))
+			}
+		} else if err := syncSystemdUnit(*proj); err != nil {
 			status = "failed"
 			appendLog("ERROR: systemd sync failed: " + err.Error())
 		} else if err := runStep("", fmt.Sprintf("systemctl restart %s", proj.ServiceName)); err != nil {
@@ -523,12 +743,18 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		projs := append([]Project(nil), appState.Projects...)
 		mu.RUnlock()
 		if err := syncCaddyfile(projs); err != nil {
-			appendLog("WARN: caddy sync issue: " + err.Error())
+			status = "failed"
+			appendLog("ERROR: caddy sync failed: " + err.Error())
+		} else if err := runPostDeployHealthcheck(*proj, appendLog); err != nil {
+			status = "failed"
+			appendLog("ERROR: " + err.Error())
 		}
 		appendLog("=== Cleaning build & system caches ===")
 		appendLog(cleanupStorage())
-		status = "ready"
-		appendLog("=== Deploy succeeded! ===")
+		if status != "failed" {
+			status = "ready"
+			appendLog("=== Deploy succeeded! ===")
+		}
 	}
 
 	fin := time.Now().UTC().Format(time.RFC3339)

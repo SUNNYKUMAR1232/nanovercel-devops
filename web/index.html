@@ -236,15 +236,21 @@
 
       <!-- TAB 1: APPS -->
       <section id="view-apps" class="space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div class="flex items-center gap-2 flex-1 max-w-md">
             <div class="relative flex-1">
-              <input id="app-search" type="search" placeholder="Search apps by name, stack, repo, or port..."
+              <input id="app-search" type="search" placeholder="Search apps by name, role, stack, repo, dir, or port..."
                 class="input-field w-full rounded-lg pl-3 pr-3 py-1.5 text-xs placeholder-zinc-500" />
             </div>
           </div>
-          <div class="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
-            <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px]">
+          <div class="flex items-center justify-between lg:justify-end gap-2 flex-wrap">
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px]" role="group" aria-label="Filter by role">
+              <button type="button" data-role-filter="all" class="role-filter-btn px-2.5 py-1 rounded-md bg-[#7c3aed]/20 text-[#a78bfa] font-medium">All Roles</button>
+              <button type="button" data-role-filter="frontend" class="role-filter-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">Frontend</button>
+              <button type="button" data-role-filter="backend" class="role-filter-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">Backend</button>
+              <button type="button" data-role-filter="fullstack" class="role-filter-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">Fullstack</button>
+            </div>
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-[#111114] border border-white/[0.08] text-[11px]" role="group" aria-label="Filter by status">
               <button type="button" data-filter="all" class="app-filter-btn px-2.5 py-1 rounded-md bg-white/[0.08] text-white font-medium">All</button>
               <button type="button" data-filter="live" class="app-filter-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">Live</button>
               <button type="button" data-filter="down" class="app-filter-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">Stopped / Error</button>
@@ -513,59 +519,84 @@
         <div class="flex items-center justify-between">
           <div>
             <h3 class="text-sm font-semibold text-white">New Application</h3>
-            <p class="text-[11px] text-zinc-400">Register a GitHub repository on this host</p>
+            <p class="text-[11px] text-zinc-400">Register a Frontend, Backend, or Fullstack repo on this host</p>
           </div>
           <button type="button" onclick="closeNewProjectModal()" class="btn-secondary px-2 py-1 rounded-lg text-xs">✕</button>
         </div>
         <form id="new-project-form" class="space-y-3 text-xs">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-zinc-400 mb-1">Runtime Stack</label>
-              <select id="np-stack" name="stack" onchange="onNewStackOrPortChange()" class="input-field w-full rounded-lg px-3 py-2">
-                <option value="nextjs-standalone">Next.js (Standalone)</option>
-                <option value="node">Node.js / Express</option>
-                <option value="python">Python FastAPI / Uvicorn</option>
-                <option value="go">Go Single Binary</option>
-                <option value="static">Static Site</option>
+              <label for="np-role" class="block text-zinc-400 mb-1">Service Role</label>
+              <select id="np-role" name="role" onchange="onNewRoleChange()" class="input-field w-full rounded-lg px-3 py-2">
+                <option value="fullstack">Fullstack</option>
+                <option value="frontend">Frontend</option>
+                <option value="backend">Backend</option>
               </select>
             </div>
             <div>
-              <label class="block text-zinc-400 mb-1">Internal Port</label>
-              <input id="np-port" name="port" type="number" value="3001" min="1024" max="65535" oninput="onNewStackOrPortChange()"
+              <label for="np-stack" class="block text-zinc-400 mb-1">Runtime Stack</label>
+              <select id="np-stack" name="stack" onchange="onNewStackChange()" class="input-field w-full rounded-lg px-3 py-2">
+                <option value="nextjs-standalone">Next.js (Standalone)</option>
+                <option value="frontend-static">React / Vite / Vue SPA (0 MB RAM)</option>
+                <option value="node">Node.js / Express</option>
+                <option value="python">Python FastAPI / Uvicorn</option>
+                <option value="go">Go Single Binary</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="np-name" class="block text-zinc-400 mb-1">App Name</label>
+              <input id="np-name" name="name" required placeholder="e.g. student-directory" class="input-field w-full rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label for="np-branch" class="block text-zinc-400 mb-1">Branch</label>
+              <input id="np-branch" name="branch" value="main" placeholder="main" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label for="np-repo" class="block text-zinc-400 mb-1">GitHub Repository URL</label>
+              <input id="np-repo" name="repoUrl" required placeholder="https://github.com/org/repo.git" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
+            <div>
+              <label for="np-rootdir" class="block text-zinc-400 mb-1">Monorepo Root Dir</label>
+              <input id="np-rootdir" name="rootDir" placeholder="e.g. frontend or backend" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div id="np-port-wrap">
+              <label for="np-port" class="block text-zinc-400 mb-1">Internal Port</label>
+              <input id="np-port" name="port" type="number" value="3001" min="1024" max="65535" oninput="onNewPortChange()"
                 class="input-field w-full rounded-lg px-3 py-2 font-mono tabular-nums" />
             </div>
+            <div id="np-publish-wrap" class="hidden">
+              <label for="np-publish" class="block text-zinc-400 mb-1">Publish Directory</label>
+              <input id="np-publish" name="publishDir" value="dist" placeholder="dist" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
+            <div>
+              <label for="np-host" class="block text-zinc-400 mb-1">Custom Domain (opt)</label>
+              <input id="np-host" name="host" placeholder="app.example.com" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
+            <div>
+              <label for="np-health" class="block text-zinc-400 mb-1">Health Check Path</label>
+              <input id="np-health" name="healthPath" value="/" placeholder="/" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-zinc-400 mb-1">App Name</label>
-              <input name="name" required placeholder="e.g. student-directory" class="input-field w-full rounded-lg px-3 py-2" />
-            </div>
-            <div>
-              <label class="block text-zinc-400 mb-1">Branch</label>
-              <input name="branch" value="main" placeholder="main" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
-            </div>
+          <div id="np-apibackend-wrap">
+            <label for="np-apibackend" class="block text-zinc-400 mb-1">Proxy <code class="text-zinc-200">/api/*</code> to Backend (optional)</label>
+            <select id="np-apibackend" name="apiBackendId" class="input-field w-full rounded-lg px-3 py-2 font-mono">
+              <option value="">None (no /api/* proxy)</option>
+            </select>
+            <p class="text-[10.5px] text-zinc-500 mt-1">Routes <code class="text-zinc-300">/api/*</code> on this app&apos;s Caddy domain directly to the selected backend port (zero CORS).</p>
           </div>
           <div>
-            <label class="block text-zinc-400 mb-1">GitHub Repository URL</label>
-            <input name="repoUrl" required placeholder="https://github.com/org/repo.git" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            <label for="np-build" class="block text-zinc-400 mb-1">Build Command</label>
+            <input id="np-build" name="buildCmd" placeholder="Build command" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300" />
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-zinc-400 mb-1">Custom Domain (optional)</label>
-              <input name="host" placeholder="app.example.com" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
-            </div>
-            <div>
-              <label class="block text-zinc-400 mb-1">Health Check Path</label>
-              <input name="healthPath" value="/" placeholder="/" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
-            </div>
-          </div>
-          <div>
-            <label class="block text-zinc-400 mb-1">Build Command</label>
-            <input id="np-build" name="buildCmd" placeholder="Build command (optional for static)" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300" />
-          </div>
-          <div>
-            <label class="block text-zinc-400 mb-1">Start Command</label>
-            <input id="np-start" name="startCmd" placeholder="Start command" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300" />
+          <div id="np-start-wrap">
+            <label for="np-start" class="block text-zinc-400 mb-1">Start Command</label>
+            <input id="np-start" name="startCmd" placeholder="Start command" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300 disabled:opacity-45 disabled:cursor-not-allowed" />
           </div>
           <label class="flex items-center gap-2 text-zinc-300 pt-1 cursor-pointer">
             <input type="checkbox" name="autoHeal" checked class="accent-[#7c3aed]" />
@@ -595,45 +626,72 @@
           <input type="hidden" name="projectId" id="ep-id" />
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-zinc-400 mb-1">App Name</label>
-              <input id="ep-name" name="name" required class="input-field w-full rounded-lg px-3 py-2" />
+              <label for="ep-role" class="block text-zinc-400 mb-1">Service Role</label>
+              <select id="ep-role" name="role" onchange="onEditRoleChange()" class="input-field w-full rounded-lg px-3 py-2">
+                <option value="fullstack">Fullstack</option>
+                <option value="frontend">Frontend</option>
+                <option value="backend">Backend</option>
+              </select>
             </div>
             <div>
-              <label class="block text-zinc-400 mb-1">Runtime Stack</label>
-              <select id="ep-stack" name="stack" class="input-field w-full rounded-lg px-3 py-2">
+              <label for="ep-stack" class="block text-zinc-400 mb-1">Runtime Stack</label>
+              <select id="ep-stack" name="stack" onchange="onEditStackChange()" class="input-field w-full rounded-lg px-3 py-2">
                 <option value="nextjs-standalone">Next.js (Standalone)</option>
+                <option value="frontend-static">React / Vite / Vue SPA (0 MB RAM)</option>
                 <option value="node">Node.js / Express</option>
                 <option value="python">Python FastAPI / Uvicorn</option>
                 <option value="go">Go Single Binary</option>
-                <option value="static">Static Site</option>
+                <option value="static">Static (Legacy HTTP)</option>
               </select>
             </div>
           </div>
-          <div>
-            <label class="block text-zinc-400 mb-1">GitHub Repository URL</label>
-            <input id="ep-repo" name="repoUrl" required class="input-field w-full rounded-lg px-3 py-2 font-mono" />
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-zinc-400 mb-1">Branch</label>
+              <label for="ep-name" class="block text-zinc-400 mb-1">App Name</label>
+              <input id="ep-name" name="name" required class="input-field w-full rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label for="ep-branch" class="block text-zinc-400 mb-1">Branch</label>
               <input id="ep-branch" name="branch" required class="input-field w-full rounded-lg px-3 py-2 font-mono" />
             </div>
-            <div>
-              <label class="block text-zinc-400 mb-1">Port</label>
-              <input id="ep-port" name="port" type="number" required class="input-field w-full rounded-lg px-3 py-2 font-mono tabular-nums" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label for="ep-repo" class="block text-zinc-400 mb-1">GitHub Repository URL</label>
+              <input id="ep-repo" name="repoUrl" required class="input-field w-full rounded-lg px-3 py-2 font-mono" />
             </div>
             <div>
-              <label class="block text-zinc-400 mb-1">Health Path</label>
+              <label for="ep-rootdir" class="block text-zinc-400 mb-1">Monorepo Root Dir</label>
+              <input id="ep-rootdir" name="rootDir" placeholder="e.g. frontend or backend" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div id="ep-port-wrap">
+              <label for="ep-port" class="block text-zinc-400 mb-1">Port</label>
+              <input id="ep-port" name="port" type="number" required class="input-field w-full rounded-lg px-3 py-2 font-mono tabular-nums" />
+            </div>
+            <div id="ep-publish-wrap" class="hidden">
+              <label for="ep-publish" class="block text-zinc-400 mb-1">Publish Directory</label>
+              <input id="ep-publish" name="publishDir" placeholder="dist" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
+            </div>
+            <div>
+              <label for="ep-health" class="block text-zinc-400 mb-1">Health Path</label>
               <input id="ep-health" name="healthPath" placeholder="/" class="input-field w-full rounded-lg px-3 py-2 font-mono" />
             </div>
           </div>
-          <div>
-            <label class="block text-zinc-400 mb-1">Build Command</label>
-            <input id="ep-build" name="buildCmd" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300" />
+          <div id="ep-apibackend-wrap">
+            <label for="ep-apibackend" class="block text-zinc-400 mb-1">Proxy <code class="text-zinc-200">/api/*</code> to Backend (optional)</label>
+            <select id="ep-apibackend" name="apiBackendId" class="input-field w-full rounded-lg px-3 py-2 font-mono">
+              <option value="">None (no /api/* proxy)</option>
+            </select>
           </div>
           <div>
-            <label class="block text-zinc-400 mb-1">Start Command</label>
-            <input id="ep-start" name="startCmd" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300" />
+            <label for="ep-build" class="block text-zinc-400 mb-1">Build Command</label>
+            <input id="ep-build" name="buildCmd" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300" />
+          </div>
+          <div id="ep-start-wrap">
+            <label for="ep-start" class="block text-zinc-400 mb-1">Start Command</label>
+            <input id="ep-start" name="startCmd" class="input-field w-full rounded-lg px-3 py-2 font-mono text-zinc-300 disabled:opacity-45 disabled:cursor-not-allowed" />
           </div>
           <label class="flex items-center gap-2 text-zinc-300 pt-1 cursor-pointer">
             <input id="ep-autoheal" type="checkbox" name="autoHeal" class="accent-[#7c3aed]" />
@@ -764,6 +822,7 @@
     let activeTab = 'apps';
     let appSearchQuery = '';
     let appStatusFilter = 'all';
+    let appRoleFilter = 'all';
     let openDropdownId = null;
     let pendingProjectsRender = false;
 
@@ -854,6 +913,12 @@
           start: `HOSTNAME=127.0.0.1 PORT=${p} node .next/standalone/server.js`
         };
       }
+      if (stack === 'frontend-static') {
+        return {
+          build: 'npm install --no-audit --no-fund && npm run build && rm -rf node_modules',
+          start: ''
+        };
+      }
       if (stack === 'python') {
         return {
           build: 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt',
@@ -880,6 +945,24 @@
 
     function isNodeStack(stack) {
       return !stack || stack === 'nextjs-standalone' || stack === 'node';
+    }
+
+    function getProjectRole(p) {
+      if (p && p.role) return String(p.role).toLowerCase();
+      if (p && (p.stack === 'frontend-static' || p.stack === 'static')) return 'frontend';
+      return 'fullstack';
+    }
+
+    function isStaticProject(p) {
+      return Boolean(p && (p.stack === 'frontend-static' || p.serviceState === 'static'));
+    }
+
+    function isProjectUpState(p) {
+      return Boolean(p && (p.serviceState === 'active' || p.serviceState === 'static'));
+    }
+
+    function isProjectLive(p) {
+      return isProjectUpState(p) && p.httpCode >= 200 && p.httpCode < 400;
     }
 
     /* ---------------- Auth & Shell ---------------- */
@@ -1114,6 +1197,19 @@
       renderProjects(stateCache.projects || [], true);
     });
 
+    document.querySelectorAll('.role-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        appRoleFilter = btn.dataset.roleFilter;
+        document.querySelectorAll('.role-filter-btn').forEach(b => {
+          const on = b.dataset.roleFilter === appRoleFilter;
+          b.className = on
+            ? 'role-filter-btn px-2.5 py-1 rounded-md bg-[#7c3aed]/20 text-[#a78bfa] font-medium'
+            : 'role-filter-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200';
+        });
+        renderProjects(stateCache.projects || [], true);
+      });
+    });
+
     document.querySelectorAll('.app-filter-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         appStatusFilter = btn.dataset.filter;
@@ -1131,6 +1227,16 @@
       return (stateCache.deployments || []).find(d => d.projectId === projectId && d.status === 'building') || null;
     }
 
+    function renderRoleBadge(role) {
+      const r = role === 'frontend' || role === 'backend' ? role : 'fullstack';
+      const cls = r === 'frontend'
+        ? 'bg-sky-500/10 text-sky-300 border-sky-500/25'
+        : r === 'backend'
+        ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+        : 'bg-[#7c3aed]/15 text-[#a78bfa] border-[#7c3aed]/30';
+      return `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide border ${cls}">${r.toUpperCase()}</span>`;
+    }
+
     function renderProjects(projects, force = false) {
       if (!force && isGridInteractionActive()) {
         pendingProjectsRender = true;
@@ -1140,12 +1246,14 @@
 
       const filtered = projects.filter(p => {
         const activeBuild = getActiveBuildForProject(p.id);
-        const isLive = p.serviceState === 'active' && p.httpCode >= 200 && p.httpCode < 400;
+        const isLive = isProjectLive(p);
+        const role = getProjectRole(p);
+        if (appRoleFilter !== 'all' && role !== appRoleFilter) return false;
         if (appStatusFilter === 'live' && !isLive) return false;
         if (appStatusFilter === 'down' && isLive) return false;
         if (appStatusFilter === 'building' && !activeBuild) return false;
         if (appSearchQuery) {
-          const hay = `${p.name} ${p.id} ${p.stack} ${p.repoUrl} ${p.port} ${p.host || ''}`.toLowerCase();
+          const hay = `${p.name} ${p.id} ${role} ${p.stack} ${p.repoUrl} ${p.rootDir || ''} ${p.apiBackendId || ''} ${p.port} ${p.host || ''}`.toLowerCase();
           if (!hay.includes(appSearchQuery)) return false;
         }
         return true;
@@ -1173,8 +1281,10 @@
 
       grid.innerHTML = filtered.map(p => {
         const activeBuild = getActiveBuildForProject(p.id);
-        const isLive = p.serviceState === 'active' && p.httpCode >= 200 && p.httpCode < 400;
-        const isDegraded = p.serviceState === 'active' && !isLive;
+        const role = getProjectRole(p);
+        const isStaticRuntime = isStaticProject(p);
+        const isLive = isProjectLive(p);
+        const isDegraded = isProjectUpState(p) && !isLive;
         const dotColor = activeBuild
           ? 'bg-[#a78bfa] animate-pulse'
           : isLive ? 'bg-emerald-400'
@@ -1182,9 +1292,9 @@
           : 'bg-rose-400';
 
         const statusPill = isLive
-          ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 tabular-nums"><span class="h-2 w-2 rounded-full bg-emerald-400"></span>Live • ${p.httpCode} • ${p.latencyMs}ms</span>`
+          ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 tabular-nums"><span class="h-2 w-2 rounded-full bg-emerald-400"></span>LIVE · ${p.httpCode} · ${p.latencyMs ?? 0}ms</span>`
           : isDegraded
-          ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/25 tabular-nums"><span class="h-2 w-2 rounded-full bg-amber-400"></span>${esc(p.serviceState)} • ${p.httpCode || '0'}</span>`
+          ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/25 tabular-nums"><span class="h-2 w-2 rounded-full bg-amber-400"></span>${esc(p.serviceState)} · ${p.httpCode || '0'}</span>`
           : `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-500/10 text-rose-300 border border-rose-500/25 tabular-nums"><span class="h-2 w-2 rounded-full bg-rose-400"></span>${esc(p.serviceState || 'inactive')}</span>`;
 
         const buildBadge = activeBuild
@@ -1193,6 +1303,18 @@
                <span class="h-2 w-2 rounded-full bg-[#a78bfa] animate-pulse"></span>
                Building (${esc(activeBuild.stage || 'git')})
              </button>`
+          : '';
+
+        const runtimeBadge = p.stack === 'frontend-static'
+          ? `<span class="font-mono text-emerald-300">0 MB RAM · Caddy Static</span>`
+          : `<span>Port <strong class="font-mono text-zinc-200">:${esc(p.port)}</strong></span>`;
+        const rootDirMeta = p.rootDir
+          ? `<span>dir: <strong class="font-mono text-zinc-200">${esc(p.rootDir)}</strong></span>`
+          : '';
+        const apiProxyRow = p.apiBackendId
+          ? `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#7c3aed]/10 border border-[#7c3aed]/25 text-[11px] font-mono text-[#a78bfa]">
+               <span>API Proxy: /api/* → ${esc(p.apiBackendId)}</span>
+             </div>`
           : '';
 
         const isStopped = p.serviceState !== 'active';
@@ -1207,6 +1329,7 @@
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="h-2 w-2 rounded-full shrink-0 ${dotColor}"></span>
                     <h3 class="text-[15px] font-semibold tracking-tight text-white truncate">${esc(p.name)}</h3>
+                    ${renderRoleBadge(role)}
                     ${p.isPrimary ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-white/[0.06] text-zinc-200 border border-white/[0.1]">Primary /</span>' : ''}
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-white/[0.04] text-zinc-400 border border-white/[0.07]">${esc(p.stack || 'node')}</span>
                   </div>
@@ -1221,17 +1344,25 @@
               <!-- Telemetry Metadata Row -->
               <div class="flex items-center justify-between gap-2 flex-wrap text-[11px] text-zinc-400 tabular-nums">
                 <div class="flex items-center gap-3 flex-wrap">
-                  <span>Port <strong class="font-mono text-zinc-200">:${p.port}</strong></span>
+                  ${runtimeBadge}
+                  ${rootDirMeta}
                   <span>Commit <strong class="font-mono text-zinc-200">${esc(p.lastCommit || '--')}</strong></span>
                   <span>Updated <strong class="font-normal text-zinc-300">${esc(formatTimeShort(p.lastDeploy))}</strong></span>
                 </div>
-                <button type="button" data-action="toggle-heal" data-id="${esc(p.id)}" data-heal="${p.autoHeal ? '0' : '1'}"
-                  title="Toggle 15s Watchdog Auto-Heal"
-                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-medium transition ${p.autoHeal ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300' : 'border-white/[0.08] bg-white/[0.03] text-zinc-500 hover:text-zinc-300'}">
-                  <span class="h-1.5 w-1.5 rounded-full ${p.autoHeal ? 'bg-emerald-400' : 'bg-zinc-600'}"></span>
-                  Watchdog ${p.autoHeal ? 'ON' : 'OFF'}
-                </button>
+                ${isStaticRuntime
+                  ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 text-[10px] font-medium">
+                       <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+                       Caddy Static
+                     </span>`
+                  : `<button type="button" data-action="toggle-heal" data-id="${esc(p.id)}" data-heal="${p.autoHeal ? '0' : '1'}"
+                       title="Toggle 15s Watchdog Auto-Heal"
+                       class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-medium transition ${p.autoHeal ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300' : 'border-white/[0.08] bg-white/[0.03] text-zinc-500 hover:text-zinc-300'}">
+                       <span class="h-1.5 w-1.5 rounded-full ${p.autoHeal ? 'bg-emerald-400' : 'bg-zinc-600'}"></span>
+                       Watchdog ${p.autoHeal ? 'ON' : 'OFF'}
+                     </button>`}
               </div>
+
+              ${apiProxyRow}
 
               <!-- Public Endpoint Bar -->
               <div class="rounded-lg bg-[#09090b] border border-white/[0.07] px-3 py-2 flex items-center justify-between gap-2">
@@ -1270,11 +1401,13 @@
                   </a>
                   <button type="button" data-action="copy-url" data-id="${esc(p.id)}"
                     class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Copy URL</button>
-                  <button type="button" data-action="restart" data-id="${esc(p.id)}"
-                    class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Restart Service</button>
-                  ${isStopped
-                    ? `<button type="button" data-action="start" data-id="${esc(p.id)}" class="w-full text-left px-3 py-1.5 text-emerald-300 hover:bg-white/[0.06]">Start Service</button>`
-                    : `<button type="button" data-action="stop" data-id="${esc(p.id)}" class="w-full text-left px-3 py-1.5 text-amber-300 hover:bg-white/[0.06]">Stop Service…</button>`}
+                  ${!isStaticRuntime ? `
+                    <button type="button" data-action="restart" data-id="${esc(p.id)}"
+                      class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Restart Service</button>
+                    ${isStopped
+                      ? `<button type="button" data-action="start" data-id="${esc(p.id)}" class="w-full text-left px-3 py-1.5 text-emerald-300 hover:bg-white/[0.06]">Start Service</button>`
+                      : `<button type="button" data-action="stop" data-id="${esc(p.id)}" class="w-full text-left px-3 py-1.5 text-amber-300 hover:bg-white/[0.06]">Stop Service…</button>`}
+                  ` : ''}
                   ${!p.isPrimary
                     ? `<button type="button" data-action="primary" data-id="${esc(p.id)}" class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Set Primary (/)</button>`
                     : ''}
@@ -2008,8 +2141,84 @@
       if (pendingProjectsRender) renderProjects(stateCache.projects || []);
     }
 
+    /* Shared Form Helpers for New & Edit Modals */
+    function populateBackendSelect(selectEl, excludeProjectId = '', selectedValue = '') {
+      const candidates = (stateCache.projects || []).filter(p => p.id !== excludeProjectId);
+      const backends = candidates.filter(p => getProjectRole(p) === 'backend');
+      const others = candidates.filter(p => getProjectRole(p) !== 'backend' && p.stack !== 'frontend-static');
+
+      let html = '<option value="">None (no /api/* proxy)</option>';
+      if (backends.length) {
+        html += `<optgroup label="Backend Services">${backends.map(p =>
+          `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)} · :${esc(p.port)})</option>`
+        ).join('')}</optgroup>`;
+      }
+      if (others.length) {
+        html += `<optgroup label="Other Projects">${others.map(p =>
+          `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)} · ${esc(getProjectRole(p))} · :${esc(p.port)})</option>`
+        ).join('')}</optgroup>`;
+      }
+      if (selectedValue && !candidates.some(p => p.id === selectedValue)) {
+        html += `<option value="${esc(selectedValue)}">${esc(selectedValue)}</option>`;
+      }
+      selectEl.innerHTML = html;
+      selectEl.value = selectedValue || '';
+    }
+
+    function syncStackRoleFormFields(prefix) {
+      const stack = document.getElementById(`${prefix}-stack`).value;
+      const role = document.getElementById(`${prefix}-role`).value;
+      const isStatic = stack === 'frontend-static';
+
+      const portWrap = document.getElementById(`${prefix}-port-wrap`);
+      const portEl = document.getElementById(`${prefix}-port`);
+      const pubWrap = document.getElementById(`${prefix}-publish-wrap`);
+      const pubEl = document.getElementById(`${prefix}-publish`);
+      const startEl = document.getElementById(`${prefix}-start`);
+      const apiWrap = document.getElementById(`${prefix}-apibackend-wrap`);
+
+      if (isStatic) {
+        portWrap.classList.add('hidden');
+        portEl.disabled = true;
+        portEl.required = false;
+        portEl.value = '0';
+
+        pubWrap.classList.remove('hidden');
+        if (!pubEl.value.trim()) pubEl.value = 'dist';
+
+        startEl.disabled = true;
+        startEl.placeholder = 'Not required (served directly by Caddy at 0 MB RAM)';
+      } else {
+        portWrap.classList.remove('hidden');
+        portEl.disabled = false;
+        portEl.required = prefix === 'ep';
+        if (!portEl.value || Number(portEl.value) === 0) portEl.value = '3001';
+
+        pubWrap.classList.add('hidden');
+
+        startEl.disabled = false;
+        startEl.placeholder = 'Start command';
+      }
+
+      const showProxy = role === 'frontend' || role === 'fullstack';
+      apiWrap.classList.toggle('hidden', !showProxy);
+    }
+
     /* New Project Modal */
-    function onNewStackOrPortChange() {
+    function onNewRoleChange() {
+      syncStackRoleFormFields('np');
+    }
+
+    function onNewStackChange() {
+      const stack = document.getElementById('np-stack').value;
+      if (stack === 'frontend-static') {
+        document.getElementById('np-role').value = 'frontend';
+      }
+      syncStackRoleFormFields('np');
+      onNewPortChange();
+    }
+
+    function onNewPortChange() {
       const stack = document.getElementById('np-stack').value;
       const port = document.getElementById('np-port').value;
       const d = stackDefaults(stack, port);
@@ -2019,9 +2228,12 @@
 
     function openNewProjectModal() {
       document.getElementById('new-project-form').reset();
+      document.getElementById('np-role').value = 'fullstack';
       document.getElementById('np-stack').value = 'nextjs-standalone';
       document.getElementById('np-port').value = '3001';
-      onNewStackOrPortChange();
+      document.getElementById('np-publish').value = 'dist';
+      populateBackendSelect(document.getElementById('np-apibackend'));
+      onNewStackChange();
       document.getElementById('new-modal').classList.remove('hidden');
     }
 
@@ -2033,19 +2245,26 @@
     document.getElementById('new-project-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const role = String(fd.get('role') || 'fullstack');
+      const stack = String(fd.get('stack') || 'nextjs-standalone');
+      const isStatic = stack === 'frontend-static';
       try {
         await api('/api/projects', {
           method: 'POST',
           body: JSON.stringify({
-            stack: fd.get('stack'),
+            role,
+            stack,
             name: String(fd.get('name') || '').trim(),
             repoUrl: String(fd.get('repoUrl') || '').trim(),
+            rootDir: String(fd.get('rootDir') || '').trim(),
             branch: String(fd.get('branch') || 'main').trim() || 'main',
-            port: Number(fd.get('port')) || 3001,
+            port: isStatic ? 0 : (Number(fd.get('port')) || 3001),
+            publishDir: isStatic ? (String(fd.get('publishDir') || '').trim() || 'dist') : '',
             host: String(fd.get('host') || '').trim(),
             healthPath: String(fd.get('healthPath') || '/').trim() || '/',
+            apiBackendId: role === 'backend' ? '' : String(fd.get('apiBackendId') || '').trim(),
             buildCmd: String(fd.get('buildCmd') || ''),
-            startCmd: String(fd.get('startCmd') || ''),
+            startCmd: isStatic ? '' : String(fd.get('startCmd') || ''),
             autoHeal: fd.get('autoHeal') === 'on'
           })
         });
@@ -2058,20 +2277,52 @@
     });
 
     /* Edit Project Modal */
+    function onEditRoleChange() {
+      syncStackRoleFormFields('ep');
+    }
+
+    function onEditStackChange() {
+      const stack = document.getElementById('ep-stack').value;
+      if (stack === 'frontend-static') {
+        document.getElementById('ep-role').value = 'frontend';
+      }
+      syncStackRoleFormFields('ep');
+      const port = document.getElementById('ep-port').value;
+      const d = stackDefaults(stack, port);
+      if (stack === 'frontend-static') {
+        document.getElementById('ep-start').value = '';
+        if (!document.getElementById('ep-build').value.trim()) {
+          document.getElementById('ep-build').value = d.build;
+        }
+      } else {
+        if (!document.getElementById('ep-build').value.trim()) {
+          document.getElementById('ep-build').value = d.build;
+        }
+        if (!document.getElementById('ep-start').value.trim()) {
+          document.getElementById('ep-start').value = d.start;
+        }
+      }
+    }
+
     function openEditModal(projectId) {
       const p = (stateCache.projects || []).find(x => x.id === projectId);
       if (!p) return;
       document.getElementById('ep-id').value = p.id;
       document.getElementById('edit-project-subtitle').textContent = p.id;
+      document.getElementById('ep-role').value = getProjectRole(p);
       document.getElementById('ep-name').value = p.name || '';
       document.getElementById('ep-stack').value = p.stack || 'node';
       document.getElementById('ep-repo').value = p.repoUrl || '';
+      document.getElementById('ep-rootdir').value = p.rootDir || '';
       document.getElementById('ep-branch').value = p.branch || 'main';
-      document.getElementById('ep-port').value = p.port || 3001;
+      document.getElementById('ep-port').value = p.stack === 'frontend-static' ? 0 : (p.port || 3001);
+      document.getElementById('ep-publish').value = p.publishDir || (p.stack === 'frontend-static' ? 'dist' : '');
       document.getElementById('ep-health').value = p.healthPath || '/';
       document.getElementById('ep-build').value = p.buildCmd || '';
       document.getElementById('ep-start').value = p.startCmd || '';
       document.getElementById('ep-autoheal').checked = Boolean(p.autoHeal);
+      populateBackendSelect(document.getElementById('ep-apibackend'), p.id, p.apiBackendId || '');
+      syncStackRoleFormFields('ep');
       document.getElementById('edit-modal').classList.remove('hidden');
     }
 
@@ -2083,19 +2334,26 @@
     document.getElementById('edit-project-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const role = String(fd.get('role') || 'fullstack');
+      const stack = String(fd.get('stack') || 'node');
+      const isStatic = stack === 'frontend-static';
       try {
         await api('/api/projects', {
           method: 'PATCH',
           body: JSON.stringify({
             projectId: fd.get('projectId'),
             name: String(fd.get('name') || '').trim(),
-            stack: fd.get('stack'),
+            role,
+            stack,
             repoUrl: String(fd.get('repoUrl') || '').trim(),
+            rootDir: String(fd.get('rootDir') || '').trim(),
             branch: String(fd.get('branch') || 'main').trim(),
-            port: Number(fd.get('port')) || 3001,
+            port: isStatic ? 0 : (Number(fd.get('port')) || 3001),
+            publishDir: isStatic ? (String(fd.get('publishDir') || '').trim() || 'dist') : '',
             healthPath: String(fd.get('healthPath') || '/').trim() || '/',
+            apiBackendId: role === 'backend' ? '' : String(fd.get('apiBackendId') || '').trim(),
             buildCmd: String(fd.get('buildCmd') || ''),
-            startCmd: String(fd.get('startCmd') || ''),
+            startCmd: isStatic ? '' : String(fd.get('startCmd') || ''),
             autoHeal: fd.get('autoHeal') === 'on'
           })
         });
@@ -2281,10 +2539,11 @@ curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/ma
       ];
 
       for (const p of (stateCache.projects || [])) {
+        const portHint = p.stack === 'frontend-static' ? 'Static' : `:${p.port}`;
         items.push(
-          { group: p.name, label: `Deploy ${p.name}`, hint: `:${p.port}`, run: () => runAction(p.id, 'deploy') },
+          { group: p.name, label: `Deploy ${p.name}`, hint: portHint, run: () => runAction(p.id, 'deploy') },
           { group: p.name, label: `Stream Live Logs: ${p.name}`, hint: 'SSE', run: () => { switchTab('deployments'); document.getElementById('console-app-select').value = p.id; startStream(p.id, p.name); } },
-          { group: p.name, label: `Restart ${p.name}`, hint: 'Service', run: () => runAction(p.id, 'restart') },
+          ...(isStaticProject(p) ? [] : [{ group: p.name, label: `Restart ${p.name}`, hint: 'Service', run: () => runAction(p.id, 'restart') }]),
           { group: p.name, label: `Edit Settings: ${p.name}`, hint: 'Config', run: () => openEditModal(p.id) },
           { group: p.name, label: `Edit Environment (.env): ${p.name}`, hint: '.env', run: () => openEnvModal(p.id) }
         );

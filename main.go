@@ -75,6 +75,16 @@ func loadState() {
 		appState.Incidents = []IncidentRecord{}
 	}
 	changed := false
+	for i := range appState.Projects {
+		if strings.TrimSpace(appState.Projects[i].Role) == "" {
+			appState.Projects[i].Role = defaultRoleForStack(appState.Projects[i].Stack)
+			changed = true
+		}
+		if appState.Projects[i].PublishDir == "" && isStaticStack(appState.Projects[i].Stack) {
+			appState.Projects[i].PublishDir = defaultPublishDirForStack(appState.Projects[i].Stack)
+			changed = true
+		}
+	}
 	for i := range appState.Deployments {
 		switch appState.Deployments[i].Status {
 		case "ready":
@@ -162,8 +172,59 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func defaultRoleForStack(stack string) string {
+	switch stack {
+	case "frontend-static", "static":
+		return "frontend"
+	case "python", "go":
+		return "backend"
+	default:
+		return "fullstack"
+	}
+}
+
+func normalizeRole(role, stack string) (string, error) {
+	r := strings.ToLower(strings.TrimSpace(role))
+	if r == "" {
+		return defaultRoleForStack(stack), nil
+	}
+	switch r {
+	case "fullstack", "frontend", "backend":
+		return r, nil
+	default:
+		return "", fmt.Errorf("role must be fullstack, frontend, or backend")
+	}
+}
+
+func defaultPublishDirForStack(stack string) string {
+	switch stack {
+	case "frontend-static":
+		return "dist"
+	case "static":
+		return "."
+	default:
+		return ""
+	}
+}
+
+func validateProjectPort(stack string, port int) error {
+	if isStaticStack(stack) {
+		if port != 0 && (port < 1024 || port > 65535) {
+			return fmt.Errorf("Port must be 0 or between 1024 and 65535 for static projects")
+		}
+		return nil
+	}
+	if port < 1024 || port > 65535 {
+		return fmt.Errorf("Port must be between 1024 and 65535")
+	}
+	return nil
+}
+
 func stackDefaults(stack string, port int) (string, string) {
 	switch stack {
+	case "frontend-static":
+		return "npm install --no-audit --no-fund && npm run build && rm -rf node_modules",
+			""
 	case "nextjs-standalone":
 		return "npm install --no-audit --no-fund && npx prisma generate && npx prisma db push && npm run build && cp -r .next/static .next/standalone/.next/static && (test -d public && cp -r public .next/standalone/public || true) && rm -rf node_modules .next/cache",
 			fmt.Sprintf("HOSTNAME=127.0.0.1 PORT=%d node .next/standalone/server.js", port)
@@ -174,8 +235,10 @@ func stackDefaults(stack string, port int) (string, string) {
 		return "go build -ldflags='-s -w' -o app .",
 			"./app"
 	case "static":
-		return "",
-			fmt.Sprintf("python3 -m http.server %d --bind 127.0.0.1", port)
+		return "", ""
+	case "node":
+		return "npm install --no-audit --no-fund && npm run build && npm prune --omit=dev",
+			"npm run start"
 	default:
 		return "npm install --no-audit --no-fund && npm run build && npm prune --omit=dev",
 			"npm run start"
@@ -325,6 +388,9 @@ func main() {
 			p.RepoURL = strings.TrimSpace(p.RepoURL)
 			p.Branch = strings.TrimSpace(p.Branch)
 			p.Stack = strings.TrimSpace(p.Stack)
+			p.RootDir = strings.TrimSpace(p.RootDir)
+			p.PublishDir = strings.TrimSpace(p.PublishDir)
+			p.ApiBackendID = strings.TrimSpace(p.ApiBackendID)
 			p.Host = strings.TrimSpace(p.Host)
 			p.HealthPath = strings.TrimSpace(p.HealthPath)
 			if p.ID == "" {
@@ -336,15 +402,38 @@ func main() {
 				writeJSON(w, 400, map[string]string{"error": "Invalid project ID (must contain alphanumeric or hyphen)"})
 				return
 			}
-			if p.Port < 1024 || p.Port > 65535 {
-				writeJSON(w, 400, map[string]string{"error": "Port must be between 1024 and 65535"})
+			if err := validateProjectPort(p.Stack, p.Port); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
+			role, err := normalizeRole(p.Role, p.Stack)
+			if err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+			p.Role = role
 			if p.Branch == "" {
 				p.Branch = "main"
 			}
 			if p.AppDir == "" {
 				p.AppDir = "/home/ubuntu/apps/" + p.ID
+			}
+			if p.PublishDir == "" {
+				p.PublishDir = defaultPublishDirForStack(p.Stack)
+			}
+			if _, err := resolveWorkDir(p); err != nil {
+				writeJSON(w, 400, map[string]string{"error": "Invalid rootDir: " + err.Error()})
+				return
+			}
+			if p.PublishDir != "" || isStaticStack(p.Stack) {
+				if _, err := resolveServeDir(p); err != nil {
+					writeJSON(w, 400, map[string]string{"error": "Invalid publishDir: " + err.Error()})
+					return
+				}
+			}
+			if p.ApiBackendID == p.ID {
+				writeJSON(w, 400, map[string]string{"error": "apiBackendId cannot reference itself"})
+				return
 			}
 			if p.ServiceName == "" {
 				p.ServiceName = "nv-" + p.ID
@@ -365,7 +454,7 @@ func main() {
 					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID already exists"})
 					return
 				}
-				if existing.Port == p.Port {
+				if !isStaticStack(p.Stack) && p.Port > 0 && !isStaticStack(existing.Stack) && existing.Port == p.Port {
 					mu.Unlock()
 					writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", p.Port, existing.ID)})
 					return
@@ -382,25 +471,25 @@ func main() {
 
 		case http.MethodPatch:
 			var body struct {
-				ProjectID  string  `json:"projectId"`
-				Name       *string `json:"name"`
-				RepoURL    *string `json:"repoUrl"`
-				Branch     *string `json:"branch"`
-				Port       *int    `json:"port"`
-				Stack      *string `json:"stack"`
-				BuildCmd   *string `json:"buildCmd"`
-				StartCmd   *string `json:"startCmd"`
-				HealthPath *string `json:"healthPath"`
-				Host       *string `json:"host"`
-				ClearHost  bool    `json:"clearHost"`
-				AutoHeal   *bool   `json:"autoHeal"`
+				ProjectID    string  `json:"projectId"`
+				Name         *string `json:"name"`
+				RepoURL      *string `json:"repoUrl"`
+				Branch       *string `json:"branch"`
+				Port         *int    `json:"port"`
+				Stack        *string `json:"stack"`
+				Role         *string `json:"role"`
+				RootDir      *string `json:"rootDir"`
+				PublishDir   *string `json:"publishDir"`
+				ApiBackendID *string `json:"apiBackendId"`
+				BuildCmd     *string `json:"buildCmd"`
+				StartCmd     *string `json:"startCmd"`
+				HealthPath   *string `json:"healthPath"`
+				Host         *string `json:"host"`
+				ClearHost    bool    `json:"clearHost"`
+				AutoHeal     *bool   `json:"autoHeal"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
-				return
-			}
-			if body.Port != nil && (*body.Port < 1024 || *body.Port > 65535) {
-				writeJSON(w, 400, map[string]string{"error": "Port must be between 1024 and 65535"})
 				return
 			}
 			mu.Lock()
@@ -416,52 +505,102 @@ func main() {
 				writeJSON(w, 404, map[string]string{"error": "Project not found"})
 				return
 			}
-			if body.Port != nil && *body.Port != appState.Projects[idx].Port {
-				for i := range appState.Projects {
-					if i != idx && appState.Projects[i].Port == *body.Port {
-						conflictID := appState.Projects[i].ID
-						mu.Unlock()
-						writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", *body.Port, conflictID)})
-						return
+			candidate := appState.Projects[idx]
+			if body.Stack != nil {
+				if v := strings.TrimSpace(*body.Stack); v != "" {
+					candidate.Stack = v
+				}
+			}
+			if body.Port != nil {
+				if err := validateProjectPort(candidate.Stack, *body.Port); err != nil {
+					mu.Unlock()
+					writeJSON(w, 400, map[string]string{"error": err.Error()})
+					return
+				}
+				if *body.Port != candidate.Port && !isStaticStack(candidate.Stack) && *body.Port > 0 {
+					for i := range appState.Projects {
+						if i != idx && !isStaticStack(appState.Projects[i].Stack) && appState.Projects[i].Port == *body.Port {
+							conflictID := appState.Projects[i].ID
+							mu.Unlock()
+							writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", *body.Port, conflictID)})
+							return
+						}
 					}
 				}
-				appState.Projects[idx].Port = *body.Port
+				candidate.Port = *body.Port
+			}
+			if body.Role != nil {
+				role, err := normalizeRole(*body.Role, candidate.Stack)
+				if err != nil {
+					mu.Unlock()
+					writeJSON(w, 400, map[string]string{"error": err.Error()})
+					return
+				}
+				candidate.Role = role
+			} else if candidate.Role == "" {
+				candidate.Role = defaultRoleForStack(candidate.Stack)
+			}
+			if body.RootDir != nil {
+				candidate.RootDir = strings.TrimSpace(*body.RootDir)
+			}
+			if body.PublishDir != nil {
+				candidate.PublishDir = strings.TrimSpace(*body.PublishDir)
+			}
+			if candidate.PublishDir == "" && isStaticStack(candidate.Stack) {
+				candidate.PublishDir = defaultPublishDirForStack(candidate.Stack)
+			}
+			if body.ApiBackendID != nil {
+				trimmed := strings.TrimSpace(*body.ApiBackendID)
+				if trimmed == candidate.ID {
+					mu.Unlock()
+					writeJSON(w, 400, map[string]string{"error": "apiBackendId cannot reference itself"})
+					return
+				}
+				candidate.ApiBackendID = trimmed
+			}
+			if _, err := resolveWorkDir(candidate); err != nil {
+				mu.Unlock()
+				writeJSON(w, 400, map[string]string{"error": "Invalid rootDir: " + err.Error()})
+				return
+			}
+			if candidate.PublishDir != "" || isStaticStack(candidate.Stack) {
+				if _, err := resolveServeDir(candidate); err != nil {
+					mu.Unlock()
+					writeJSON(w, 400, map[string]string{"error": "Invalid publishDir: " + err.Error()})
+					return
+				}
 			}
 			if body.Name != nil {
 				if v := strings.TrimSpace(*body.Name); v != "" {
-					appState.Projects[idx].Name = v
+					candidate.Name = v
 				}
 			}
 			if body.RepoURL != nil {
-				appState.Projects[idx].RepoURL = strings.TrimSpace(*body.RepoURL)
+				candidate.RepoURL = strings.TrimSpace(*body.RepoURL)
 			}
 			if body.Branch != nil {
 				if v := strings.TrimSpace(*body.Branch); v != "" {
-					appState.Projects[idx].Branch = v
-				}
-			}
-			if body.Stack != nil {
-				if v := strings.TrimSpace(*body.Stack); v != "" {
-					appState.Projects[idx].Stack = v
+					candidate.Branch = v
 				}
 			}
 			if body.BuildCmd != nil {
-				appState.Projects[idx].BuildCmd = strings.TrimSpace(*body.BuildCmd)
+				candidate.BuildCmd = strings.TrimSpace(*body.BuildCmd)
 			}
 			if body.StartCmd != nil {
-				appState.Projects[idx].StartCmd = strings.TrimSpace(*body.StartCmd)
+				candidate.StartCmd = strings.TrimSpace(*body.StartCmd)
 			}
 			if body.HealthPath != nil {
-				appState.Projects[idx].HealthPath = strings.TrimSpace(*body.HealthPath)
+				candidate.HealthPath = strings.TrimSpace(*body.HealthPath)
 			}
 			if body.ClearHost || r.URL.Query().Get("clearHost") == "1" {
-				appState.Projects[idx].Host = ""
+				candidate.Host = ""
 			} else if body.Host != nil && strings.TrimSpace(*body.Host) != "" {
-				appState.Projects[idx].Host = strings.TrimSpace(*body.Host)
+				candidate.Host = strings.TrimSpace(*body.Host)
 			}
 			if body.AutoHeal != nil {
-				appState.Projects[idx].AutoHeal = *body.AutoHeal
+				candidate.AutoHeal = *body.AutoHeal
 			}
+			appState.Projects[idx] = candidate
 			updatedProj := appState.Projects[idx]
 			projs := append([]Project(nil), appState.Projects...)
 			if err := saveStateLocked(); err != nil {
@@ -630,19 +769,39 @@ func main() {
 			}
 			writeJSON(w, http.StatusAccepted, map[string]any{"deployment": rec})
 		case "restart", "start", "stop":
+			if isStaticStack(proj.Stack) {
+				if body.Action == "restart" || body.Action == "start" {
+					mu.RLock()
+					projs := append([]Project(nil), appState.Projects...)
+					mu.RUnlock()
+					if err := syncCaddyfile(projs); err != nil {
+						writeJSON(w, 500, map[string]any{"ok": false, "output": err.Error()})
+						return
+					}
+					writeJSON(w, 200, map[string]any{"ok": true, "output": "Static SPA served by Caddy (reloaded)"})
+					return
+				}
+				writeJSON(w, 200, map[string]any{"ok": true, "output": "Static SPA has no systemd process to stop"})
+				return
+			}
 			out, err := exec.Command("systemctl", body.Action, proj.ServiceName).CombinedOutput()
 			writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
 		case "db-seed":
-			seedCmd := fmt.Sprintf("cd %q && set -a && ([ -f .env ] && . ./.env || true) && set +a && npx --yes prisma@6.3.1 db push && npx --yes tsx@4.19.2 prisma/seed.ts", proj.AppDir)
+			workDir, err := resolveWorkDir(*proj)
+			if err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+			seedCmd := fmt.Sprintf("cd %q && set -a && ([ -f .env ] && . ./.env || true) && set +a && npx --yes prisma@6.3.1 db push && npx --yes tsx@4.19.2 prisma/seed.ts", workDir)
 			curUser, _ := exec.Command("id", "-un").Output()
-			ownerOut, ownerErr := exec.Command("stat", "-c", "%U", proj.AppDir).Output()
+			ownerOut, ownerErr := exec.Command("stat", "-c", "%U", workDir).Output()
 			var c *exec.Cmd
 			if ownerErr == nil && strings.TrimSpace(string(ownerOut)) == "ubuntu" && strings.TrimSpace(string(curUser)) != "ubuntu" {
 				c = exec.Command("sudo", "-u", "ubuntu", "/bin/bash", "-lc", seedCmd)
 			} else {
 				c = exec.Command("/bin/bash", "-lc", seedCmd)
 			}
-			c.Dir = proj.AppDir
+			c.Dir = workDir
 			out, err := c.CombinedOutput()
 			writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
 		default:

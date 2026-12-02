@@ -1,24 +1,28 @@
 package main
 
 type Project struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Stack       string            `json:"stack"` // nextjs-standalone | node | python | go | static
-	RepoURL     string            `json:"repoUrl"`
-	Branch      string            `json:"branch"`
-	AppDir      string            `json:"appDir"`
-	Port        int               `json:"port"`
-	BuildCmd    string            `json:"buildCmd"`
-	StartCmd    string            `json:"startCmd"`
-	Host        string            `json:"host"`
-	ServiceName string            `json:"serviceName"`
-	HealthPath  string            `json:"healthPath"`
-	EnvVars     map[string]string `json:"envVars"`
-	LastCommit  string            `json:"lastCommit"`
-	LastStatus  string            `json:"lastStatus"`
-	LastDeploy  string            `json:"lastDeploy"`
-	WebhookKey  string            `json:"webhookKey"`
-	AutoHeal    bool              `json:"autoHeal"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Stack        string            `json:"stack"`        // frontend-static | nextjs-standalone | node | python | go | static
+	Role         string            `json:"role"`         // fullstack | frontend | backend
+	RepoURL      string            `json:"repoUrl"`
+	Branch       string            `json:"branch"`
+	AppDir       string            `json:"appDir"`
+	RootDir      string            `json:"rootDir"`      // optional monorepo subdir (e.g. "frontend", "backend")
+	PublishDir   string            `json:"publishDir"`   // static output subdir (e.g. "dist", "build", "out", ".")
+	ApiBackendID string            `json:"apiBackendId"` // optional backend project ID for Caddy /api/* proxy
+	Port         int               `json:"port"`
+	BuildCmd     string            `json:"buildCmd"`
+	StartCmd     string            `json:"startCmd"`
+	Host         string            `json:"host"`
+	ServiceName  string            `json:"serviceName"`
+	HealthPath   string            `json:"healthPath"`
+	EnvVars      map[string]string `json:"envVars"`
+	LastCommit   string            `json:"lastCommit"`
+	LastStatus   string            `json:"lastStatus"`
+	LastDeploy   string            `json:"lastDeploy"`
+	WebhookKey   string            `json:"webhookKey"`
+	AutoHeal     bool              `json:"autoHeal"`
 }
 
 type DeploymentRecord struct {
