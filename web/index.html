@@ -390,6 +390,118 @@
           </div>
         </div>
 
+        <!-- Cloudflare Security & Rate Limiter Card -->
+        <div id="sec-card" class="card rounded-xl p-5 space-y-5">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span id="sec-dot" class="h-2 w-2 rounded-full bg-emerald-400"></span>
+                <h3 class="text-sm font-semibold text-white">Cloudflare Security &amp; Rate Limiter</h3>
+                <span id="sec-rl-badge" class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">--</span>
+                <span id="sec-hdr-badge" class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/[0.05] border border-white/[0.08] text-zinc-300">Headers</span>
+                <span id="sec-cf-badge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#7c3aed]/15 border border-[#7c3aed]/35 text-[#a78bfa]">CF Edge</span>
+              </div>
+              <p class="text-[11px] text-zinc-400">Origin per-IP token-bucket rate limiting, brute-force login shield, Caddy edge headers/IP blocks, and optional Cloudflare WAF sync.</p>
+            </div>
+            <div class="flex items-center gap-3 text-[11px] font-mono tabular-nums shrink-0">
+              <span class="px-2.5 py-1 rounded-lg bg-[#09090b] border border-white/[0.08] text-zinc-300">Allowed: <strong id="sec-stat-allowed" class="text-emerald-300">0</strong></span>
+              <span class="px-2.5 py-1 rounded-lg bg-[#09090b] border border-white/[0.08] text-zinc-300">Blocked: <strong id="sec-stat-blocked" class="text-rose-300">0</strong></span>
+              <span class="px-2.5 py-1 rounded-lg bg-[#09090b] border border-white/[0.08] text-zinc-300">Lockouts: <strong id="sec-stat-locked" class="text-amber-300">0</strong></span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 text-xs">
+            <!-- Col 1: Rate Limit & Origin Policy -->
+            <div class="rounded-lg bg-[#0c0c0f] border border-white/[0.07] p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-zinc-200">Origin Rate Limit &amp; Headers</span>
+                <label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                  <input id="sec-rl-enabled" type="checkbox" class="accent-[#7c3aed]" />
+                  <span>Enabled</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label class="block text-[10.5px] text-zinc-400 mb-1">Req / min</label>
+                  <input id="sec-rpm" type="number" min="10" max="10000" class="input-field w-full rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+                <div>
+                  <label class="block text-[10.5px] text-zinc-400 mb-1">Burst</label>
+                  <input id="sec-burst" type="number" min="5" max="2000" class="input-field w-full rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+                <div>
+                  <label class="block text-[10.5px] text-zinc-400 mb-1">Login Max</label>
+                  <input id="sec-login-max" type="number" min="3" max="50" class="input-field w-full rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+              </div>
+              <div class="space-y-1.5 text-[11px] text-zinc-300">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input id="sec-headers" type="checkbox" class="accent-[#7c3aed]" />
+                  <span>Caddy Security Headers (HSTS, nosniff, X-Frame)</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input id="sec-trust-cf" type="checkbox" class="accent-[#7c3aed]" />
+                  <span>Trust Cloudflare <code class="text-zinc-200">CF-Connecting-IP</code></span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-amber-200/90">
+                  <input id="sec-req-cf" type="checkbox" class="accent-[#7c3aed]" />
+                  <span>Strict Cloudflare-Only Origin (drop direct non-CF IPs)</span>
+                </label>
+              </div>
+              <div class="flex items-center gap-2 pt-1">
+                <button type="button" onclick="saveSecurityPolicy()" class="btn-primary flex-1 px-3 py-1.5 rounded-lg text-xs font-medium">Save Policy</button>
+                <button type="button" onclick="clearLoginLockouts()" class="btn-secondary px-2.5 py-1.5 rounded-lg text-[11px]">Clear Locks</button>
+              </div>
+            </div>
+
+            <!-- Col 2: IP Blocklist & Live Security Events -->
+            <div class="rounded-lg bg-[#0c0c0f] border border-white/[0.07] p-4 space-y-3">
+              <div class="font-semibold text-zinc-200">IP Blocklist &amp; Blocked Events</div>
+              <div class="flex items-center gap-2">
+                <input id="sec-block-ip-input" placeholder="IP or CIDR (e.g. 1.2.3.4)" class="input-field flex-1 rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                <button type="button" onclick="blockManualIP()" class="btn-secondary shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-rose-300">Block</button>
+              </div>
+              <div id="sec-blocked-list" class="flex flex-wrap gap-1.5 min-h-[24px]"></div>
+              <div id="sec-events-list" class="space-y-1.5 max-h-28 overflow-y-auto text-[11px] font-mono"></div>
+            </div>
+
+            <!-- Col 3: Cloudflare Edge WAF & Rate Limit Sync -->
+            <div class="rounded-lg bg-[#0c0c0f] border border-white/[0.07] p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-zinc-200">Cloudflare Edge WAF Sync</span>
+                <span id="sec-cf-token-pill" class="hidden px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">Token Set</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="sec-cf-zone" placeholder="Zone ID" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                <input id="sec-cf-token" type="password" placeholder="API Token (optional update)" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[10.5px] text-zinc-400 mb-1">CF Security Level</label>
+                  <select id="sec-cf-level" class="input-field w-full rounded-lg px-2 py-1.5 text-xs">
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="under_attack">I'm Under Attack!</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10.5px] text-zinc-400 mb-1">Edge API Limit (/min)</label>
+                  <input id="sec-cf-waf-rl" type="number" min="0" max="10000" placeholder="0 = off" class="input-field w-full rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+              </div>
+              <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                <input id="sec-cf-bot" type="checkbox" class="accent-[#7c3aed]" />
+                <span>Enable Cloudflare Bot Fight Mode</span>
+              </label>
+              <div class="flex items-center justify-between gap-2">
+                <span id="sec-cf-sync-status" class="text-[10.5px] text-zinc-500 truncate">Not synced</span>
+                <button type="button" onclick="syncCloudflareWAF()" class="btn-primary shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium">Push to Cloudflare</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Bottom 3 Columns: Postgres, Disk Breakdown, Incidents -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <!-- PostgreSQL Snapshots -->
@@ -1225,7 +1337,7 @@
     }
 
     let isRefreshing = false;
-    const lastSig = { projects: '', deployments: '', pg: '', disk: '', inc: '', tunnel: '', mainDom: '' };
+    const lastSig = { projects: '', deployments: '', pg: '', disk: '', inc: '', tunnel: '', mainDom: '', sec: '' };
 
     async function refreshAll(manual = false) {
       if (isRefreshing && !manual) return;
@@ -1264,6 +1376,9 @@
 
         const mdSig = JSON.stringify([data.mainDomain, data.mainDomainSsl, data.mainDomainRoot?.status, data.mainDomainWildcard?.status]);
         if (manual || mdSig !== lastSig.mainDom) { lastSig.mainDom = mdSig; renderMainDomain(data); }
+
+        const secSig = JSON.stringify(data.security || {});
+        if (manual || secSig !== lastSig.sec) { lastSig.sec = secSig; renderSecurity(data.security || {}); }
 
         syncBuildDrawerWithState(data.deployments || []);
         if (manual) toast('Telemetry refreshed', 'ok');
@@ -2107,6 +2222,130 @@
     }
 
     /* ---------------- Tab 3: Infrastructure ---------------- */
+    function renderSecurity(sec) {
+      const cfg = sec.config || {};
+      document.getElementById('sec-stat-allowed').textContent = sec.totalAllowed ?? 0;
+      document.getElementById('sec-stat-blocked').textContent = sec.totalBlocked ?? 0;
+      document.getElementById('sec-stat-locked').textContent = sec.lockedCount ?? 0;
+
+      const rlEnabled = cfg.rateLimitEnabled !== false;
+      document.getElementById('sec-dot').className = `h-2 w-2 rounded-full ${rlEnabled ? 'bg-emerald-400' : 'bg-amber-400'}`;
+      const rlBadge = document.getElementById('sec-rl-badge');
+      rlBadge.textContent = rlEnabled ? `${cfg.requestsPerMin || 120} req/min · Burst ${cfg.burstSize || 30}` : 'Rate Limit OFF';
+      rlBadge.className = `px-2 py-0.5 rounded-md text-[10px] font-mono ${rlEnabled ? 'bg-emerald-500/10 border border-emerald-500/25 text-emerald-300' : 'bg-amber-500/10 border border-amber-500/25 text-amber-300'}`;
+      document.getElementById('sec-hdr-badge').textContent = cfg.securityHeaders !== false ? 'Headers ON' : 'Headers OFF';
+
+      const cfBadge = document.getElementById('sec-cf-badge');
+      if (cfg.cfZoneId || cfg.requireCloudflare) {
+        cfBadge.classList.remove('hidden');
+        cfBadge.textContent = cfg.requireCloudflare ? 'CF Strict Origin' : `CF: ${cfg.cfSecurityLevel || 'medium'}`;
+      } else {
+        cfBadge.classList.add('hidden');
+      }
+      document.getElementById('sec-cf-token-pill').classList.toggle('hidden', !cfg.cfApiTokenSet);
+      document.getElementById('sec-cf-sync-status').textContent = cfg.lastCfSyncStatus || 'Not synced';
+
+      const card = document.getElementById('sec-card');
+      if (!card.contains(document.activeElement)) {
+        document.getElementById('sec-rl-enabled').checked = rlEnabled;
+        document.getElementById('sec-rpm').value = cfg.requestsPerMin || 120;
+        document.getElementById('sec-burst').value = cfg.burstSize || 30;
+        document.getElementById('sec-login-max').value = cfg.loginMaxAttempts || 8;
+        document.getElementById('sec-headers').checked = cfg.securityHeaders !== false;
+        document.getElementById('sec-trust-cf').checked = cfg.trustCloudflare !== false;
+        document.getElementById('sec-req-cf').checked = !!cfg.requireCloudflare;
+        document.getElementById('sec-cf-zone').value = cfg.cfZoneId || '';
+        document.getElementById('sec-cf-level').value = cfg.cfSecurityLevel || 'medium';
+        document.getElementById('sec-cf-waf-rl').value = cfg.cfWafRateLimit || 0;
+        document.getElementById('sec-cf-bot').checked = !!cfg.cfBotFightMode;
+      }
+
+      const ips = cfg.blockedIps || [];
+      document.getElementById('sec-blocked-list').innerHTML = ips.length
+        ? ips.map(ip => `<button type="button" onclick="unblockManualIP('${esc(ip)}')" title="Click to unblock" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300 font-mono text-[10.5px] hover:bg-rose-500/20">${esc(ip)} ✕</button>`).join('')
+        : '<span class="text-[11px] text-zinc-500">No blocked IPs</span>';
+
+      const events = sec.recentEvents || [];
+      document.getElementById('sec-events-list').innerHTML = events.length
+        ? events.slice(0, 12).map(ev => `<div class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#09090b] border border-white/[0.05] text-zinc-400"><span class="text-rose-300">${esc(ev.ip)}</span><span class="truncate">${esc(ev.path)}</span><span class="text-amber-300 shrink-0">${esc(ev.reason)}</span></div>`).join('')
+        : '<div class="text-zinc-500 font-sans">No blocked requests recorded.</div>';
+    }
+
+    async function saveSecurityPolicy() {
+      try {
+        const res = await api('/api/security', {
+          method: 'POST',
+          body: JSON.stringify({
+            rateLimitEnabled: document.getElementById('sec-rl-enabled').checked,
+            requestsPerMin: Number(document.getElementById('sec-rpm').value) || 120,
+            burstSize: Number(document.getElementById('sec-burst').value) || 30,
+            loginMaxAttempts: Number(document.getElementById('sec-login-max').value) || 8,
+            securityHeaders: document.getElementById('sec-headers').checked,
+            trustCloudflare: document.getElementById('sec-trust-cf').checked,
+            requireCloudflare: document.getElementById('sec-req-cf').checked
+          })
+        });
+        if (res.security) renderSecurity(res.security);
+        toast('Security & Rate Limit policy applied + Caddy reloaded', 'ok');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function blockManualIP() {
+      const inp = document.getElementById('sec-block-ip-input');
+      const ip = inp.value.trim();
+      if (!ip) { toast('Enter an IP or CIDR', 'error'); return; }
+      try {
+        const res = await api('/api/security/block', { method: 'POST', body: JSON.stringify({ action: 'block', ip }) });
+        inp.value = '';
+        if (res.security) renderSecurity(res.security);
+        toast(`Blocked ${ip}`, 'ok');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function unblockManualIP(ip) {
+      try {
+        const res = await api('/api/security/block', { method: 'POST', body: JSON.stringify({ action: 'unblock', ip }) });
+        if (res.security) renderSecurity(res.security);
+        toast(`Unblocked ${ip}`, 'info');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function clearLoginLockouts() {
+      try {
+        const res = await api('/api/security/block', { method: 'POST', body: JSON.stringify({ action: 'clear_lockouts' }) });
+        if (res.security) renderSecurity(res.security);
+        toast('Cleared login lockouts', 'ok');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function syncCloudflareWAF() {
+      try {
+        const res = await api('/api/security/cloudflare', {
+          method: 'POST',
+          body: JSON.stringify({
+            zoneId: document.getElementById('sec-cf-zone').value.trim(),
+            apiToken: document.getElementById('sec-cf-token').value.trim(),
+            securityLevel: document.getElementById('sec-cf-level').value,
+            botFightMode: document.getElementById('sec-cf-bot').checked,
+            wafRateLimit: Number(document.getElementById('sec-cf-waf-rl').value) || 0
+          })
+        });
+        document.getElementById('sec-cf-token').value = '';
+        if (res.security) renderSecurity(res.security);
+        toast(`Synced to Cloudflare (${(res.synced || []).join(', ')})`, 'ok');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
     function renderTunnel(t) {
       const dot = document.getElementById('cf-dot');
       const stEl = document.getElementById('cf-status');

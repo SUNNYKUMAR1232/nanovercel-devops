@@ -45,12 +45,32 @@ type IncidentRecord struct {
 	Action    string `json:"action"`
 }
 
+type SecurityConfig struct {
+	RateLimitEnabled  bool     `json:"rateLimitEnabled"`
+	RequestsPerMin    int      `json:"requestsPerMin"`
+	BurstSize         int      `json:"burstSize"`
+	LoginMaxAttempts  int      `json:"loginMaxAttempts"`
+	LoginLockoutSec   int      `json:"loginLockoutSec"`
+	SecurityHeaders   bool     `json:"securityHeaders"`
+	TrustCloudflare   bool     `json:"trustCloudflare"`
+	RequireCloudflare bool     `json:"requireCloudflare"`
+	BlockedIPs        []string `json:"blockedIps"`
+	CFZoneID          string   `json:"cfZoneId,omitempty"`
+	CFAPITokenSet     bool     `json:"cfApiTokenSet,omitempty"`
+	CFSecurityLevel   string   `json:"cfSecurityLevel,omitempty"`
+	CFBotFightMode    bool     `json:"cfBotFightMode,omitempty"`
+	CFWafRateLimit    int      `json:"cfWafRateLimit,omitempty"`
+	LastCFSyncAt      string   `json:"lastCfSyncAt,omitempty"`
+	LastCFSyncStatus  string   `json:"lastCfSyncStatus,omitempty"`
+}
+
 type State struct {
 	Projects      []Project          `json:"projects"`
 	Deployments   []DeploymentRecord `json:"deployments"`
 	Incidents     []IncidentRecord   `json:"incidents"`
 	MainDomain    string             `json:"mainDomain,omitempty"`
 	MainDomainSSL bool               `json:"mainDomainSsl,omitempty"`
+	Security      SecurityConfig     `json:"security"`
 }
 
 type SystemMetrics struct {

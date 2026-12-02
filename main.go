@@ -65,15 +65,20 @@ func loadState() {
 	_ = os.MkdirAll(filepath.Dir(stateFile), 0o755)
 	data, err := os.ReadFile(stateFile)
 	if err != nil {
-		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}}
+		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig()}
 		_ = saveStateLocked()
 		return
 	}
 	if err := json.Unmarshal(data, &appState); err != nil {
-		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}}
+		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig()}
 	}
 	if appState.Incidents == nil {
 		appState.Incidents = []IncidentRecord{}
+	}
+	if appState.Security.RequestsPerMin == 0 {
+		appState.Security = defaultSecurityConfig()
+	} else {
+		normalizeSecurityConfig(&appState.Security)
 	}
 	changed := false
 	for i := range appState.Projects {
@@ -292,6 +297,16 @@ func main() {
 			http.Error(w, "Method not allowed", 405)
 			return
 		}
+		mu.RLock()
+		secCfg := appState.Security
+		mu.RUnlock()
+		ip := extractClientIP(r, secCfg.TrustCloudflare)
+		if ok, retrySec := checkLoginAllowed(ip, secCfg); !ok {
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", retrySec))
+			recordSecurityEvent(ip, "/api/auth/login", "login_lockout")
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Too many failed logins. Locked for %ds.", retrySec)})
+			return
+		}
 		var body struct {
 			Password string `json:"password"`
 		}
@@ -300,9 +315,16 @@ func main() {
 			return
 		}
 		if body.Password != adminPassword {
-			writeJSON(w, 401, map[string]string{"error": "Invalid password"})
+			fails := recordLoginFailure(ip, secCfg)
+			recordSecurityEvent(ip, "/api/auth/login", "failed_login")
+			if fails >= secCfg.LoginMaxAttempts {
+				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Too many failed logins. Locked for %ds.", secCfg.LoginLockoutSec)})
+				return
+			}
+			writeJSON(w, 401, map[string]string{"error": fmt.Sprintf("Invalid password (%d/%d attempts)", fails, secCfg.LoginMaxAttempts)})
 			return
 		}
+		clearLoginFailures(ip)
 		http.SetCookie(w, &http.Cookie{
 			Name:     "nv_session",
 			Value:    signSession("admin"),
@@ -409,6 +431,7 @@ func main() {
 			"mainDomainSsl":      mainDomainSSL,
 			"mainDomainRoot":     rootCheck,
 			"mainDomainWildcard": wildCheck,
+			"security":           getSecuritySnapshot(),
 		})
 	}))
 
@@ -1110,6 +1133,9 @@ func main() {
 	mux.HandleFunc("/api/domains/check", requireAuth(handleDomainCheck))
 	mux.HandleFunc("/api/domains/connect", requireAuth(handleDomainConnect))
 	mux.HandleFunc("/api/domains/main", requireAuth(handleMainDomain))
+	mux.HandleFunc("/api/security", requireAuth(handleSecurityConfig))
+	mux.HandleFunc("/api/security/block", requireAuth(handleSecurityBlock))
+	mux.HandleFunc("/api/security/cloudflare", requireAuth(handleSecurityCloudflare))
 	mux.HandleFunc("/api/terminal/exec", requireAuth(handleTerminalExec))
 
 	mux.HandleFunc("/api/system/cleanup", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1158,7 +1184,7 @@ func main() {
 	})
 
 	log.Printf("NanoVercel DevOps Engine listening on %s", listenAddr)
-	log.Fatal(http.ListenAndServe(listenAddr, withGzip(mux)))
+	log.Fatal(http.ListenAndServe(listenAddr, withSecurityMiddleware(withGzip(mux))))
 }
 
 type gzipResponseWriter struct {

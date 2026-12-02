@@ -375,6 +375,23 @@ WantedBy=multi-user.target
 	return nil
 }
 
+func writeCaddySecurityGuards(sb *strings.Builder, indent string, sec SecurityConfig, isTLS bool) {
+	if sec.SecurityHeaders {
+		sb.WriteString(indent + "import nv_sec_headers\n")
+		if isTLS {
+			sb.WriteString(indent + "header Strict-Transport-Security \"max-age=31536000; includeSubDomains\"\n")
+		}
+	}
+	if len(sec.BlockedIPs) > 0 {
+		sb.WriteString(indent + "@nv_blocked remote_ip " + strings.Join(sec.BlockedIPs, " ") + "\n")
+		sb.WriteString(indent + "respond @nv_blocked \"Forbidden\" 403\n")
+	}
+	if sec.RequireCloudflare {
+		sb.WriteString(indent + "@nv_not_cf not remote_ip " + strings.Join(cloudflareCIDRs, " ") + " 127.0.0.1/32 ::1/128\n")
+		sb.WriteString(indent + "respond @nv_not_cf \"Cloudflare Edge Required\" 403\n")
+	}
+}
+
 func syncCaddyfile(projects []Project) error {
 	caddyMu.Lock()
 	defer caddyMu.Unlock()
@@ -382,11 +399,24 @@ func syncCaddyfile(projects []Project) error {
 	mu.RLock()
 	mainDomain := sanitizeDomain(appState.MainDomain)
 	mainDomainSSL := appState.MainDomainSSL
+	sec := appState.Security
 	mu.RUnlock()
 
 	var sb strings.Builder
 	sb.WriteString("# Managed automatically by NanoVercel DevOps Engine\n")
+	if sec.SecurityHeaders {
+		sb.WriteString("(nv_sec_headers) {\n")
+		sb.WriteString("\theader {\n")
+		sb.WriteString("\t\tX-Content-Type-Options \"nosniff\"\n")
+		sb.WriteString("\t\tX-Frame-Options \"SAMEORIGIN\"\n")
+		sb.WriteString("\t\tReferrer-Policy \"strict-origin-when-cross-origin\"\n")
+		sb.WriteString("\t\tPermissions-Policy \"camera=(), microphone=(), geolocation=()\"\n")
+		sb.WriteString("\t\t-Server\n")
+		sb.WriteString("\t}\n")
+		sb.WriteString("}\n\n")
+	}
 	sb.WriteString(":80 {\n")
+	writeCaddySecurityGuards(&sb, "\t", sec, false)
 	sb.WriteString("\tredir /_deploy /_deploy/ 308\n")
 	sb.WriteString("\thandle_path /_deploy/* {\n")
 	sb.WriteString("\t\treverse_proxy 127.0.0.1:9090\n")
@@ -453,6 +483,7 @@ func syncCaddyfile(projects []Project) error {
 	if mainDomainSSL && isValidDomain(mainDomain) && !strings.HasSuffix(mainDomain, ".trycloudflare.com") && !strings.HasSuffix(mainDomain, ".sslip.io") {
 		seenTLS[mainDomain] = true
 		sb.WriteString(fmt.Sprintf("\n%s {\n", mainDomain))
+		writeCaddySecurityGuards(&sb, "\t", sec, true)
 		sb.WriteString("\tredir /_deploy /_deploy/ 308\n")
 		sb.WriteString("\thandle_path /_deploy/* {\n\t\treverse_proxy 127.0.0.1:9090\n\t}\n")
 		for _, sub := range projects {
@@ -474,6 +505,7 @@ func syncCaddyfile(projects []Project) error {
 		if useSSL && isValidDomain(host) && !seenTLS[host] && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
 			seenTLS[host] = true
 			sb.WriteString(fmt.Sprintf("\n%s {\n", host))
+			writeCaddySecurityGuards(&sb, "\t", sec, true)
 			sb.WriteString("\tredir /_deploy /_deploy/ 308\n")
 			sb.WriteString("\thandle_path /_deploy/* {\n\t\treverse_proxy 127.0.0.1:9090\n\t}\n")
 			sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
