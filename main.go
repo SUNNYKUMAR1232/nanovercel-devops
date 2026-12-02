@@ -1041,6 +1041,8 @@ func main() {
 		http.Error(w, "Method not allowed", 405)
 	}))
 
+	mux.HandleFunc("/api/terminal/exec", requireAuth(handleTerminalExec))
+
 	mux.HandleFunc("/api/system/cleanup", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", 405)

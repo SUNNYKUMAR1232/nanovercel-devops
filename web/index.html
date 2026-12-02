@@ -163,6 +163,11 @@
               class="nav-tab flex items-center gap-2 px-3 py-1.5 rounded-lg border border-transparent text-xs font-medium">
               <span>Infrastructure</span>
             </button>
+            <button type="button" onclick="switchTab('terminal')" id="tab-terminal"
+              class="nav-tab flex items-center gap-2 px-3 py-1.5 rounded-lg border border-transparent text-xs font-medium">
+              <span class="font-mono text-[#a78bfa]">&gt;_</span>
+              <span>Terminal</span>
+            </button>
           </nav>
         </div>
 
@@ -182,11 +187,12 @@
         </div>
       </div>
 
-      <!-- Mobile 3-Tab Router Bar -->
+      <!-- Mobile 4-Tab Router Bar -->
       <nav class="sm:hidden border-t border-white/[0.06] px-4 py-1.5 flex items-center gap-1 overflow-x-auto" aria-label="Mobile workspace navigation">
         <button type="button" onclick="switchTab('apps')" id="mtab-apps" class="nav-tab active flex-1 text-center px-3 py-1.5 rounded-lg border border-transparent text-xs font-medium">Apps</button>
         <button type="button" onclick="switchTab('deployments')" id="mtab-deployments" class="nav-tab flex-1 text-center px-3 py-1.5 rounded-lg border border-transparent text-xs font-medium">Deployments</button>
-        <button type="button" onclick="switchTab('infra')" id="mtab-infra" class="nav-tab flex-1 text-center px-3 py-1.5 rounded-lg border border-transparent text-xs font-medium">Infrastructure</button>
+        <button type="button" onclick="switchTab('infra')" id="mtab-infra" class="nav-tab flex-1 text-center px-3 py-1.5 rounded-lg border border-transparent text-xs font-medium">Infra</button>
+        <button type="button" onclick="switchTab('terminal')" id="mtab-terminal" class="nav-tab flex-1 text-center px-3 py-1.5 rounded-lg border border-transparent text-xs font-medium">&gt;_ Term</button>
       </nav>
 
       <!-- Persistent Compact 44px Telemetry Strip -->
@@ -420,6 +426,51 @@
             </div>
             <div id="incidents-list" class="space-y-2 max-h-80 overflow-y-auto text-xs"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: EC2 WEB TERMINAL -->
+      <section id="view-terminal" class="hidden space-y-3">
+        <div class="card rounded-xl overflow-hidden flex flex-col">
+          <!-- Terminal Header Bar -->
+          <div class="px-4 py-3 border-b border-white/[0.08] bg-[#0c0c0f] flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span id="term-status-dot" class="h-2 w-2 rounded-full bg-emerald-400"></span>
+              <h2 class="text-xs font-semibold text-white">EC2 Host Shell</h2>
+              <span id="term-cwd-pill" class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-white/[0.05] border border-white/[0.08] text-[#a78bfa] truncate max-w-[320px]">/home/ubuntu</span>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <select id="term-dir-select" class="input-field rounded-lg px-2 py-1 text-[11px] font-mono" onchange="setTerminalDir(this.value)">
+                <option value="/home/ubuntu">/home/ubuntu</option>
+              </select>
+              <button type="button" onclick="abortTerminalCmd()" id="term-stop-btn" class="hidden btn-danger px-2.5 py-1 rounded-lg text-[11px] font-medium">Stop (Ctrl+C)</button>
+              <button type="button" onclick="copyTerminalOutput()" class="btn-secondary px-2.5 py-1 rounded-lg text-[11px]">Copy</button>
+              <button type="button" onclick="clearTerminalOutput()" class="btn-secondary px-2.5 py-1 rounded-lg text-[11px]">Clear</button>
+            </div>
+          </div>
+
+          <!-- Quick DevOps Command Presets -->
+          <div class="px-4 py-2 border-b border-white/[0.06] bg-[#111114] flex items-center gap-1.5 flex-wrap text-[11px]">
+            <span class="text-zinc-500 mr-1">Quick run:</span>
+            <button type="button" onclick="runTerminalPreset('systemctl list-units \"nv-*\" caddy postgresql cloudflared-tunnel --no-pager')" class="btn-secondary px-2 py-0.5 rounded-md font-mono text-[10.5px]">Services</button>
+            <button type="button" onclick="runTerminalPreset('free -h && echo \"---\" && df -h /')" class="btn-secondary px-2 py-0.5 rounded-md font-mono text-[10.5px]">RAM &amp; Disk</button>
+            <button type="button" onclick="runTerminalPreset('sudo -u postgres psql -c \"\\\\l\"')" class="btn-secondary px-2 py-0.5 rounded-md font-mono text-[10.5px]">Postgres DBs</button>
+            <button type="button" onclick="runTerminalPreset('cd /home/ubuntu/apps/lenny-backend/backend && set -a && . ./.env && set +a && .venv/bin/python -m app.scripts.ingest --limit 25')" class="btn-secondary px-2 py-0.5 rounded-md font-mono text-[10.5px] text-[#a78bfa]">Ingest Lenny (25)</button>
+            <button type="button" onclick="runTerminalPreset('ps aux --sort=-%mem | head -n 12')" class="btn-secondary px-2 py-0.5 rounded-md font-mono text-[10.5px]">Top Memory</button>
+          </div>
+
+          <!-- Output Stream Viewport -->
+          <div id="term-output" class="p-4 bg-[#070709] h-[520px] overflow-y-auto font-mono text-[12px] leading-relaxed text-zinc-200 space-y-1 tabular-nums">
+            <div class="text-zinc-500">NanoVercel EC2 Host Terminal ready. Type any Linux command (`cd`, `ls`, `git`, `psql`, `.venv/bin/python ...`), press ↑/↓ for history, Ctrl+C to abort.</div>
+          </div>
+
+          <!-- Interactive Command Prompt -->
+          <form id="term-form" class="px-4 py-2.5 border-t border-white/[0.08] bg-[#0c0c0f] flex items-center gap-2">
+            <span id="term-prompt-label" class="font-mono text-xs text-emerald-400 shrink-0">ubuntu@ec2:~$</span>
+            <input id="term-input" type="text" autocomplete="off" spellcheck="false" placeholder="Enter command and press Enter..."
+              class="flex-1 bg-transparent font-mono text-xs text-white placeholder-zinc-600 focus:outline-none" />
+            <button type="submit" id="term-run-btn" class="btn-primary px-3 py-1 rounded-lg text-xs font-medium shrink-0">Run</button>
+          </form>
         </div>
       </section>
 
@@ -1009,11 +1060,11 @@
 
     /* ---------------- 3-Tab Router ---------------- */
     function switchTab(name) {
-      if (!['apps', 'deployments', 'infra'].includes(name)) name = 'apps';
+      if (!['apps', 'deployments', 'infra', 'terminal'].includes(name)) name = 'apps';
       activeTab = name;
       closeDropdown();
 
-      ['apps', 'deployments', 'infra'].forEach(t => {
+      ['apps', 'deployments', 'infra', 'terminal'].forEach(t => {
         const dTab = document.getElementById(`tab-${t}`);
         const mTab = document.getElementById(`mtab-${t}`);
         const view = document.getElementById(`view-${t}`);
@@ -1022,6 +1073,10 @@
         if (mTab) mTab.classList.toggle('active', isActive);
         if (view) view.classList.toggle('hidden', !isActive);
       });
+
+      if (name === 'terminal') {
+        setTimeout(() => document.getElementById('term-input')?.focus(), 20);
+      }
 
       if (window.location.hash !== `#${name}`) {
         history.replaceState(null, '', `#${name}`);
@@ -1096,6 +1151,7 @@
         renderProjects(data.projects || []);
         renderDeployments(data.deployments || []);
         renderAppSelectors(data.projects || []);
+        renderTerminalDirs(data.projects || []);
         renderPostgres(data.postgres || {});
         renderDisk(data.diskBreakdown || []);
         renderIncidents(data.incidents || []);
@@ -2530,6 +2586,7 @@ curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/ma
         { group: 'Navigation', label: 'Switch to Apps', hint: 'Tab', run: () => switchTab('apps') },
         { group: 'Navigation', label: 'Switch to Deployments & Logs', hint: 'Tab', run: () => switchTab('deployments') },
         { group: 'Navigation', label: 'Switch to Infrastructure', hint: 'Tab', run: () => switchTab('infra') },
+        { group: 'Navigation', label: 'Open EC2 Web Terminal', hint: '>_', run: () => switchTab('terminal') },
         { group: 'Actions', label: 'New App / Deploy GitHub Repo', hint: 'Modal', run: () => openNewProjectModal() },
         { group: 'Actions', label: 'Clean System Storage & Caches', hint: 'Host', run: () => cleanStorage() },
         { group: 'Actions', label: 'Create PostgreSQL Snapshot', hint: 'Backup', run: () => { switchTab('infra'); createBackup(); } },
@@ -2659,10 +2716,189 @@ curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/ma
       }
     });
 
+    /* ---------------- EC2 Web Terminal ---------------- */
+    let termCwd = '/home/ubuntu';
+    let termHistory = [];
+    let termHistIdx = -1;
+    let termAbortCtrl = null;
+
+    function updateTerminalPrompt(dir) {
+      termCwd = dir || '/home/ubuntu';
+      document.getElementById('term-cwd-pill').textContent = termCwd;
+      const shortDir = termCwd === '/home/ubuntu' ? '~' : termCwd.replace(/^\/home\/ubuntu\//, '~/');
+      document.getElementById('term-prompt-label').textContent = `ubuntu@ec2:${shortDir}$`;
+    }
+
+    function renderTerminalDirs(projects) {
+      const sel = document.getElementById('term-dir-select');
+      if (!sel) return;
+      const dirs = ['/home/ubuntu', '/home/ubuntu/apps'];
+      for (const p of (projects || [])) {
+        if (p.appDir) {
+          const full = p.rootDir ? `${p.appDir}/${p.rootDir}` : p.appDir;
+          if (!dirs.includes(full)) dirs.push(full);
+        }
+      }
+      const prev = sel.value;
+      sel.innerHTML = dirs.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+      if (dirs.includes(prev)) sel.value = prev;
+    }
+
+    function setTerminalDir(dir) {
+      if (!dir) return;
+      runTerminalCommand(`cd ${dir}`);
+    }
+
+    function appendTerminalLine(text, cls = 'text-zinc-200') {
+      const out = document.getElementById('term-output');
+      const div = document.createElement('div');
+      div.className = `${cls} whitespace-pre-wrap break-words`;
+      div.textContent = text;
+      out.appendChild(div);
+      while (out.childNodes.length > 600) {
+        out.removeChild(out.firstChild);
+      }
+      out.scrollTop = out.scrollHeight;
+    }
+
+    function setTerminalRunning(running) {
+      document.getElementById('term-stop-btn').classList.toggle('hidden', !running);
+      document.getElementById('term-run-btn').disabled = running;
+      document.getElementById('term-status-dot').className = running
+        ? 'h-2 w-2 rounded-full bg-[#a78bfa] animate-pulse'
+        : 'h-2 w-2 rounded-full bg-emerald-400';
+    }
+
+    function abortTerminalCmd() {
+      if (termAbortCtrl) {
+        termAbortCtrl.abort();
+        termAbortCtrl = null;
+        appendTerminalLine('^C (aborted)', 'text-amber-300');
+        setTerminalRunning(false);
+      }
+    }
+
+    function clearTerminalOutput() {
+      document.getElementById('term-output').innerHTML = '';
+    }
+
+    function copyTerminalOutput() {
+      copyText(document.getElementById('term-output').innerText, 'Terminal output copied');
+    }
+
+    function runTerminalPreset(cmd) {
+      switchTab('terminal');
+      runTerminalCommand(cmd);
+    }
+
+    async function runTerminalCommand(rawCmd) {
+      const cmd = (rawCmd || '').trim();
+      if (!cmd) return;
+      if (termAbortCtrl) {
+        toast('Wait for current command or press Stop (Ctrl+C)', 'error');
+        return;
+      }
+
+      if (termHistory[termHistory.length - 1] !== cmd) {
+        termHistory.push(cmd);
+        if (termHistory.length > 80) termHistory.shift();
+      }
+      termHistIdx = termHistory.length;
+
+      const shortDir = termCwd === '/home/ubuntu' ? '~' : termCwd.replace(/^\/home\/ubuntu\//, '~/');
+      appendTerminalLine(`ubuntu@ec2:${shortDir}$ ${cmd}`, 'text-emerald-300 font-semibold pt-1');
+
+      termAbortCtrl = new AbortController();
+      setTerminalRunning(true);
+
+      try {
+        const res = await fetch(BASE + '/api/terminal/exec', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ command: cmd, cwd: termCwd }),
+          signal: termAbortCtrl.signal
+        });
+        if (res.status === 401) {
+          showLogin();
+          return;
+        }
+        if (!res.ok || !res.body) {
+          appendTerminalLine(`HTTP ${res.status}`, 'text-rose-400');
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            try {
+              const ev = JSON.parse(line);
+              if (ev.type === 'out') appendTerminalLine(ev.text.replace(/\n$/, ''), 'text-zinc-200');
+              else if (ev.type === 'err') appendTerminalLine(ev.text.replace(/\n$/, ''), 'text-rose-300');
+              else if (ev.type === 'cwd' && ev.cwd) updateTerminalPrompt(ev.cwd);
+              else if (ev.type === 'exit' && ev.code !== 0) {
+                appendTerminalLine(`[exit ${ev.code}]`, 'text-amber-400 text-[11px]');
+              }
+            } catch {}
+          }
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          appendTerminalLine(err.message || 'Terminal error', 'text-rose-400');
+        }
+      } finally {
+        termAbortCtrl = null;
+        setTerminalRunning(false);
+        document.getElementById('term-input')?.focus();
+      }
+    }
+
+    document.getElementById('term-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('term-input');
+      const cmd = input.value;
+      input.value = '';
+      runTerminalCommand(cmd);
+    });
+
+    document.getElementById('term-input').addEventListener('keydown', (e) => {
+      const input = e.target;
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (termHistory.length && termHistIdx > 0) {
+          termHistIdx--;
+          input.value = termHistory[termHistIdx];
+        }
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (termHistIdx < termHistory.length - 1) {
+          termHistIdx++;
+          input.value = termHistory[termHistIdx];
+        } else {
+          termHistIdx = termHistory.length;
+          input.value = '';
+        }
+      } else if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+        if (termAbortCtrl) {
+          e.preventDefault();
+          abortTerminalCmd();
+        }
+      } else if (e.ctrlKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        clearTerminalOutput();
+      }
+    });
+
     /* ---------------- Bootstrap ---------------- */
     (async () => {
       const initialHash = window.location.hash.replace('#', '');
-      if (['apps', 'deployments', 'infra'].includes(initialHash)) {
+      if (['apps', 'deployments', 'infra', 'terminal'].includes(initialHash)) {
         switchTab(initialHash);
       } else {
         switchTab('apps');
