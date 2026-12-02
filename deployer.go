@@ -22,7 +22,19 @@ func writeEnvFile(p Project) error {
 		escaped := strings.ReplaceAll(v, `"`, `\"`)
 		sb.WriteString(fmt.Sprintf("%s=\"%s\"\n", cleanKey, escaped))
 	}
-	return os.WriteFile(filepath.Join(p.AppDir, ".env"), []byte(sb.String()), 0o600)
+	envBytes := []byte(sb.String())
+	mainEnv := filepath.Join(p.AppDir, ".env")
+	if err := os.WriteFile(mainEnv, envBytes, 0o640); err != nil {
+		return err
+	}
+	_ = exec.Command("chown", "ubuntu:ubuntu", mainEnv).Run()
+	standaloneDir := filepath.Join(p.AppDir, ".next", "standalone")
+	if _, err := os.Stat(standaloneDir); err == nil {
+		standaloneEnv := filepath.Join(standaloneDir, ".env")
+		_ = os.WriteFile(standaloneEnv, envBytes, 0o640)
+		_ = exec.Command("chown", "ubuntu:ubuntu", standaloneEnv).Run()
+	}
+	return nil
 }
 
 func syncSystemdUnit(p Project) error {
@@ -199,6 +211,8 @@ func deployProject(projectID, trigger, targetCommit string) DeploymentRecord {
 	}
 
 	if rec.Status != "failed" {
+		_ = writeEnvFile(*proj)
+		_ = exec.Command("chown", "-R", "ubuntu:ubuntu", proj.AppDir).Run()
 		if err := syncSystemdUnit(*proj); err != nil {
 			rec.Status = "failed"
 			appendLog("ERROR: systemd sync failed: " + err.Error())
