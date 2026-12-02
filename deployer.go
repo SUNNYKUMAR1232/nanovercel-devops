@@ -1,19 +1,142 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
-func writeEnvFile(p Project) error {
-	if len(p.EnvVars) == 0 {
-		return nil
+type depStream struct {
+	mu     sync.Mutex
+	lines  []string
+	subs   map[chan string]struct{}
+	done   bool
+	status string
+}
+
+var (
+	depStreamsMu sync.RWMutex
+	depStreams   = map[string]*depStream{}
+
+	projectLocksMu sync.Mutex
+	projectLocks   = map[string]*sync.Mutex{}
+
+	caddyMu sync.Mutex
+)
+
+func newDepStream() *depStream {
+	return &depStream{
+		subs: make(map[chan string]struct{}),
 	}
+}
+
+func (s *depStream) publish(text string) {
+	clean := strings.ReplaceAll(text, "\r\n", "\n")
+	clean = strings.TrimRight(clean, "\n")
+	parts := strings.Split(clean, "\n")
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, line := range parts {
+		line = strings.TrimRight(line, "\r")
+		s.lines = append(s.lines, line)
+		for ch := range s.subs {
+			select {
+			case ch <- line:
+			default:
+			}
+		}
+	}
+}
+
+func (s *depStream) subscribe() ([]string, chan string, bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	replay := append([]string(nil), s.lines...)
+	if s.done {
+		return replay, nil, true, s.status
+	}
+	ch := make(chan string, 512)
+	s.subs[ch] = struct{}{}
+	return replay, ch, false, ""
+}
+
+func (s *depStream) unsubscribe(ch chan string) {
+	if ch == nil {
+		return
+	}
+	s.mu.Lock()
+	if _, ok := s.subs[ch]; ok {
+		delete(s.subs, ch)
+		close(ch)
+	}
+	s.mu.Unlock()
+}
+
+func (s *depStream) finish(status string) {
+	s.mu.Lock()
+	s.done = true
+	s.status = status
+	for ch := range s.subs {
+		delete(s.subs, ch)
+		close(ch)
+	}
+	s.mu.Unlock()
+}
+
+func (s *depStream) finalStatus() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status
+}
+
+func getDepStream(depID string) *depStream {
+	depStreamsMu.RLock()
+	defer depStreamsMu.RUnlock()
+	return depStreams[depID]
+}
+
+func getProjectLock(projectID string) *sync.Mutex {
+	projectLocksMu.Lock()
+	defer projectLocksMu.Unlock()
+	if m, ok := projectLocks[projectID]; ok {
+		return m
+	}
+	m := &sync.Mutex{}
+	projectLocks[projectID] = m
+	return m
+}
+
+func pruneOldStreamsLocked(keepIDs map[string]struct{}) {
+	if len(depStreams) <= 30 {
+		return
+	}
+	for id, st := range depStreams {
+		if _, keep := keepIDs[id]; keep {
+			continue
+		}
+		st.mu.Lock()
+		isDone := st.done
+		st.mu.Unlock()
+		if isDone {
+			delete(depStreams, id)
+		}
+	}
+}
+
+func writeEnvFile(p Project) error {
+	mainEnv := filepath.Join(p.AppDir, ".env")
+	standaloneDir := filepath.Join(p.AppDir, ".next", "standalone")
+	standaloneEnv := filepath.Join(standaloneDir, ".env")
+
 	var sb strings.Builder
+	count := 0
 	for k, v := range p.EnvVars {
 		cleanKey := strings.TrimSpace(k)
 		if cleanKey == "" {
@@ -21,17 +144,33 @@ func writeEnvFile(p Project) error {
 		}
 		escaped := strings.ReplaceAll(v, `"`, `\"`)
 		sb.WriteString(fmt.Sprintf("%s=\"%s\"\n", cleanKey, escaped))
+		count++
 	}
+
+	if len(p.EnvVars) == 0 || count == 0 {
+		if err := os.Remove(mainEnv); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.Remove(standaloneEnv); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+
+	if _, err := os.Stat(p.AppDir); os.IsNotExist(err) {
+		// Avoid creating AppDir before initial git clone.
+		return nil
+	}
+
 	envBytes := []byte(sb.String())
-	mainEnv := filepath.Join(p.AppDir, ".env")
 	if err := os.WriteFile(mainEnv, envBytes, 0o640); err != nil {
 		return err
 	}
 	_ = exec.Command("chown", "ubuntu:ubuntu", mainEnv).Run()
-	standaloneDir := filepath.Join(p.AppDir, ".next", "standalone")
 	if _, err := os.Stat(standaloneDir); err == nil {
-		standaloneEnv := filepath.Join(standaloneDir, ".env")
-		_ = os.WriteFile(standaloneEnv, envBytes, 0o640)
+		if err := os.WriteFile(standaloneEnv, envBytes, 0o640); err != nil {
+			return err
+		}
 		_ = exec.Command("chown", "ubuntu:ubuntu", standaloneEnv).Run()
 	}
 	return nil
@@ -71,6 +210,9 @@ WantedBy=multi-user.target
 }
 
 func syncCaddyfile(projects []Project) error {
+	caddyMu.Lock()
+	defer caddyMu.Unlock()
+
 	var sb strings.Builder
 	sb.WriteString("# Managed automatically by NanoVercel DevOps Engine\n")
 	sb.WriteString(":80 {\n")
@@ -86,7 +228,10 @@ func syncCaddyfile(projects []Project) error {
 
 	for _, p := range projects {
 		host := strings.TrimSpace(p.Host)
-		if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
+		host = strings.TrimPrefix(host, "https://")
+		host = strings.TrimPrefix(host, "http://")
+		host = strings.TrimRight(host, "/")
+		if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") {
 			matcher := "h_" + strings.ReplaceAll(p.ID, "-", "_")
 			sb.WriteString(fmt.Sprintf("\t@%s host %s\n", matcher, host))
 			sb.WriteString(fmt.Sprintf("\thandle @%s {\n\t\treverse_proxy 127.0.0.1:%d\n\t}\n", matcher, p.Port))
@@ -130,9 +275,158 @@ func cleanupStorage() string {
 	return strings.TrimSpace(string(out))
 }
 
-func deployProject(projectID, trigger, targetCommit string) DeploymentRecord {
-	deployMu.Lock()
-	defer deployMu.Unlock()
+func startAsyncDeploy(projectID, trigger, targetCommit string) (DeploymentRecord, error) {
+	mu.Lock()
+	var found bool
+	for _, p := range appState.Projects {
+		if p.ID == projectID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		mu.Unlock()
+		return DeploymentRecord{}, fmt.Errorf("project not found")
+	}
+
+	rec := DeploymentRecord{
+		ID:        "dep_" + randomHex(6),
+		ProjectID: projectID,
+		Status:    "building",
+		Stage:     "git",
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
+		Commit:    strings.TrimSpace(targetCommit),
+		Trigger:   trigger,
+	}
+
+	appState.Deployments = append([]DeploymentRecord{rec}, appState.Deployments...)
+	if len(appState.Deployments) > 15 {
+		appState.Deployments = appState.Deployments[:15]
+	}
+	keepIDs := make(map[string]struct{}, len(appState.Deployments))
+	for _, d := range appState.Deployments {
+		keepIDs[d.ID] = struct{}{}
+	}
+	_ = saveStateLocked()
+	mu.Unlock()
+
+	stream := newDepStream()
+	depStreamsMu.Lock()
+	depStreams[rec.ID] = stream
+	pruneOldStreamsLocked(keepIDs)
+	depStreamsMu.Unlock()
+
+	go runDeploy(rec.ID, projectID, trigger, strings.TrimSpace(targetCommit), stream)
+	return rec, nil
+}
+
+func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream) {
+	pl := getProjectLock(projectID)
+	pl.Lock()
+	defer pl.Unlock()
+
+	var logMu sync.Mutex
+	var logBuf strings.Builder
+
+	appendLog := func(s string) {
+		clean := strings.ReplaceAll(s, "\r\n", "\n")
+		if !strings.HasSuffix(clean, "\n") {
+			clean += "\n"
+		}
+		logMu.Lock()
+		logBuf.WriteString(clean)
+		fullLog := logBuf.String()
+		stream.publish(clean)
+		logMu.Unlock()
+
+		mu.Lock()
+		for i := range appState.Deployments {
+			if appState.Deployments[i].ID == depID {
+				appState.Deployments[i].Log = fullLog
+				break
+			}
+		}
+		mu.Unlock()
+	}
+
+	updateRecord := func(stage, status, commit, finishedAt string, save bool) {
+		logMu.Lock()
+		fullLog := logBuf.String()
+		logMu.Unlock()
+
+		mu.Lock()
+		for i := range appState.Deployments {
+			if appState.Deployments[i].ID == depID {
+				if stage != "" {
+					appState.Deployments[i].Stage = stage
+				}
+				if status != "" {
+					appState.Deployments[i].Status = status
+				}
+				if commit != "" {
+					appState.Deployments[i].Commit = commit
+				}
+				if finishedAt != "" {
+					appState.Deployments[i].FinishedAt = finishedAt
+				}
+				appState.Deployments[i].Log = fullLog
+				break
+			}
+		}
+		if finishedAt != "" && status != "" {
+			for i := range appState.Projects {
+				if appState.Projects[i].ID == projectID {
+					if commit != "" {
+						appState.Projects[i].LastCommit = commit
+					}
+					appState.Projects[i].LastStatus = status
+					appState.Projects[i].LastDeploy = finishedAt
+					break
+				}
+			}
+		}
+		if save {
+			_ = saveStateLocked()
+		}
+		mu.Unlock()
+	}
+
+	runStep := func(dir, cmd string) error {
+		appendLog("$ " + cmd)
+		c := exec.Command("/bin/bash", "-lc", cmd)
+		if dir != "" {
+			c.Dir = dir
+		}
+		stdout, err := c.StdoutPipe()
+		if err != nil {
+			return err
+		}
+		stderr, err := c.StderrPipe()
+		if err != nil {
+			return err
+		}
+		if err := c.Start(); err != nil {
+			return err
+		}
+
+		var wg sync.WaitGroup
+		readPipe := func(r io.Reader) {
+			defer wg.Done()
+			sc := bufio.NewScanner(r)
+			sc.Buffer(make([]byte, 64*1024), 1024*1024)
+			for sc.Scan() {
+				appendLog(sc.Text())
+			}
+			if err := sc.Err(); err != nil {
+				appendLog("WARN: log scanner: " + err.Error())
+			}
+		}
+		wg.Add(2)
+		go readPipe(stdout)
+		go readPipe(stderr)
+		wg.Wait()
+		return c.Wait()
+	}
 
 	mu.RLock()
 	var proj *Project
@@ -145,92 +439,86 @@ func deployProject(projectID, trigger, targetCommit string) DeploymentRecord {
 	}
 	mu.RUnlock()
 
-	rec := DeploymentRecord{
-		ID:        "dep_" + randomHex(6),
-		ProjectID: projectID,
-		Status:    "building",
-		StartedAt: time.Now().UTC().Format(time.RFC3339),
-		Trigger:   trigger,
-	}
 	if proj == nil {
-		rec.Status = "failed"
-		rec.Log = "Project not found"
-		rec.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-		return rec
+		appendLog("ERROR: Project not found")
+		fin := time.Now().UTC().Format(time.RFC3339)
+		updateRecord("failed", "failed", "", fin, true)
+		stream.finish("failed")
+		return
 	}
 
-	var logBuf strings.Builder
-	appendLog := func(s string) {
-		logBuf.WriteString(s)
-		if !strings.HasSuffix(s, "\n") {
-			logBuf.WriteString("\n")
-		}
-	}
-	runStep := func(dir, cmd string) error {
-		appendLog("$ " + cmd)
-		c := exec.Command("/bin/bash", "-lc", cmd)
-		if dir != "" {
-			c.Dir = dir
-		}
-		out, err := c.CombinedOutput()
-		if len(out) > 0 {
-			appendLog(string(out))
-		}
-		return err
-	}
-
+	status := "building"
+	commit := targetCommit
 	appendLog(fmt.Sprintf("=== NanoVercel DevOps Deploy [%s] branch=%s trigger=%s ===", proj.Name, proj.Branch, trigger))
 
+	// Stage 1: git
+	updateRecord("git", "", "", "", true)
 	if _, err := os.Stat(filepath.Join(proj.AppDir, ".git")); os.IsNotExist(err) {
 		_ = os.MkdirAll(filepath.Dir(proj.AppDir), 0o755)
 		if err := runStep("", fmt.Sprintf("git clone --branch %q %q %q", proj.Branch, proj.RepoURL, proj.AppDir)); err != nil {
-			rec.Status = "failed"
+			status = "failed"
 			appendLog("ERROR: git clone failed: " + err.Error())
 		}
 	} else {
 		if err := runStep(proj.AppDir, fmt.Sprintf("git fetch origin %q && git reset --hard origin/%q", proj.Branch, proj.Branch)); err != nil {
-			rec.Status = "failed"
+			status = "failed"
 			appendLog("ERROR: git pull failed: " + err.Error())
 		}
 	}
 
-	if rec.Status != "failed" && strings.TrimSpace(targetCommit) != "" {
+	if status != "failed" && targetCommit != "" {
 		if err := runStep(proj.AppDir, fmt.Sprintf("git checkout --force %q", targetCommit)); err != nil {
-			rec.Status = "failed"
+			status = "failed"
 			appendLog("ERROR: rollback checkout failed: " + err.Error())
 		}
 	}
 
-	if rec.Status != "failed" {
+	if status != "failed" {
 		if out, err := exec.Command("git", "-C", proj.AppDir, "rev-parse", "--short", "HEAD").Output(); err == nil {
-			rec.Commit = strings.TrimSpace(string(out))
+			commit = strings.TrimSpace(string(out))
 		}
+	}
+
+	// Stage 2: env
+	if status != "failed" {
+		updateRecord("env", "", commit, "", true)
+		appendLog("=== Syncing environment file (.env) ===")
 		if err := writeEnvFile(*proj); err != nil {
-			rec.Status = "failed"
+			status = "failed"
 			appendLog("ERROR: writing .env failed: " + err.Error())
 		}
 	}
 
-	if rec.Status != "failed" && strings.TrimSpace(proj.BuildCmd) != "" {
-		if err := runStep(proj.AppDir, proj.BuildCmd); err != nil {
-			rec.Status = "failed"
-			appendLog("ERROR: build failed: " + err.Error())
+	// Stage 3: build
+	if status != "failed" {
+		updateRecord("build", "", commit, "", true)
+		if strings.TrimSpace(proj.BuildCmd) != "" {
+			if err := runStep(proj.AppDir, proj.BuildCmd); err != nil {
+				status = "failed"
+				appendLog("ERROR: build failed: " + err.Error())
+			}
 		}
 	}
 
-	if rec.Status != "failed" {
-		_ = writeEnvFile(*proj)
+	// Stage 4: systemd
+	if status != "failed" {
+		updateRecord("systemd", "", commit, "", true)
+		if err := writeEnvFile(*proj); err != nil {
+			appendLog("WARN: post-build .env sync issue: " + err.Error())
+		}
 		_ = exec.Command("chown", "-R", "ubuntu:ubuntu", proj.AppDir).Run()
 		if err := syncSystemdUnit(*proj); err != nil {
-			rec.Status = "failed"
+			status = "failed"
 			appendLog("ERROR: systemd sync failed: " + err.Error())
 		} else if err := runStep("", fmt.Sprintf("systemctl restart %s", proj.ServiceName)); err != nil {
-			rec.Status = "failed"
+			status = "failed"
 			appendLog("ERROR: service restart failed: " + err.Error())
 		}
 	}
 
-	if rec.Status != "failed" {
+	// Stage 5: proxy
+	if status != "failed" {
+		updateRecord("proxy", "", commit, "", true)
 		mu.RLock()
 		projs := append([]Project(nil), appState.Projects...)
 		mu.RUnlock()
@@ -239,31 +527,17 @@ func deployProject(projectID, trigger, targetCommit string) DeploymentRecord {
 		}
 		appendLog("=== Cleaning build & system caches ===")
 		appendLog(cleanupStorage())
-		rec.Status = "ready"
+		status = "ready"
 		appendLog("=== Deploy succeeded! ===")
 	}
 
-	rec.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-	rec.Log = logBuf.String()
-
-	mu.Lock()
-	for i := range appState.Projects {
-		if appState.Projects[i].ID == projectID {
-			if rec.Commit != "" {
-				appState.Projects[i].LastCommit = rec.Commit
-			}
-			appState.Projects[i].LastStatus = rec.Status
-			appState.Projects[i].LastDeploy = rec.FinishedAt
-		}
+	fin := time.Now().UTC().Format(time.RFC3339)
+	finalStage := "done"
+	if status == "failed" {
+		finalStage = "failed"
 	}
-	appState.Deployments = append([]DeploymentRecord{rec}, appState.Deployments...)
-	if len(appState.Deployments) > 15 {
-		appState.Deployments = appState.Deployments[:15]
-	}
-	_ = saveStateLocked()
-	mu.Unlock()
-
-	return rec
+	updateRecord(finalStage, status, commit, fin, true)
+	stream.finish(status)
 }
 
 func deleteProject(projectID string) error {

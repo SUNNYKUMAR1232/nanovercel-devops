@@ -25,6 +25,7 @@ type DeploymentRecord struct {
 	ID         string `json:"id"`
 	ProjectID  string `json:"projectId"`
 	Status     string `json:"status"`
+	Stage      string `json:"stage"`
 	StartedAt  string `json:"startedAt"`
 	FinishedAt string `json:"finishedAt"`
 	Commit     string `json:"commit"`

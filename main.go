@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,10 +33,17 @@ var (
 	listenAddr    = envOr("NANOVERCEL_ADDR", "127.0.0.1:9090")
 	publicIP      = envOr("NANOVERCEL_PUBLIC_IP", "3.107.163.227")
 
+	nonIDCharsRe = regexp.MustCompile(`[^a-z0-9-]+`)
+
 	mu       sync.RWMutex
-	deployMu sync.Mutex
 	appState State
 )
+
+func sanitizeProjectID(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = nonIDCharsRe.ReplaceAllString(s, "-")
+	return strings.Trim(s, "-")
+}
 
 func envOr(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
@@ -66,6 +74,31 @@ func loadState() {
 	if appState.Incidents == nil {
 		appState.Incidents = []IncidentRecord{}
 	}
+	changed := false
+	for i := range appState.Deployments {
+		switch appState.Deployments[i].Status {
+		case "ready":
+			if appState.Deployments[i].Stage == "" {
+				appState.Deployments[i].Stage = "done"
+				changed = true
+			}
+		case "failed":
+			if appState.Deployments[i].Stage == "" {
+				appState.Deployments[i].Stage = "failed"
+				changed = true
+			}
+		case "building":
+			appState.Deployments[i].Status = "failed"
+			appState.Deployments[i].Stage = "failed"
+			if appState.Deployments[i].FinishedAt == "" {
+				appState.Deployments[i].FinishedAt = time.Now().UTC().Format(time.RFC3339)
+			}
+			changed = true
+		}
+	}
+	if changed {
+		_ = saveStateLocked()
+	}
 }
 
 func saveStateLocked() error {
@@ -73,7 +106,19 @@ func saveStateLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(stateFile, data, 0o600)
+	tmp := stateFile + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, stateFile); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func signSession(user string) string {
@@ -229,9 +274,11 @@ func main() {
 			}
 			pubUrl := pathUrl
 			host := strings.TrimSpace(p.Host)
-			if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
+			if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") {
 				if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
 					pubUrl = host
+				} else if strings.HasSuffix(host, ".sslip.io") {
+					pubUrl = "http://" + host
 				} else {
 					pubUrl = "https://" + host
 				}
@@ -274,8 +321,24 @@ func main() {
 				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 				return
 			}
+			p.Name = strings.TrimSpace(p.Name)
+			p.RepoURL = strings.TrimSpace(p.RepoURL)
+			p.Branch = strings.TrimSpace(p.Branch)
+			p.Stack = strings.TrimSpace(p.Stack)
+			p.Host = strings.TrimSpace(p.Host)
+			p.HealthPath = strings.TrimSpace(p.HealthPath)
 			if p.ID == "" {
-				p.ID = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p.Name), " ", "-"))
+				p.ID = sanitizeProjectID(p.Name)
+			} else {
+				p.ID = sanitizeProjectID(p.ID)
+			}
+			if p.ID == "" {
+				writeJSON(w, 400, map[string]string{"error": "Invalid project ID (must contain alphanumeric or hyphen)"})
+				return
+			}
+			if p.Port < 1024 || p.Port > 65535 {
+				writeJSON(w, 400, map[string]string{"error": "Port must be between 1024 and 65535"})
+				return
 			}
 			if p.Branch == "" {
 				p.Branch = "main"
@@ -296,44 +359,127 @@ func main() {
 				p.EnvVars = map[string]string{}
 			}
 			mu.Lock()
+			for _, existing := range appState.Projects {
+				if existing.ID == p.ID {
+					mu.Unlock()
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID already exists"})
+					return
+				}
+				if existing.Port == p.Port {
+					mu.Unlock()
+					writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", p.Port, existing.ID)})
+					return
+				}
+			}
 			appState.Projects = append(appState.Projects, p)
-			_ = saveStateLocked()
+			if err := saveStateLocked(); err != nil {
+				mu.Unlock()
+				writeJSON(w, 500, map[string]string{"error": "Failed to save state: " + err.Error()})
+				return
+			}
 			mu.Unlock()
 			writeJSON(w, 201, map[string]any{"project": p})
 
 		case http.MethodPatch:
 			var body struct {
-				ProjectID string `json:"projectId"`
-				Host      string `json:"host"`
-				AutoHeal  *bool  `json:"autoHeal"`
+				ProjectID  string  `json:"projectId"`
+				Name       *string `json:"name"`
+				RepoURL    *string `json:"repoUrl"`
+				Branch     *string `json:"branch"`
+				Port       *int    `json:"port"`
+				Stack      *string `json:"stack"`
+				BuildCmd   *string `json:"buildCmd"`
+				StartCmd   *string `json:"startCmd"`
+				HealthPath *string `json:"healthPath"`
+				Host       *string `json:"host"`
+				ClearHost  bool    `json:"clearHost"`
+				AutoHeal   *bool   `json:"autoHeal"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 				return
 			}
+			if body.Port != nil && (*body.Port < 1024 || *body.Port > 65535) {
+				writeJSON(w, 400, map[string]string{"error": "Port must be between 1024 and 65535"})
+				return
+			}
 			mu.Lock()
-			var updated bool
+			idx := -1
 			for i := range appState.Projects {
 				if appState.Projects[i].ID == body.ProjectID {
-					if body.Host != "" || r.URL.Query().Get("clearHost") == "1" {
-						appState.Projects[i].Host = strings.TrimSpace(body.Host)
-					}
-					if body.AutoHeal != nil {
-						appState.Projects[i].AutoHeal = *body.AutoHeal
-					}
-					updated = true
+					idx = i
 					break
 				}
 			}
-			projs := append([]Project(nil), appState.Projects...)
-			_ = saveStateLocked()
-			mu.Unlock()
-			if !updated {
+			if idx == -1 {
+				mu.Unlock()
 				writeJSON(w, 404, map[string]string{"error": "Project not found"})
 				return
 			}
-			_ = syncCaddyfile(projs)
-			writeJSON(w, 200, map[string]bool{"ok": true})
+			if body.Port != nil && *body.Port != appState.Projects[idx].Port {
+				for i := range appState.Projects {
+					if i != idx && appState.Projects[i].Port == *body.Port {
+						conflictID := appState.Projects[i].ID
+						mu.Unlock()
+						writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", *body.Port, conflictID)})
+						return
+					}
+				}
+				appState.Projects[idx].Port = *body.Port
+			}
+			if body.Name != nil {
+				if v := strings.TrimSpace(*body.Name); v != "" {
+					appState.Projects[idx].Name = v
+				}
+			}
+			if body.RepoURL != nil {
+				appState.Projects[idx].RepoURL = strings.TrimSpace(*body.RepoURL)
+			}
+			if body.Branch != nil {
+				if v := strings.TrimSpace(*body.Branch); v != "" {
+					appState.Projects[idx].Branch = v
+				}
+			}
+			if body.Stack != nil {
+				if v := strings.TrimSpace(*body.Stack); v != "" {
+					appState.Projects[idx].Stack = v
+				}
+			}
+			if body.BuildCmd != nil {
+				appState.Projects[idx].BuildCmd = strings.TrimSpace(*body.BuildCmd)
+			}
+			if body.StartCmd != nil {
+				appState.Projects[idx].StartCmd = strings.TrimSpace(*body.StartCmd)
+			}
+			if body.HealthPath != nil {
+				appState.Projects[idx].HealthPath = strings.TrimSpace(*body.HealthPath)
+			}
+			if body.ClearHost || r.URL.Query().Get("clearHost") == "1" {
+				appState.Projects[idx].Host = ""
+			} else if body.Host != nil && strings.TrimSpace(*body.Host) != "" {
+				appState.Projects[idx].Host = strings.TrimSpace(*body.Host)
+			}
+			if body.AutoHeal != nil {
+				appState.Projects[idx].AutoHeal = *body.AutoHeal
+			}
+			updatedProj := appState.Projects[idx]
+			projs := append([]Project(nil), appState.Projects...)
+			if err := saveStateLocked(); err != nil {
+				mu.Unlock()
+				writeJSON(w, 500, map[string]string{"error": "Failed to save state: " + err.Error()})
+				return
+			}
+			mu.Unlock()
+
+			if err := syncSystemdUnit(updatedProj); err != nil {
+				writeJSON(w, 500, map[string]string{"error": "Failed to sync systemd unit: " + err.Error()})
+				return
+			}
+			if err := syncCaddyfile(projs); err != nil {
+				writeJSON(w, 500, map[string]string{"error": "Failed to sync Caddyfile: " + err.Error()})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "project": updatedProj})
 
 		case http.MethodDelete:
 			id := r.URL.Query().Get("projectId")
@@ -397,6 +543,9 @@ func main() {
 			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 			return
 		}
+		if body.EnvVars == nil {
+			body.EnvVars = map[string]string{}
+		}
 		mu.Lock()
 		var target *Project
 		for i := range appState.Projects {
@@ -407,14 +556,29 @@ func main() {
 				break
 			}
 		}
-		_ = saveStateLocked()
-		mu.Unlock()
 		if target == nil {
+			mu.Unlock()
 			writeJSON(w, 404, map[string]string{"error": "Project not found"})
 			return
 		}
-		_ = writeEnvFile(*target)
-		_ = exec.Command("systemctl", "restart", target.ServiceName).Run()
+		if err := saveStateLocked(); err != nil {
+			mu.Unlock()
+			writeJSON(w, 500, map[string]string{"error": "Failed to save state: " + err.Error()})
+			return
+		}
+		mu.Unlock()
+
+		if err := writeEnvFile(*target); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "Failed to write .env: " + err.Error()})
+			return
+		}
+		unitPath := fmt.Sprintf("/etc/systemd/system/%s.service", target.ServiceName)
+		if _, err := os.Stat(unitPath); err == nil {
+			if out, err := exec.Command("systemctl", "restart", target.ServiceName).CombinedOutput(); err != nil {
+				writeJSON(w, 500, map[string]string{"error": fmt.Sprintf("Failed to restart service: %v (%s)", err, strings.TrimSpace(string(out)))})
+				return
+			}
+		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
 
@@ -448,25 +612,131 @@ func main() {
 		}
 		switch body.Action {
 		case "deploy":
-			rec := deployProject(proj.ID, "manual", "")
-			writeJSON(w, 200, map[string]any{"deployment": rec})
+			rec, err := startAsyncDeploy(proj.ID, "manual", "")
+			if err != nil {
+				writeJSON(w, 404, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusAccepted, map[string]any{"deployment": rec})
 		case "rollback":
 			if strings.TrimSpace(body.Commit) == "" {
 				writeJSON(w, 400, map[string]string{"error": "Target commit is required"})
 				return
 			}
-			rec := deployProject(proj.ID, "rollback", strings.TrimSpace(body.Commit))
-			writeJSON(w, 200, map[string]any{"deployment": rec})
+			rec, err := startAsyncDeploy(proj.ID, "rollback", strings.TrimSpace(body.Commit))
+			if err != nil {
+				writeJSON(w, 404, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusAccepted, map[string]any{"deployment": rec})
 		case "restart", "start", "stop":
 			out, err := exec.Command("systemctl", body.Action, proj.ServiceName).CombinedOutput()
 			writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
 		case "db-seed":
-			c := exec.Command("/bin/bash", "-lc", "npx --yes prisma@6.3.1 db push && npx --yes tsx@4.19.2 prisma/seed.ts")
+			seedCmd := fmt.Sprintf("cd %q && set -a && ([ -f .env ] && . ./.env || true) && set +a && npx --yes prisma@6.3.1 db push && npx --yes tsx@4.19.2 prisma/seed.ts", proj.AppDir)
+			curUser, _ := exec.Command("id", "-un").Output()
+			ownerOut, ownerErr := exec.Command("stat", "-c", "%U", proj.AppDir).Output()
+			var c *exec.Cmd
+			if ownerErr == nil && strings.TrimSpace(string(ownerOut)) == "ubuntu" && strings.TrimSpace(string(curUser)) != "ubuntu" {
+				c = exec.Command("sudo", "-u", "ubuntu", "/bin/bash", "-lc", seedCmd)
+			} else {
+				c = exec.Command("/bin/bash", "-lc", seedCmd)
+			}
 			c.Dir = proj.AppDir
 			out, err := c.CombinedOutput()
 			writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
 		default:
 			writeJSON(w, 400, map[string]string{"error": "Unknown action"})
+		}
+	}))
+
+	mux.HandleFunc("/api/deployments/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", 405)
+			return
+		}
+		depID := strings.TrimSpace(r.URL.Query().Get("id"))
+		if depID == "" {
+			http.Error(w, "Missing deployment id", 400)
+			return
+		}
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "Streaming unsupported", 500)
+			return
+		}
+
+		stream := getDepStream(depID)
+		if stream == nil {
+			mu.RLock()
+			var rec *DeploymentRecord
+			for i := range appState.Deployments {
+				if appState.Deployments[i].ID == depID {
+					cp := appState.Deployments[i]
+					rec = &cp
+					break
+				}
+			}
+			mu.RUnlock()
+			if rec == nil {
+				http.Error(w, "Deployment not found", 404)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.Header().Set("X-Accel-Buffering", "no")
+			trimmed := strings.TrimRight(strings.ReplaceAll(rec.Log, "\r\n", "\n"), "\n")
+			if trimmed != "" {
+				for _, line := range strings.Split(trimmed, "\n") {
+					fmt.Fprintf(w, "data: %s\n\n", strings.TrimRight(line, "\r"))
+				}
+			}
+			if rec.Status != "building" {
+				fmt.Fprintf(w, "event: done\ndata: %s\n\n", rec.Status)
+			}
+			flusher.Flush()
+			return
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		w.Header().Set("X-Accel-Buffering", "no")
+
+		lines, ch, done, status := stream.subscribe()
+		defer stream.unsubscribe(ch)
+
+		for _, line := range lines {
+			fmt.Fprintf(w, "data: %s\n\n", line)
+		}
+		flusher.Flush()
+
+		if done {
+			fmt.Fprintf(w, "event: done\ndata: %s\n\n", status)
+			flusher.Flush()
+			return
+		}
+
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ticker.C:
+				fmt.Fprint(w, ": ping\n\n")
+				flusher.Flush()
+			case line, ok := <-ch:
+				if !ok {
+					fmt.Fprintf(w, "event: done\ndata: %s\n\n", stream.finalStatus())
+					flusher.Flush()
+					return
+				}
+				fmt.Fprintf(w, "data: %s\n\n", line)
+				flusher.Flush()
+			}
 		}
 	}))
 
@@ -509,6 +779,7 @@ func main() {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
+		w.Header().Set("X-Accel-Buffering", "no")
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			http.Error(w, "Streaming unsupported", 500)
@@ -523,10 +794,37 @@ func main() {
 		}
 		defer func() { _ = cmd.Wait() }()
 
-		sc := bufio.NewScanner(stdout)
-		for sc.Scan() {
-			fmt.Fprintf(w, "data: %s\n\n", sc.Text())
-			flusher.Flush()
+		lines := make(chan string, 128)
+		go func() {
+			defer close(lines)
+			sc := bufio.NewScanner(stdout)
+			sc.Buffer(make([]byte, 64*1024), 1024*1024)
+			for sc.Scan() {
+				select {
+				case lines <- sc.Text():
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}()
+
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ticker.C:
+				fmt.Fprint(w, ": ping\n\n")
+				flusher.Flush()
+			case line, ok := <-lines:
+				if !ok {
+					return
+				}
+				fmt.Fprintf(w, "data: %s\n\n", line)
+				flusher.Flush()
+			}
 		}
 	}))
 
@@ -620,8 +918,12 @@ func main() {
 			return
 		}
 		_, _ = io.Copy(io.Discard, r.Body)
-		go deployProject(matched.ID, "github-webhook", "")
-		writeJSON(w, 202, map[string]string{"status": "queued"})
+		rec, err := startAsyncDeploy(matched.ID, "github-webhook", "")
+		if err != nil {
+			writeJSON(w, 404, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "deployment": rec})
 	})
 
 	log.Printf("NanoVercel DevOps Engine listening on %s", listenAddr)
