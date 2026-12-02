@@ -221,6 +221,7 @@ func main() {
 			"incidents":     incs,
 			"postgres":      getPostgresOverview(),
 			"diskBreakdown": getDiskBreakdown(),
+			"tunnel":        getTunnelStatus(),
 		})
 	}))
 
@@ -478,6 +479,32 @@ func main() {
 		full := filepath.Join(backupDir, name)
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 		http.ServeFile(w, r, full)
+	}))
+
+	mux.HandleFunc("/api/tunnel", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			writeJSON(w, 200, map[string]any{"tunnel": getTunnelStatus()})
+			return
+		}
+		if r.Method == http.MethodPost {
+			var body struct {
+				Mode      string `json:"mode"`
+				Token     string `json:"token"`
+				CustomUrl string `json:"customUrl"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
+				return
+			}
+			st, err := configureTunnel(body.Mode, body.Token, body.CustomUrl)
+			if err != nil {
+				writeJSON(w, 500, map[string]any{"error": err.Error(), "tunnel": st})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "tunnel": st})
+			return
+		}
+		http.Error(w, "Method not allowed", 405)
 	}))
 
 	mux.HandleFunc("/api/system/cleanup", requireAuth(func(w http.ResponseWriter, r *http.Request) {

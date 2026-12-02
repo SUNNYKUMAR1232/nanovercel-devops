@@ -193,6 +193,25 @@
           </div>
         </section>
 
+        <!-- CLOUDFLARE TUNNEL SECURITY GATEWAY -->
+        <section class="glass rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-orange-500/20">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-500/15 text-orange-300 border border-orange-500/30">CLOUDFLARE TUNNEL</span>
+              <span id="cf-status" class="text-xs font-medium text-zinc-300">Checking tunnel...</span>
+            </div>
+            <div class="text-xs text-zinc-400 flex items-center gap-2 flex-wrap">
+              <span>Zero open inbound HTTP/HTTPS ports on EC2. Public HTTPS URL:</span>
+              <a id="cf-url" href="#" target="_blank" class="font-mono text-[#BA8CEE] hover:underline truncate">--</a>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0 flex-wrap">
+            <button onclick="copyTunnelUrl()" class="px-3 py-1.5 rounded-xl text-xs bg-white/[0.05] border border-white/[0.08] hover:bg-white/[0.1] text-zinc-200">Copy Public URL</button>
+            <button onclick="restartQuickTunnel()" class="px-3 py-1.5 rounded-xl text-xs bg-white/[0.05] border border-white/[0.08] hover:bg-white/[0.1] text-zinc-200">Quick Tunnel</button>
+            <button onclick="openTunnelModal()" class="btn-spark px-3 py-1.5 rounded-xl text-xs font-semibold text-white">Connect Token</button>
+          </div>
+        </section>
+
         <!-- TAB 1: OVERVIEW & APPS -->
         <section id="view-overview" class="space-y-4">
           <div class="flex items-center justify-between">
@@ -264,6 +283,23 @@
         </section>
 
       </main>
+    </div>
+  </div>
+
+  <!-- TUNNEL MODAL -->
+  <div id="tunnel-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass rounded-2xl w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold text-white">Cloudflare Named Tunnel</h3>
+        <button onclick="closeTunnelModal()" class="text-zinc-400 hover:text-white text-xs px-2 py-1 rounded-lg bg-white/[0.05]">✕</button>
+      </div>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">Paste your Cloudflare Zero Trust Tunnel token to bind a permanent custom domain with Cloudflare WAF &amp; Access.</p>
+      <input id="cf-token-input" type="password" placeholder="eyJhIjoi..." class="w-full rounded-xl bg-zinc-950/90 border border-white/10 px-3.5 py-2.5 text-xs text-white font-mono" />
+      <input id="cf-host-input" placeholder="Public HTTPS URL (e.g. https://buildemics.yourdomain.com)" class="w-full rounded-xl bg-zinc-950/90 border border-white/10 px-3.5 py-2.5 text-xs text-white" />
+      <div class="flex justify-end gap-2">
+        <button onclick="closeTunnelModal()" class="px-4 py-2 rounded-xl text-xs bg-white/[0.05] text-zinc-300">Cancel</button>
+        <button onclick="saveTunnelModal()" class="btn-spark px-4 py-2 rounded-xl text-xs font-semibold text-white">Save &amp; Connect</button>
+      </div>
     </div>
   </div>
 
@@ -457,8 +493,52 @@
         renderPostgres(data.postgres || {});
         renderDisk(data.diskBreakdown || []);
         renderIncidents(data.incidents || []);
+        renderTunnel(data.tunnel || {});
         if (manual) toast('Telemetry refreshed', 'ok');
       } catch (e) {}
+    }
+
+    function renderTunnel(t) {
+      const stEl = document.getElementById('cf-status');
+      const urlEl = document.getElementById('cf-url');
+      if (!t.installed) {
+        stEl.textContent = 'cloudflared not installed';
+        urlEl.textContent = 'Unavailable';
+        return;
+      }
+      stEl.textContent = t.active ? `Active (${t.mode === 'named' ? 'Named Zero-Trust' : 'Quick HTTPS Tunnel'})` : 'Stopped';
+      stEl.className = `text-xs font-medium ${t.active ? 'text-emerald-300' : 'text-amber-300'}`;
+      if (t.publicUrl) {
+        urlEl.textContent = t.publicUrl;
+        urlEl.href = t.publicUrl;
+      } else {
+        urlEl.textContent = t.mode === 'named' ? 'Custom Cloudflare Hostname Active' : 'Initializing URL...';
+        urlEl.href = '#';
+      }
+    }
+
+    function copyTunnelUrl() {
+      const u = (stateCache.tunnel && stateCache.tunnel.publicUrl) || '';
+      if (!u) { toast('No public tunnel URL yet', 'error'); return; }
+      copyText(u, 'Copied Cloudflare HTTPS URL');
+    }
+
+    async function restartQuickTunnel() {
+      toast('Starting Cloudflare Quick Tunnel...');
+      const res = await api('/api/tunnel', { method: 'POST', body: JSON.stringify({ mode: 'quick' }) });
+      if (res.error) { toast(res.error, 'error'); return; }
+      toast('Cloudflare Quick Tunnel restarted', 'ok');
+      setTimeout(() => refreshAll(), 2500);
+    }
+
+    function openTunnelModal() { document.getElementById('tunnel-modal').classList.remove('hidden'); }
+    function closeTunnelModal() { document.getElementById('tunnel-modal').classList.add('hidden'); }
+    async function saveTunnelModal() {
+      const token = document.getElementById('cf-token-input').value.trim();
+      const customUrl = document.getElementById('cf-host-input').value.trim();
+      const res = await api('/api/tunnel', { method: 'POST', body: JSON.stringify({ mode: 'named', token, customUrl }) });
+      if (res.error) { toast(res.error, 'error'); return; }
+      closeTunnelModal(); toast('Named Cloudflare Tunnel connected', 'ok'); refreshAll();
     }
 
     function renderProjects(projects) {

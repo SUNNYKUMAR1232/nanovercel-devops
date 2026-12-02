@@ -75,10 +75,10 @@ func syncCaddyfile(projects []Project) error {
 	sb.WriteString("\t}\n")
 	sb.WriteString("}\n\n")
 
-	sb.WriteString(fmt.Sprintf("deploy.%s.sslip.io {\n\treverse_proxy 127.0.0.1:9090\n}\n\n", strings.ReplaceAll(publicIP, ".", "-")))
 	for _, p := range projects {
-		if strings.TrimSpace(p.Host) != "" {
-			sb.WriteString(fmt.Sprintf("%s {\n\treverse_proxy 127.0.0.1:%d\n}\n\n", p.Host, p.Port))
+		host := strings.TrimSpace(p.Host)
+		if host != "" && !strings.HasSuffix(host, ".sslip.io") {
+			sb.WriteString(fmt.Sprintf("%s {\n\treverse_proxy 127.0.0.1:%d\n}\n\n", host, p.Port))
 		}
 	}
 
