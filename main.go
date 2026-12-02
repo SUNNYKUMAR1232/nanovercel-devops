@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-//go:embed web/index.html
+//go:embed web/index.html install.sh
 var webFS embed.FS
 
 var (
@@ -142,6 +142,16 @@ func main() {
 	startWatchdog()
 
 	mux := http.NewServeMux()
+
+	mux.HandleFunc("/install.sh", func(w http.ResponseWriter, r *http.Request) {
+		b, err := webFS.ReadFile("install.sh")
+		if err != nil {
+			http.Error(w, "Installer missing", 404)
+			return
+		}
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		_, _ = w.Write(b)
+	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {

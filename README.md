@@ -29,6 +29,26 @@ A single-binary Go (`<15 MB` RAM) Vercel-like DevOps Host Engine built specifica
 
 ---
 
+## One-Command EC2 / VPS Setup
+
+Run on any fresh Ubuntu `amd64`/`arm64` EC2 or VPS (automatically sets up `2 GB` swap, PostgreSQL, Node.js 22 LTS, Caddy, `nanovercel`, and Cloudflare Tunnel):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/main/install.sh | sudo bash
+```
+
+Optional custom password:
+```bash
+curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/main/install.sh | sudo NANOVERCEL_PASSWORD="YourStrongPassword" bash
+```
+
+### Coding Agent Auto-Setup Prompt
+Paste this into **any coding agent** (Antigravity, Claude Code, Cursor, Codex):
+
+> Set up NanoVercel DevOps Host Engine on my Ubuntu EC2/VPS via SSH by running `curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/main/install.sh | sudo bash`, capture the printed Cloudflare HTTPS `/_deploy/` URL and password, deploy my GitHub repository using `nextjs-standalone` (or my app stack), and verify HTTP 200 over HTTPS.
+
+---
+
 ## Build & Run
 
 ```bash

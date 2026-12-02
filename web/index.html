@@ -130,6 +130,9 @@
           <span id="host-sub" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white/[0.05] border border-white/[0.08] text-zinc-300">Loading...</span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
+          <button onclick="openAgentModal()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#5C1FD0]/15 text-[#e9d5ff] border border-[#BA8CEE]/30 hover:bg-[#5C1FD0]/25 transition">
+            ⚡ Agent Prompt
+          </button>
           <button onclick="cleanStorage()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 transition">
             ✦ Clean Storage
           </button>
@@ -283,6 +286,29 @@
         </section>
 
       </main>
+    </div>
+  </div>
+
+  <!-- AGENT AUTO-SETUP MODAL -->
+  <div id="agent-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass rounded-2xl w-full max-w-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-semibold text-white">One-Command Setup &amp; Coding Agent Prompt</h3>
+          <p class="text-[11px] text-zinc-400">Paste into any AI coding agent (Antigravity, Claude Code, Cursor, Codex) or run directly via SSH.</p>
+        </div>
+        <button onclick="closeAgentModal()" class="text-zinc-400 hover:text-white text-xs px-2 py-1 rounded-lg bg-white/[0.05]">✕</button>
+      </div>
+      <div class="flex gap-2 flex-wrap">
+        <button onclick="setAgentTab('bootstrap')" id="atab-bootstrap" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#5C1FD0]/25 text-[#e9d5ff] border border-[#BA8CEE]/30">1. Coding Agent Host Setup Prompt</button>
+        <button onclick="setAgentTab('bash')" id="atab-bash" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] text-zinc-300 border border-white/10">2. One-Command Bash</button>
+        <button onclick="setAgentTab('deploy')" id="atab-deploy" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] text-zinc-300 border border-white/10">3. Deploy Repo Prompt</button>
+      </div>
+      <pre id="agent-prompt-box" class="bg-[#050507] border border-white/10 rounded-xl p-4 text-[11px] leading-relaxed text-zinc-200 max-h-72 overflow-auto whitespace-pre-wrap font-mono"></pre>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeAgentModal()" class="px-4 py-2 rounded-xl text-xs bg-white/[0.05] text-zinc-300">Close</button>
+        <button onclick="copyAgentPrompt()" class="btn-spark px-4 py-2 rounded-xl text-xs font-semibold text-white">Copy Prompt / Command</button>
+      </div>
     </div>
   </div>
 
@@ -805,6 +831,53 @@
         s.value = 'npm run start';
       }
     }
+    function openAgentModal() {
+      setAgentTab('bootstrap');
+      document.getElementById('agent-modal').classList.remove('hidden');
+    }
+    function closeAgentModal() { document.getElementById('agent-modal').classList.add('hidden'); }
+    function setAgentTab(tab) {
+      ['bootstrap', 'bash', 'deploy'].forEach(t => {
+        const el = document.getElementById(`atab-${t}`);
+        el.className = t === tab
+          ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-[#5C1FD0]/25 text-[#e9d5ff] border border-[#BA8CEE]/30'
+          : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] text-zinc-300 border border-white/10';
+      });
+      const baseUrl = window.location.origin + BASE;
+      const tunnelUrl = (stateCache.tunnel && stateCache.tunnel.publicUrl) || window.location.origin;
+      const box = document.getElementById('agent-prompt-box');
+      if (tab === 'bash') {
+        box.textContent =
+`# Run on any fresh Ubuntu EC2 / VPS (free-tier 1GB RAM supported):
+curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/main/install.sh | sudo bash
+
+# Optional custom password:
+curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/main/install.sh | sudo NANOVERCEL_PASSWORD="YourStrongPassword" bash`;
+      } else if (tab === 'deploy') {
+        box.textContent =
+`Prepare this repository for zero-SSH deployment on my NanoVercel DevOps Engine (${baseUrl}):
+1. If this is Next.js, enable \`output: "standalone"\` in next.config.* and ensure runtime env vars don't rely solely on build-time NEXT_PUBLIC_* baking.
+2. Add a clean \`GET /\` or \`GET /api/health\` returning HTTP 200.
+3. Push the repo to GitHub on \`main\`.
+4. Register & deploy it to NanoVercel via API (or UI at ${baseUrl}):
+   - POST ${baseUrl}/api/projects with { name, stack, repoUrl, branch: "main", port, autoHeal: true }
+   - POST ${baseUrl}/api/projects/action with { projectId, action: "deploy" }
+5. Verify its public HTTPS URL is live at ${tunnelUrl}/app/<projectId>/ (or promote it to primary /).`;
+      } else {
+        box.textContent =
+`Set up a complete Vercel-like DevOps Host Engine on my Ubuntu EC2 / VPS using NanoVercel:
+1. Connect to my server via SSH (check ~/.ssh/config or ask me for host/key).
+2. Run the one-command installer:
+   curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/main/install.sh | sudo bash
+   (This installs 2GB swap, PostgreSQL, Node.js 22, Caddy reverse proxy, Go-compiled NanoVercel, and Cloudflare Tunnel with zero open HTTP/HTTPS ports needed.)
+3. Capture the printed Public HTTPS Tunnel URL (https://*.trycloudflare.com/_deploy/) and Control Plane Password.
+4. Register my app's GitHub repository in NanoVercel, configure its .env variables, trigger Deploy Now, and verify HTTP 200 over the public Cloudflare HTTPS URL.`;
+      }
+    }
+    function copyAgentPrompt() {
+      copyText(document.getElementById('agent-prompt-box').textContent, 'Copied to clipboard');
+    }
+
     function openNewProjectModal() { applyStackPreset('nextjs-standalone'); document.getElementById('new-modal').classList.remove('hidden'); }
     function closeNewProjectModal() { document.getElementById('new-modal').classList.add('hidden'); }
 
