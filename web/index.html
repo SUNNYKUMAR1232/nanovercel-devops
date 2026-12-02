@@ -1,202 +1,341 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NanoVercel — EC2 DevOps Host Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body { font-family: Inter, system-ui, -apple-system, sans-serif; background: #09090b; color: #fafafa; }
-    .card { background: #111114; border: 1px solid #27272a; border-radius: 14px; }
-    .btn-primary { background: #5C1FD0; color: #fff; }
-    .btn-primary:hover { background: #4b18b0; }
+    :root { color-scheme: dark; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #07070a;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(92, 31, 208, 0.22), transparent),
+        radial-gradient(circle at 90% 10%, rgba(186, 140, 238, 0.08), transparent 40%);
+      color: #f4f4f5;
+      -webkit-font-smoothing: antialiased;
+    }
+    code, pre, .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .glass {
+      background: linear-gradient(180deg, rgba(24, 24, 29, 0.78) 0%, rgba(15, 15, 19, 0.88) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 10px 30px -15px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+    .glass-hover:hover {
+      border-color: rgba(186, 140, 238, 0.35);
+      box-shadow: 0 14px 36px -14px rgba(92, 31, 208, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+    .btn-spark {
+      background: linear-gradient(135deg, #6d28d9 0%, #5C1FD0 60%, #2F1AA3 100%);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.2);
+    }
+    .btn-spark:hover { filter: brightness(1.1); }
+    .nav-item.active {
+      background: rgba(92, 31, 208, 0.16);
+      color: #e9d5ff;
+      border-color: rgba(186, 140, 238, 0.3);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.26); }
   </style>
 </head>
-<body class="min-h-screen">
+<body class="min-h-screen selection:bg-[#5C1FD0] selection:text-white">
+
+  <!-- Toast Container -->
+  <div id="toast-root" class="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- LOGIN VIEW -->
   <div id="login-view" class="hidden min-h-screen flex items-center justify-center p-4">
-    <div class="card w-full max-w-md p-8 space-y-6">
-      <div>
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-[#5C1FD0]/20 text-[#BA8CEE] border border-[#5C1FD0]/40">
-          NanoVercel DevOps Host Engine
+    <div class="glass rounded-2xl w-full max-w-md p-8 space-y-6">
+      <div class="flex items-center gap-3">
+        <div class="h-10 w-10 rounded-xl bg-gradient-to-br from-[#BA8CEE] via-[#5C1FD0] to-[#2F1AA3] flex items-center justify-center font-bold text-white shadow-lg shadow-[#5C1FD0]/30">NV</div>
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-[#BA8CEE]">EC2 DevOps Host Engine</div>
+          <h1 class="text-xl font-bold tracking-tight text-white">NanoVercel Control Plane</h1>
         </div>
-        <h1 class="mt-3 text-2xl font-bold tracking-tight">Sign in to EC2 Control Plane</h1>
-        <p class="mt-1 text-sm text-zinc-400">Zero-SSH deployments, auto-heal watchdog, live SSE logs, and PostgreSQL backups.</p>
       </div>
+      <p class="text-sm text-zinc-400 leading-relaxed">
+        Zero-SSH deployments, live SSE logs, auto-heal watchdog, and PostgreSQL snapshots for your free-tier server.
+      </p>
       <form id="login-form" class="space-y-4">
         <div>
-          <label class="block text-xs font-medium text-zinc-400 mb-1">Admin Password</label>
-          <input id="login-password" type="password" required placeholder="Enter NanoVercel password"
-            class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#5C1FD0]" />
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Control Plane Password</label>
+          <input id="login-password" type="password" required placeholder="••••••••••••"
+            class="w-full rounded-xl bg-zinc-950/80 border border-white/10 px-4 py-3 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#BA8CEE] transition" />
         </div>
-        <p id="login-error" class="hidden text-xs text-rose-400"></p>
-        <button type="submit" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold transition">Unlock DevOps Engine</button>
+        <p id="login-error" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2"></p>
+        <button type="submit" class="btn-spark w-full rounded-xl py-3 text-sm font-semibold text-white transition cursor-pointer">
+          Unlock Engine →
+        </button>
       </form>
     </div>
   </div>
 
-  <div id="app-view" class="hidden">
-    <header class="sticky top-0 z-20 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-3">
-          <div class="h-8 w-8 rounded-lg bg-gradient-to-br from-[#BA8CEE] via-[#5C1FD0] to-[#2F1AA3] flex items-center justify-center font-bold text-sm">NV</div>
-          <div>
-            <div class="font-semibold text-sm leading-tight">NanoVercel DevOps Engine</div>
-            <div id="host-sub" class="text-[11px] text-zinc-400">EC2 Free-Tier Host</div>
-          </div>
-        </div>
-        <div class="flex items-center gap-2 flex-wrap">
-          <button onclick="openNewProjectModal()" class="btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold">+ New Project</button>
-          <button onclick="cleanStorage()" class="px-3 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800 text-emerald-300">Clean Storage</button>
-          <button onclick="refreshAll()" class="px-3 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Refresh</button>
-          <button onclick="logout()" class="px-3 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-white">Sign Out</button>
-        </div>
-      </div>
-    </header>
-
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <!-- Host Telemetry & Sparklines -->
-      <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <div class="card p-4">
-          <div class="text-xs text-zinc-400">RAM (908 MiB Free Tier)</div>
-          <div id="m-mem" class="mt-1 text-lg font-bold">--</div>
-          <div class="mt-2 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-            <div id="m-mem-bar" class="h-full bg-[#5C1FD0] transition-all" style="width:0%"></div>
-          </div>
-          <svg id="spark-mem" viewBox="0 0 120 26" class="mt-2 w-full h-6"></svg>
-        </div>
-        <div class="card p-4">
-          <div class="text-xs text-zinc-400">CPU Load (1m / 5m / 15m)</div>
-          <div id="m-load" class="mt-1 text-lg font-bold">--</div>
-          <div id="m-swap" class="mt-1 text-[11px] text-zinc-400">Swap: --</div>
-          <svg id="spark-load" viewBox="0 0 120 26" class="mt-2 w-full h-6"></svg>
-        </div>
-        <div class="card p-4">
-          <div class="text-xs text-zinc-400">Root Disk (/)</div>
-          <div id="m-disk" class="mt-1 text-lg font-bold">--</div>
-          <div id="m-disk-avail" class="mt-1 text-[11px] text-zinc-400">Available: --</div>
-        </div>
-        <div class="card p-4">
-          <div class="text-xs text-zinc-400">Core Services</div>
-          <div id="m-services" class="mt-2 flex flex-col gap-1 text-xs">--</div>
-        </div>
-        <div class="card p-4">
-          <div class="text-xs text-zinc-400">EC2 Uptime</div>
-          <div id="m-uptime" class="mt-1 text-lg font-bold">--</div>
-          <div class="mt-1 text-[11px] text-emerald-400">Watchdog active (15s)</div>
-        </div>
-      </section>
-
-      <!-- Projects -->
-      <section class="space-y-3">
-        <h2 class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Hosted Applications</h2>
-        <div id="projects-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
-      </section>
-
-      <!-- Deployments + Live SSE Console -->
-      <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="card p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold">Deployments &amp; Rollbacks</h3>
-            <span class="text-xs text-zinc-400">Inspect log or rollback commit</span>
-          </div>
-          <div id="deployments-list" class="space-y-2 max-h-80 overflow-y-auto text-xs"></div>
-        </div>
-        <div class="card p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 id="log-title" class="text-sm font-semibold">Live Console / SSE Logs</h3>
-            <div class="flex items-center gap-2">
-              <span id="log-status" class="text-xs text-zinc-400">Ready</span>
-              <button onclick="stopStream()" class="text-[11px] px-2 py-0.5 rounded border border-zinc-700 hover:bg-zinc-800">Stop Stream</button>
+  <!-- MAIN APP SHELL -->
+  <div id="app-view" class="hidden min-h-screen flex flex-col lg:flex-row">
+    <!-- Left Sidebar -->
+    <aside class="lg:w-64 lg:shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-zinc-950/60 backdrop-blur-xl p-4 flex flex-col justify-between">
+      <div class="space-y-6">
+        <div class="flex items-center justify-between px-2 pt-1">
+          <div class="flex items-center gap-3">
+            <div class="h-9 w-9 rounded-xl bg-gradient-to-br from-[#BA8CEE] via-[#5C1FD0] to-[#2F1AA3] flex items-center justify-center font-bold text-sm shadow-lg shadow-[#5C1FD0]/25">NV</div>
+            <div>
+              <div class="font-semibold text-sm text-white tracking-tight">NanoVercel</div>
+              <div class="text-[11px] text-zinc-400 flex items-center gap-1.5">
+                <span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span></span>
+                <span>EC2 Free Tier</span>
+              </div>
             </div>
           </div>
-          <pre id="log-output" class="bg-black/80 border border-zinc-800 rounded-lg p-3 text-[11px] text-zinc-300 h-80 overflow-auto whitespace-pre-wrap font-mono">Select a project's "Live Stream", "Logs", or "Deploy" button.</pre>
         </div>
-      </section>
 
-      <!-- Postgres Backups + Disk Breakdown + Watchdog Incidents -->
-      <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div class="card p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold">PostgreSQL Backups</h3>
-            <button onclick="createBackup()" class="btn-primary px-2.5 py-1 rounded text-xs font-semibold">+ Backup Now</button>
-          </div>
-          <div id="pg-dbs" class="text-xs text-zinc-400"></div>
-          <div id="pg-backups" class="space-y-1.5 max-h-48 overflow-y-auto text-xs"></div>
+        <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          <button onclick="switchTab('overview')" id="tab-overview" class="nav-item active flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] transition whitespace-nowrap">
+            <span>◈</span> Overview &amp; Apps
+          </button>
+          <button onclick="switchTab('console')" id="tab-console" class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] transition whitespace-nowrap">
+            <span>⌘</span> Live Logs &amp; Rollbacks
+          </button>
+          <button onclick="switchTab('infra')" id="tab-infra" class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium border border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.04] transition whitespace-nowrap">
+            <span>⛁</span> Postgres, Disk &amp; Health
+          </button>
+        </nav>
+      </div>
+
+      <div class="hidden lg:block space-y-3 pt-4 border-t border-white/[0.07]">
+        <div class="rounded-xl bg-white/[0.03] border border-white/[0.06] p-3 space-y-1.5">
+          <div class="text-[11px] font-medium text-zinc-400">Host Node</div>
+          <div id="sidebar-host" class="text-xs font-mono text-zinc-200 truncate">--</div>
+          <div id="sidebar-services" class="text-[11px] text-zinc-400 space-y-0.5 pt-1"></div>
         </div>
-        <div class="card p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold">Storage Breakdown</h3>
-            <span class="text-xs text-zinc-400">Top directories</span>
-          </div>
-          <div id="disk-breakdown" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+        <button onclick="logout()" class="w-full px-3 py-2 rounded-xl text-xs text-zinc-400 hover:text-white hover:bg-white/[0.05] text-left transition">
+          Sign Out
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- Top Action Bar -->
+      <header class="sticky top-0 z-20 border-b border-white/[0.07] bg-[#07070a]/80 backdrop-blur-xl px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <h1 id="page-heading" class="text-sm sm:text-base font-semibold text-white truncate">Overview</h1>
+          <span id="host-sub" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white/[0.05] border border-white/[0.08] text-zinc-300">Loading...</span>
         </div>
-        <div class="card p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold">Watchdog &amp; Auto-Heal Log</h3>
-            <span class="text-xs text-zinc-400">Self-healing events</span>
-          </div>
-          <div id="incidents-list" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="cleanStorage()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 transition">
+            ✦ Clean Storage
+          </button>
+          <button onclick="openNewProjectModal()" class="btn-spark px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white transition">
+            + Deploy Repo
+          </button>
+          <button onclick="refreshAll(true)" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/[0.05] border border-white/[0.08] text-zinc-200 hover:bg-white/[0.1] transition">
+            ↻
+          </button>
+          <button onclick="logout()" class="lg:hidden px-2.5 py-1.5 rounded-xl text-xs text-zinc-400 hover:text-white">Exit</button>
         </div>
-      </section>
-    </main>
+      </header>
+
+      <main class="p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6">
+
+        <!-- KPI Strip (Always visible) -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="glass rounded-2xl p-4 space-y-2">
+            <div class="flex items-center justify-between text-xs text-zinc-400">
+              <span>Memory (908 MiB)</span>
+              <span id="m-mem-pct" class="font-mono text-[#BA8CEE]">--%</span>
+            </div>
+            <div id="m-mem" class="text-lg sm:text-xl font-bold tracking-tight text-white">--</div>
+            <div class="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+              <div id="m-mem-bar" class="h-full rounded-full bg-gradient-to-r from-[#BA8CEE] to-[#5C1FD0] transition-all duration-500" style="width:0%"></div>
+            </div>
+            <svg id="spark-mem" viewBox="0 0 140 28" class="w-full h-7"></svg>
+          </div>
+
+          <div class="glass rounded-2xl p-4 space-y-2">
+            <div class="flex items-center justify-between text-xs text-zinc-400">
+              <span>CPU Load Avg</span>
+              <span id="m-swap" class="font-mono text-zinc-400">Swap --</span>
+            </div>
+            <div id="m-load" class="text-lg sm:text-xl font-bold tracking-tight text-white font-mono">--</div>
+            <div class="text-[11px] text-zinc-500">1m • 5m • 15m intervals</div>
+            <svg id="spark-load" viewBox="0 0 140 28" class="w-full h-7"></svg>
+          </div>
+
+          <div class="glass rounded-2xl p-4 space-y-2">
+            <div class="flex items-center justify-between text-xs text-zinc-400">
+              <span>Root Volume (/)</span>
+              <span id="m-disk-pct" class="font-mono text-emerald-300">--%</span>
+            </div>
+            <div id="m-disk" class="text-lg sm:text-xl font-bold tracking-tight text-white">--</div>
+            <div class="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+              <div id="m-disk-bar" class="h-full rounded-full bg-emerald-400 transition-all duration-500" style="width:0%"></div>
+            </div>
+            <div id="m-disk-avail" class="text-[11px] text-zinc-400">Free: --</div>
+          </div>
+
+          <div class="glass rounded-2xl p-4 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between text-xs text-zinc-400">
+                <span>Uptime &amp; Watchdog</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">ACTIVE</span>
+              </div>
+              <div id="m-uptime" class="mt-2 text-lg sm:text-xl font-bold tracking-tight text-white">--</div>
+            </div>
+            <div id="m-services-inline" class="pt-2 border-t border-white/[0.06] flex items-center gap-3 text-[11px] text-zinc-300">--</div>
+          </div>
+        </section>
+
+        <!-- TAB 1: OVERVIEW & APPS -->
+        <section id="view-overview" class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Production Applications</h2>
+            <span id="projects-count" class="text-xs text-zinc-500">0 apps</span>
+          </div>
+          <div id="projects-grid" class="grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
+        </section>
+
+        <!-- TAB 2: CONSOLE, DEPLOYMENTS & ROLLBACKS -->
+        <section id="view-console" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-5 glass rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-semibold text-white">Deployment History</h3>
+              <span class="text-[11px] text-zinc-400">Click row for log • Rollback anytime</span>
+            </div>
+            <div id="deployments-list" class="space-y-2 max-h-[420px] overflow-y-auto pr-1 text-xs"></div>
+          </div>
+
+          <div class="lg:col-span-7 glass rounded-2xl overflow-hidden flex flex-col">
+            <div class="px-4 py-3 border-b border-white/[0.07] bg-white/[0.02] flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="flex gap-1.5">
+                  <span class="h-2.5 w-2.5 rounded-full bg-rose-500/80"></span>
+                  <span class="h-2.5 w-2.5 rounded-full bg-amber-400/80"></span>
+                  <span class="h-2.5 w-2.5 rounded-full bg-emerald-400/80"></span>
+                </div>
+                <h3 id="log-title" class="text-xs font-semibold text-zinc-200 truncate">Console Output</h3>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span id="log-status" class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/[0.06] text-zinc-300">Idle</span>
+                <button onclick="copyLogs()" class="text-[11px] px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300">Copy</button>
+                <button onclick="stopStream()" class="text-[11px] px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300">Stop</button>
+              </div>
+            </div>
+            <pre id="log-output" class="p-4 text-[11px] leading-relaxed text-zinc-300 bg-[#050507] h-[420px] overflow-auto whitespace-pre-wrap font-mono">Click "Live Stream", "Logs", or "Deploy" on any application to view real-time output.</pre>
+          </div>
+        </section>
+
+        <!-- TAB 3: POSTGRES, DISK & WATCHDOG -->
+        <section id="view-infra" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="glass rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-semibold text-white">PostgreSQL Snapshots</h3>
+                <p class="text-[11px] text-zinc-400">Compressed `.sql.gz` backups</p>
+              </div>
+              <button onclick="createBackup()" class="btn-spark px-3 py-1.5 rounded-xl text-xs font-semibold text-white">+ Backup</button>
+            </div>
+            <div id="pg-dbs" class="text-xs text-zinc-300 flex flex-wrap gap-2"></div>
+            <div id="pg-backups" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+          </div>
+
+          <div class="glass rounded-2xl p-5 space-y-4">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Storage Breakdown</h3>
+              <p class="text-[11px] text-zinc-400">Largest directories on EC2</p>
+            </div>
+            <div id="disk-breakdown" class="space-y-2 max-h-72 overflow-y-auto text-xs"></div>
+          </div>
+
+          <div class="glass rounded-2xl p-5 space-y-4">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Watchdog &amp; Auto-Heal</h3>
+              <p class="text-[11px] text-zinc-400">Automated recovery timeline</p>
+            </div>
+            <div id="incidents-list" class="space-y-2 max-h-72 overflow-y-auto text-xs"></div>
+          </div>
+        </section>
+
+      </main>
+    </div>
   </div>
 
-  <!-- Env Modal -->
-  <div id="env-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="card w-full max-w-lg p-6 space-y-4">
+  <!-- ENV MODAL -->
+  <div id="env-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass rounded-2xl w-full max-w-lg p-6 space-y-4">
       <div class="flex items-center justify-between">
-        <h3 class="font-semibold">Environment Variables (<span id="env-project-name"></span>)</h3>
-        <button onclick="closeEnvModal()" class="text-zinc-400 hover:text-white text-sm">Close</button>
+        <div>
+          <h3 class="font-semibold text-white">Environment Variables</h3>
+          <p id="env-project-name" class="text-xs text-zinc-400"></p>
+        </div>
+        <button onclick="closeEnvModal()" class="text-zinc-400 hover:text-white text-xs px-2 py-1 rounded-lg bg-white/[0.05]">✕</button>
       </div>
-      <textarea id="env-textarea" rows="10" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 p-3 font-mono text-xs text-zinc-200"></textarea>
+      <textarea id="env-textarea" rows="10" class="w-full rounded-xl bg-zinc-950/90 border border-white/10 p-3.5 font-mono text-xs text-zinc-200 focus:outline-none focus:border-[#BA8CEE]" placeholder="KEY=VALUE"></textarea>
+      <p class="text-[11px] text-zinc-400">One <code class="text-zinc-300">KEY=VALUE</code> per line. Saving updates <code class="text-zinc-300">.env</code> and restarts the service.</p>
       <div class="flex justify-end gap-2">
-        <button onclick="closeEnvModal()" class="px-3.5 py-2 rounded-lg text-xs border border-zinc-700">Cancel</button>
-        <button onclick="saveEnvModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-semibold">Save &amp; Restart</button>
+        <button onclick="closeEnvModal()" class="px-4 py-2 rounded-xl text-xs bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]">Cancel</button>
+        <button onclick="saveEnvModal()" class="btn-spark px-4 py-2 rounded-xl text-xs font-semibold text-white">Save &amp; Restart</button>
       </div>
     </div>
   </div>
 
-  <!-- Domain Modal -->
-  <div id="host-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="card w-full max-w-md p-6 space-y-4">
-      <h3 class="font-semibold">Domain &amp; SSL Routing (Caddy)</h3>
-      <input id="host-input" placeholder="e.g. app.yourdomain.com or 3-107-163-227.sslip.io" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-white" />
-      <p class="text-[11px] text-zinc-400">Point your DNS A record to EC2 IP; Caddy provisions Let's Encrypt HTTPS automatically when ports 80/443 are open.</p>
+  <!-- DOMAIN MODAL -->
+  <div id="host-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass rounded-2xl w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold text-white">Custom Domain &amp; SSL</h3>
+        <button onclick="closeHostModal()" class="text-zinc-400 hover:text-white text-xs px-2 py-1 rounded-lg bg-white/[0.05]">✕</button>
+      </div>
+      <input id="host-input" placeholder="e.g. directory.yourdomain.com or 3-107-163-227.sslip.io"
+        class="w-full rounded-xl bg-zinc-950/90 border border-white/10 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#BA8CEE]" />
+      <p class="text-[11px] text-zinc-400 leading-relaxed">Caddy automatically configures reverse proxy and Let's Encrypt HTTPS certificates when DNS points to this EC2 IP.</p>
       <div class="flex justify-end gap-2">
-        <button onclick="closeHostModal()" class="px-3.5 py-2 rounded-lg text-xs border border-zinc-700">Cancel</button>
-        <button onclick="saveHostModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-semibold">Apply Route</button>
+        <button onclick="closeHostModal()" class="px-4 py-2 rounded-xl text-xs bg-white/[0.05] text-zinc-300">Cancel</button>
+        <button onclick="saveHostModal()" class="btn-spark px-4 py-2 rounded-xl text-xs font-semibold text-white">Apply Route</button>
       </div>
     </div>
   </div>
 
-  <!-- New Project Modal -->
-  <div id="new-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-    <div class="card w-full max-w-lg p-6 space-y-3">
+  <!-- NEW PROJECT MODAL -->
+  <div id="new-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass rounded-2xl w-full max-w-lg p-6 space-y-4">
       <div class="flex items-center justify-between">
-        <h3 class="font-semibold">Deploy New GitHub Project</h3>
-        <button onclick="closeNewProjectModal()" class="text-zinc-400 hover:text-white text-sm">Close</button>
+        <h3 class="font-semibold text-white">Deploy GitHub Repository</h3>
+        <button onclick="closeNewProjectModal()" class="text-zinc-400 hover:text-white text-xs px-2 py-1 rounded-lg bg-white/[0.05]">✕</button>
       </div>
       <form id="new-project-form" class="space-y-3 text-xs">
-        <select name="stack" onchange="applyStackPreset(this.value)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2">
-          <option value="nextjs-standalone">Next.js (Standalone Compressed)</option>
-          <option value="node">Node.js / Express</option>
-          <option value="python">Python FastAPI / Uvicorn</option>
-          <option value="go">Go Binary</option>
-          <option value="static">Static HTML Site</option>
-        </select>
-        <input name="name" required placeholder="Project name (e.g. portfolio-api)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
-        <input name="repoUrl" required placeholder="GitHub Repo URL (https://github.com/user/repo.git)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
-        <div class="grid grid-cols-2 gap-2">
-          <input name="branch" value="main" placeholder="Branch" class="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
-          <input name="port" type="number" value="3001" placeholder="Port" class="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+        <div>
+          <label class="block text-zinc-400 mb-1">Runtime Stack Preset</label>
+          <select name="stack" onchange="applyStackPreset(this.value)" class="w-full rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-white">
+            <option value="nextjs-standalone">Next.js (Standalone Compressed ~93MB)</option>
+            <option value="node">Node.js / Express</option>
+            <option value="python">Python FastAPI / Uvicorn</option>
+            <option value="go">Go Single Binary</option>
+            <option value="static">Static Site</option>
+          </select>
         </div>
-        <input name="host" placeholder="Domain/Host (optional, e.g. app.3-107-163-227.sslip.io)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
-        <input id="np-build" name="buildCmd" placeholder="Build command (auto-filled by preset)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
-        <input id="np-start" name="startCmd" placeholder="Start command (auto-filled by preset)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
-        <label class="flex items-center gap-2 text-zinc-300"><input type="checkbox" name="autoHeal" checked /> Enable Watchdog Auto-Heal</label>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input name="name" required placeholder="App name (e.g. api-service)" class="rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-white" />
+          <input name="port" type="number" value="3001" placeholder="Internal Port" class="rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-white" />
+        </div>
+        <input name="repoUrl" required placeholder="https://github.com/username/repo.git" class="w-full rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-white" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input name="branch" value="main" placeholder="Branch (main)" class="rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-white" />
+          <input name="host" placeholder="Domain (optional)" class="rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-white" />
+        </div>
+        <input id="np-build" name="buildCmd" placeholder="Build command" class="w-full rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-zinc-300 font-mono" />
+        <input id="np-start" name="startCmd" placeholder="Start command" class="w-full rounded-xl bg-zinc-950 border border-white/10 px-3 py-2.5 text-zinc-300 font-mono" />
+        <label class="flex items-center gap-2 text-zinc-300 pt-1"><input type="checkbox" name="autoHeal" checked class="accent-[#5C1FD0]" /> Enable 15s Auto-Heal Watchdog</label>
         <div class="flex justify-end gap-2 pt-2">
-          <button type="button" onclick="closeNewProjectModal()" class="px-3.5 py-2 rounded-lg border border-zinc-700">Cancel</button>
-          <button type="submit" class="btn-primary px-4 py-2 rounded-lg font-semibold">Create Project</button>
+          <button type="button" onclick="closeNewProjectModal()" class="px-4 py-2 rounded-xl bg-white/[0.05] text-zinc-300">Cancel</button>
+          <button type="submit" class="btn-spark px-4 py-2 rounded-xl font-semibold text-white">Create Project</button>
         </div>
       </form>
     </div>
@@ -208,6 +347,36 @@
     let activeEnvProjectId = null;
     let activeHostProjectId = null;
     let logSource = null;
+
+    function toast(msg, tone = 'info') {
+      const root = document.getElementById('toast-root');
+      const el = document.createElement('div');
+      const color = tone === 'error' ? 'border-rose-500/40 text-rose-200 bg-rose-950/90'
+        : tone === 'ok' ? 'border-emerald-500/40 text-emerald-200 bg-emerald-950/90'
+        : 'border-[#BA8CEE]/40 text-zinc-100 bg-zinc-900/95';
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl backdrop-blur-md transition-all ${color}`;
+      el.textContent = msg;
+      root.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 3200);
+    }
+
+    function switchTab(name) {
+      ['overview', 'console', 'infra'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('active', t === name);
+      });
+      const titles = { overview: 'Overview & Hosted Apps', console: 'Live Console & Deployments', infra: 'PostgreSQL, Storage & Watchdog' };
+      document.getElementById('page-heading').textContent = titles[name] || 'Overview';
+      if (window.innerWidth < 1024) {
+        document.getElementById('view-overview').classList.toggle('hidden', name !== 'overview');
+        document.getElementById('view-console').classList.toggle('hidden', name !== 'console');
+        document.getElementById('view-infra').classList.toggle('hidden', name !== 'infra');
+      } else {
+        document.getElementById('view-overview').classList.remove('hidden');
+        document.getElementById('view-console').classList.remove('hidden');
+        document.getElementById('view-infra').classList.remove('hidden');
+        document.getElementById(`view-${name}`).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
 
     async function api(path, opts = {}) {
       const res = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
@@ -226,139 +395,180 @@
         body: JSON.stringify({ password: document.getElementById('login-password').value })
       });
       if (!res.ok) { errEl.textContent = 'Incorrect password.'; errEl.classList.remove('hidden'); return; }
-      showApp(); refreshAll();
+      showApp(); refreshAll(); toast('Signed in to NanoVercel', 'ok');
     });
 
     async function logout() { stopStream(); await fetch(BASE + '/api/auth/logout', { method: 'POST' }); showLogin(); }
 
-    function renderSparkline(elId, values, maxVal, stroke) {
+    function renderAreaSparkline(elId, values, maxVal, stroke, gradId) {
       const svg = document.getElementById(elId);
       if (!values || values.length < 2) { svg.innerHTML = ''; return; }
-      const w = 120, h = 26;
+      const w = 140, h = 28;
       const pts = values.map((v, i) => {
         const x = (i / (values.length - 1)) * w;
-        const y = h - Math.min(1, Math.max(0, v / (maxVal || 1))) * (h - 4) - 2;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      }).join(' ');
-      svg.innerHTML = `<polyline fill="none" stroke="${stroke}" stroke-width="1.8" points="${pts}" />`;
+        const y = h - Math.min(1, Math.max(0, v / (maxVal || 1))) * (h - 6) - 3;
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+      const linePts = pts.map(p => p.join(',')).join(' ');
+      const areaPts = `0,${h} ${linePts} ${w},${h}`;
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${stroke}" stop-opacity="0.35"/>
+            <stop offset="100%" stop-color="${stroke}" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <polygon fill="url(#${gradId})" points="${areaPts}" />
+        <polyline fill="none" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />`;
     }
 
-    async function refreshAll() {
+    async function refreshAll(manual = false) {
       try {
         const data = await api('/api/metrics');
         stateCache = data;
         const m = data.metrics;
-        document.getElementById('host-sub').textContent = `${m.hostname} • Load ${m.loadAvg}`;
-        document.getElementById('m-mem').textContent = `${m.memUsedMB} / ${m.memTotalMB} MiB (${m.memPercent.toFixed(0)}%)`;
+        document.getElementById('host-sub').textContent = `${m.hostname}`;
+        document.getElementById('sidebar-host').textContent = m.hostname;
+        document.getElementById('m-mem').textContent = `${m.memUsedMB} / ${m.memTotalMB} MiB`;
+        document.getElementById('m-mem-pct').textContent = `${m.memPercent.toFixed(0)}%`;
         document.getElementById('m-mem-bar').style.width = `${Math.min(100, m.memPercent).toFixed(0)}%`;
         document.getElementById('m-load').textContent = m.loadAvg || '--';
-        document.getElementById('m-swap').textContent = `Swap: ${m.swapUsedMB} / ${m.swapTotalMB} MiB`;
-        document.getElementById('m-disk').textContent = `${m.diskUsed} / ${m.diskTotal} (${m.diskPercent})`;
-        document.getElementById('m-disk-avail').textContent = `Available: ${m.diskAvail}`;
+        document.getElementById('m-swap').textContent = `Swap ${m.swapUsedMB}M`;
+        document.getElementById('m-disk').textContent = `${m.diskUsed} / ${m.diskTotal}`;
+        document.getElementById('m-disk-pct').textContent = m.diskPercent || '--';
+        document.getElementById('m-disk-bar').style.width = `${Math.min(100, m.diskPctNum || 0)}%`;
+        document.getElementById('m-disk-avail').textContent = `Free: ${m.diskAvail}`;
         document.getElementById('m-uptime').textContent = m.uptime || '--';
-        document.getElementById('m-services').innerHTML = `
-          <span class="${m.postgresUp ? 'text-emerald-400' : 'text-rose-400'}">● PostgreSQL: ${m.postgresUp ? 'active' : 'down'}</span>
-          <span class="${m.caddyUp ? 'text-emerald-400' : 'text-rose-400'}">● Caddy TLS/Proxy: ${m.caddyUp ? 'active' : 'down'}</span>`;
+
+        const svcHtml = `
+          <span class="${m.postgresUp ? 'text-emerald-400' : 'text-rose-400'}">● Postgres</span>
+          <span class="${m.caddyUp ? 'text-emerald-400' : 'text-rose-400'}">● Caddy</span>`;
+        document.getElementById('m-services-inline').innerHTML = svcHtml;
+        document.getElementById('sidebar-services').innerHTML = `
+          <div class="${m.postgresUp ? 'text-emerald-400' : 'text-rose-400'}">● PostgreSQL ${m.postgresUp ? 'active' : 'down'}</div>
+          <div class="${m.caddyUp ? 'text-emerald-400' : 'text-rose-400'}">● Caddy Proxy ${m.caddyUp ? 'active' : 'down'}</div>`;
 
         const hist = data.history || [];
-        renderSparkline('spark-mem', hist.map(x => x.mem), 100, '#BA8CEE');
-        renderSparkline('spark-load', hist.map(x => x.load), 2.0, '#34d399');
+        renderAreaSparkline('spark-mem', hist.map(x => x.mem), 100, '#BA8CEE', 'gMem');
+        renderAreaSparkline('spark-load', hist.map(x => x.load), 2.0, '#34d399', 'gLoad');
 
         renderProjects(data.projects || []);
         renderDeployments(data.deployments || []);
         renderPostgres(data.postgres || {});
         renderDisk(data.diskBreakdown || []);
         renderIncidents(data.incidents || []);
+        if (manual) toast('Telemetry refreshed', 'ok');
       } catch (e) {}
     }
 
     function renderProjects(projects) {
+      document.getElementById('projects-count').textContent = `${projects.length} ${projects.length === 1 ? 'app' : 'apps'}`;
       const grid = document.getElementById('projects-grid');
-      if (!projects.length) { grid.innerHTML = `<div class="card p-6 text-sm text-zinc-400">No projects yet.</div>`; return; }
+      if (!projects.length) {
+        grid.innerHTML = `<div class="glass rounded-2xl p-8 text-sm text-zinc-400">No applications yet. Click "+ Deploy Repo" to launch one.</div>`;
+        return;
+      }
       grid.innerHTML = projects.map(p => {
         const up = p.serviceState === 'active' && p.httpCode >= 200 && p.httpCode < 400;
-        const badge = up
-          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">LIVE • ${p.httpCode} (${p.latencyMs}ms)</span>`
-          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">${esc(p.serviceState)} • HTTP ${p.httpCode || '0'}</span>`;
+        const statusPill = up
+          ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>LIVE • ${p.httpCode} • ${p.latencyMs}ms</span>`
+          : `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">${esc(p.serviceState)} • HTTP ${p.httpCode || '0'}</span>`;
         const webhookUrl = `${window.location.origin}${BASE}/api/webhook/${encodeURIComponent(p.id)}?key=${encodeURIComponent(p.webhookKey)}`;
         return `
-          <div class="card p-5 space-y-3">
-            <div class="flex items-start justify-between gap-2">
-              <div>
+          <div class="glass glass-hover rounded-2xl p-5 space-y-4 transition">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 space-y-1">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="font-semibold text-base">${esc(p.name)}</h3>
-                  ${badge}
-                  <button onclick="toggleAutoHeal('${esc(p.id)}', ${!p.autoHeal})" class="px-2 py-0.5 rounded text-[10px] border ${p.autoHeal ? 'border-emerald-500/40 text-emerald-300' : 'border-zinc-700 text-zinc-400'}">Auto-Heal: ${p.autoHeal ? 'ON' : 'OFF'}</button>
+                  <h3 class="font-semibold text-base text-white">${esc(p.name)}</h3>
+                  ${statusPill}
+                  <span class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/[0.05] text-zinc-300 border border-white/[0.08]">${esc(p.stack || 'node')}</span>
                 </div>
-                <div class="mt-1 text-xs text-zinc-400 break-all">${esc(p.repoUrl)} (${esc(p.branch)})</div>
-                <div class="mt-1 text-xs text-zinc-500">Port ${p.port} • Domain: <span class="text-zinc-300">${esc(p.host || 'default IP')}</span> • Commit: <span class="font-mono text-zinc-300">${esc(p.lastCommit || 'initial')}</span></div>
+                <div class="text-xs text-zinc-400 truncate">${esc(p.repoUrl)} <span class="text-zinc-500">(${esc(p.branch)})</span></div>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400 pt-0.5">
+                  <span>Port <strong class="text-zinc-200 font-mono">${p.port}</strong></span>
+                  <span>Route <strong class="text-zinc-200">${esc(p.host || 'default IP')}</strong></span>
+                  <span>Commit <strong class="text-[#BA8CEE] font-mono">${esc(p.lastCommit || 'initial')}</strong></span>
+                </div>
               </div>
-              <button onclick="deleteProjectUI('${esc(p.id)}')" class="text-xs text-rose-400 hover:underline shrink-0">Delete</button>
+              <button onclick="toggleAutoHeal('${esc(p.id)}', ${!p.autoHeal})"
+                class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-medium border transition ${p.autoHeal ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-white/[0.03] border-white/10 text-zinc-400'}">
+                Watchdog: ${p.autoHeal ? 'ON' : 'OFF'}
+              </button>
             </div>
+
             <div class="flex flex-wrap gap-1.5">
-              <button onclick="runAction('${esc(p.id)}','deploy')" class="btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold">Deploy Now</button>
-              <button onclick="runAction('${esc(p.id)}','restart')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Restart</button>
-              <button onclick="runAction('${esc(p.id)}','stop')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Stop</button>
-              <button onclick="startStream('${esc(p.id)}','${esc(p.name)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-[#5C1FD0]/60 text-[#BA8CEE] hover:bg-[#5C1FD0]/15">Live Stream</button>
-              <button onclick="fetchLogs('${esc(p.id)}','${esc(p.name)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Logs</button>
-              <button onclick="openEnvModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Env Vars</button>
-              <button onclick="openHostModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Domain</button>
-              <button onclick="runAction('${esc(p.id)}','db-seed')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">DB Push &amp; Seed</button>
+              <button onclick="runAction('${esc(p.id)}','deploy')" class="btn-spark px-3 py-1.5 rounded-xl text-xs font-semibold text-white transition">Deploy Now</button>
+              <button onclick="startStream('${esc(p.id)}','${esc(p.name)}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-[#5C1FD0]/15 border border-[#BA8CEE]/30 text-[#e9d5ff] hover:bg-[#5C1FD0]/25 transition">Live Stream</button>
+              <button onclick="fetchLogs('${esc(p.id)}','${esc(p.name)}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Logs</button>
+              <button onclick="runAction('${esc(p.id)}','restart')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Restart</button>
+              <button onclick="runAction('${esc(p.id)}','stop')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Stop</button>
+              <button onclick="openEnvModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Env</button>
+              <button onclick="openHostModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Domain</button>
+              <button onclick="runAction('${esc(p.id)}','db-seed')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">DB Seed</button>
+              <button onclick="deleteProjectUI('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs text-rose-400 hover:bg-rose-500/10 transition">Delete</button>
             </div>
-            <div class="pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-500 break-all">Webhook: <code class="text-zinc-300">${esc(webhookUrl)}</code></div>
+
+            <div class="pt-3 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[11px]">
+              <span class="text-zinc-500 truncate font-mono">Webhook: ${esc(webhookUrl)}</span>
+              <button onclick="copyText('${esc(webhookUrl)}', 'GitHub webhook URL copied')" class="shrink-0 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300">Copy Webhook</button>
+            </div>
           </div>`;
       }).join('');
     }
 
     function renderDeployments(deps) {
       const el = document.getElementById('deployments-list');
-      if (!deps.length) { el.innerHTML = `<div class="text-zinc-500">No deployments yet.</div>`; return; }
+      if (!deps.length) { el.innerHTML = `<div class="text-zinc-500 p-2">No deployments recorded yet.</div>`; return; }
       el.innerHTML = deps.map((d, idx) => `
-        <div class="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800 flex items-center justify-between gap-2">
-          <button onclick="showDeployLog(${idx})" class="text-left flex-1">
-            <span class="font-semibold text-zinc-200">${esc(d.projectId)}</span>
-            <span class="ml-2 font-mono text-zinc-400">${esc(d.commit || '--')}</span>
-            <span class="ml-2 text-zinc-500">${esc(d.trigger)}</span>
+        <div class="p-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] flex items-center justify-between gap-2 transition">
+          <button onclick="showDeployLog(${idx})" class="text-left flex-1 min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-zinc-100 truncate">${esc(d.projectId)}</span>
+              <span class="font-mono text-[#BA8CEE]">${esc(d.commit || '--')}</span>
+            </div>
+            <div class="text-[10px] text-zinc-500 mt-0.5">${esc(d.trigger)} • ${esc(d.finishedAt || d.startedAt)}</div>
           </button>
-          <div class="flex items-center gap-2 shrink-0">
-            ${d.commit ? `<button onclick="rollback('${esc(d.projectId)}','${esc(d.commit)}')" class="px-2 py-0.5 rounded border border-zinc-700 hover:bg-zinc-800 text-[10px] text-zinc-300">Rollback</button>` : ''}
-            <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${d.status === 'ready' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${esc(d.status)}</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${d.commit ? `<button onclick="rollback('${esc(d.projectId)}','${esc(d.commit)}')" class="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-[10px] text-zinc-200">Rollback</button>` : ''}
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${d.status === 'ready' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${esc(d.status)}</span>
           </div>
         </div>`).join('');
     }
 
     function renderPostgres(pg) {
       const dbs = pg.databases || [];
-      document.getElementById('pg-dbs').innerHTML = dbs.map(d => `<span class="mr-3">● <strong class="text-zinc-200">${esc(d.name)}</strong> (${esc(d.size)})</span>`).join('') || 'No databases';
+      document.getElementById('pg-dbs').innerHTML = dbs.map(d =>
+        `<span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07]">● <strong class="text-white">${esc(d.name)}</strong> <span class="text-zinc-400">(${esc(d.size)})</span></span>`
+      ).join('') || 'No databases';
       const backups = pg.backups || [];
       document.getElementById('pg-backups').innerHTML = backups.map(b => `
-        <div class="flex items-center justify-between p-2 rounded bg-zinc-900/70 border border-zinc-800">
-          <div><div class="font-mono text-zinc-200">${esc(b.name)}</div><div class="text-[10px] text-zinc-500">${esc(b.size)}</div></div>
-          <a href="${BASE}/api/backups/download?name=${encodeURIComponent(b.name)}" class="text-[#BA8CEE] hover:underline">Download</a>
-        </div>`).join('') || '<div class="text-zinc-500">No snapshots yet. Click + Backup Now.</div>';
+        <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+          <div class="min-w-0 pr-2"><div class="font-mono text-zinc-200 truncate">${esc(b.name)}</div><div class="text-[10px] text-zinc-500">${esc(b.size)}</div></div>
+          <a href="${BASE}/api/backups/download?name=${encodeURIComponent(b.name)}" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#5C1FD0]/20 text-[#BA8CEE] hover:bg-[#5C1FD0]/30">Download</a>
+        </div>`).join('') || '<div class="text-zinc-500">No snapshots yet.</div>';
     }
 
     function renderDisk(entries) {
       document.getElementById('disk-breakdown').innerHTML = entries.map(e => `
-        <div class="flex items-center justify-between p-2 rounded bg-zinc-900/70 border border-zinc-800">
+        <div class="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
           <span class="font-mono text-zinc-300 truncate mr-2">${esc(e.path)}</span>
-          <span class="font-semibold text-zinc-100 shrink-0">${esc(e.Size || e.size)}</span>
+          <span class="font-semibold text-white shrink-0">${esc(e.Size || e.size)}</span>
         </div>`).join('') || '<div class="text-zinc-500">No entries.</div>';
     }
 
     function renderIncidents(incs) {
       document.getElementById('incidents-list').innerHTML = incs.map(i => `
-        <div class="p-2 rounded bg-zinc-900/70 border border-zinc-800">
+        <div class="p-2.5 rounded-xl bg-amber-500/5 border border-amber-500/20">
           <div class="text-amber-300 font-semibold">${esc(i.projectId)} — ${esc(i.action)}</div>
-          <div class="text-zinc-400">${esc(i.message)}</div>
-          <div class="text-[10px] text-zinc-500">${esc(i.timestamp)}</div>
-        </div>`).join('') || '<div class="text-emerald-400">All systems healthy — zero incidents.</div>';
+          <div class="text-zinc-300 mt-0.5">${esc(i.message)}</div>
+          <div class="text-[10px] text-zinc-500 mt-0.5">${esc(i.timestamp)}</div>
+        </div>`).join('') || '<div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300">All systems healthy — zero incidents recorded.</div>';
     }
 
     function showDeployLog(idx) {
       stopStream();
       const d = (stateCache.deployments || [])[idx]; if (!d) return;
-      document.getElementById('log-title').textContent = `Deployment ${d.id} (${d.projectId})`;
+      document.getElementById('log-title').textContent = `Deploy ${d.id} (${d.projectId})`;
       document.getElementById('log-status').textContent = d.status;
       document.getElementById('log-output').textContent = d.log || '(empty log)';
     }
@@ -368,13 +578,16 @@
       document.getElementById('log-title').textContent = `${action.toUpperCase()} — ${projectId}`;
       document.getElementById('log-status').textContent = 'Running...';
       document.getElementById('log-output').textContent = `Executing ${action} on EC2...`;
+      toast(`Running ${action} on ${projectId}...`);
       const res = await api('/api/projects/action', { method: 'POST', body: JSON.stringify({ projectId, action, commit }) });
       if (res.deployment) {
         document.getElementById('log-status').textContent = res.deployment.status;
         document.getElementById('log-output').textContent = res.deployment.log;
+        toast(`Deploy ${res.deployment.status}`, res.deployment.status === 'ready' ? 'ok' : 'error');
       } else {
         document.getElementById('log-status').textContent = res.ok ? 'Done' : 'Error';
         document.getElementById('log-output').textContent = res.output || JSON.stringify(res, null, 2);
+        toast(`${action} finished`, res.ok ? 'ok' : 'error');
       }
       refreshAll();
     }
@@ -385,12 +598,14 @@
 
     async function toggleAutoHeal(projectId, autoHeal) {
       await api('/api/projects', { method: 'PATCH', body: JSON.stringify({ projectId, autoHeal }) });
+      toast(`Watchdog ${autoHeal ? 'enabled' : 'disabled'} for ${projectId}`, 'ok');
       refreshAll();
     }
 
     async function deleteProjectUI(projectId) {
-      if (!confirm(`Delete ${projectId}, stop its systemd service, and remove its app folder?`)) return;
+      if (!confirm(`Delete ${projectId}, stop its service, and remove its folder?`)) return;
       await api(`/api/projects?projectId=${encodeURIComponent(projectId)}`, { method: 'DELETE' });
+      toast(`Deleted ${projectId}`, 'ok');
       refreshAll();
     }
 
@@ -406,14 +621,12 @@
       stopStream();
       const outEl = document.getElementById('log-output');
       outEl.textContent = '';
-      document.getElementById('log-title').textContent = `Live SSE — ${name}`;
+      document.getElementById('log-title').textContent = `SSE Live — ${name}`;
       document.getElementById('log-status').textContent = 'Streaming ●';
       logSource = new EventSource(`${BASE}/api/projects/logs/stream?projectId=${encodeURIComponent(projectId)}`);
-      logSource.onmessage = (ev) => {
-        outEl.textContent += ev.data + '\n';
-        outEl.scrollTop = outEl.scrollHeight;
-      };
+      logSource.onmessage = (ev) => { outEl.textContent += ev.data + '\n'; outEl.scrollTop = outEl.scrollHeight; };
       logSource.onerror = () => { document.getElementById('log-status').textContent = 'Disconnected'; };
+      toast(`Streaming live logs for ${name}`);
     }
 
     function stopStream() {
@@ -421,22 +634,27 @@
     }
 
     async function createBackup() {
-      document.getElementById('log-title').textContent = 'PostgreSQL Snapshot';
-      document.getElementById('log-status').textContent = 'Dumping...';
       const res = await api('/api/backups/create', { method: 'POST', body: JSON.stringify({ database: 'buildemics_directory' }) });
-      document.getElementById('log-status').textContent = res.backup ? 'Saved' : 'Error';
-      document.getElementById('log-output').textContent = JSON.stringify(res, null, 2);
+      if (res.backup) toast(`Snapshot created: ${res.backup.name}`, 'ok');
       refreshAll();
     }
 
     async function cleanStorage() {
       stopStream();
-      document.getElementById('log-title').textContent = 'Storage Cleanup';
-      document.getElementById('log-status').textContent = 'Cleaning...';
+      toast('Cleaning caches and vacuuming logs...');
       const res = await api('/api/system/cleanup', { method: 'POST' });
+      document.getElementById('log-title').textContent = 'Storage Cleanup';
       document.getElementById('log-status').textContent = 'Cleaned';
       document.getElementById('log-output').textContent = res.output || 'Cleanup complete.';
+      toast('Storage cleaned', 'ok');
       refreshAll();
+    }
+
+    function copyText(text, label) {
+      navigator.clipboard?.writeText(text).then(() => toast(label, 'ok'));
+    }
+    function copyLogs() {
+      copyText(document.getElementById('log-output').textContent, 'Logs copied to clipboard');
     }
 
     function openEnvModal(projectId) {
@@ -454,7 +672,7 @@
         if (idx > 0) envVars[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
       }
       await api('/api/projects/env', { method: 'PUT', body: JSON.stringify({ projectId: activeEnvProjectId, envVars }) });
-      closeEnvModal(); refreshAll();
+      closeEnvModal(); toast('Environment updated & service restarted', 'ok'); refreshAll();
     }
 
     function openHostModal(projectId) {
@@ -467,7 +685,7 @@
     async function saveHostModal() {
       const host = document.getElementById('host-input').value.trim();
       await api(`/api/projects?clearHost=${host ? '0' : '1'}`, { method: 'PATCH', body: JSON.stringify({ projectId: activeHostProjectId, host }) });
-      closeHostModal(); refreshAll();
+      closeHostModal(); toast('Caddy route updated', 'ok'); refreshAll();
     }
 
     function applyStackPreset(stack) {
@@ -498,18 +716,13 @@
       await api('/api/projects', {
         method: 'POST',
         body: JSON.stringify({
-          stack: fd.get('stack'),
-          name: fd.get('name'),
-          repoUrl: fd.get('repoUrl'),
-          branch: fd.get('branch') || 'main',
-          port: Number(fd.get('port')) || 3001,
-          host: fd.get('host') || '',
-          buildCmd: fd.get('buildCmd'),
-          startCmd: fd.get('startCmd'),
-          autoHeal: fd.get('autoHeal') === 'on'
+          stack: fd.get('stack'), name: fd.get('name'), repoUrl: fd.get('repoUrl'),
+          branch: fd.get('branch') || 'main', port: Number(fd.get('port')) || 3001,
+          host: fd.get('host') || '', buildCmd: fd.get('buildCmd'),
+          startCmd: fd.get('startCmd'), autoHeal: fd.get('autoHeal') === 'on'
         })
       });
-      closeNewProjectModal(); refreshAll();
+      closeNewProjectModal(); toast('Project created — click Deploy Now!', 'ok'); refreshAll();
     });
 
     (async () => {
