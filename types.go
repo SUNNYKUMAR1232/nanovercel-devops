@@ -76,6 +76,11 @@ type DNSAutoConfig struct {
 	LastSyncStatus string `json:"lastSyncStatus,omitempty"`
 }
 
+type GroqAIConfig struct {
+	KeySet bool   `json:"keySet,omitempty"`
+	Model  string `json:"model,omitempty"`
+}
+
 type State struct {
 	Projects      []Project          `json:"projects"`
 	Deployments   []DeploymentRecord `json:"deployments"`
@@ -84,6 +89,7 @@ type State struct {
 	MainDomainSSL bool               `json:"mainDomainSsl,omitempty"`
 	Security      SecurityConfig     `json:"security"`
 	DNSAuto       DNSAutoConfig      `json:"dnsAuto"`
+	GroqAI        GroqAIConfig       `json:"groqAi"`
 }
 
 type SystemMetrics struct {

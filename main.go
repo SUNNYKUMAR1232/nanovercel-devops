@@ -85,6 +85,11 @@ func loadState() {
 	} else {
 		normalizeDNSAutoConfig(&appState.DNSAuto)
 	}
+	if appState.GroqAI.Model == "" {
+		appState.GroqAI = defaultGroqAIConfig()
+	} else {
+		normalizeGroqAIConfig(&appState.GroqAI)
+	}
 	changed := false
 	for i := range appState.Projects {
 		if strings.TrimSpace(appState.Projects[i].Role) == "" {
@@ -362,6 +367,7 @@ func main() {
 		mainDomain := sanitizeDomain(appState.MainDomain)
 		mainDomainSSL := appState.MainDomainSSL
 		dnsAutoSnap := appState.DNSAuto
+		groqSnap := appState.GroqAI
 		mu.RUnlock()
 
 		healthSnaps := checkAllProjectsHealth(projsSnapshot)
@@ -439,6 +445,7 @@ func main() {
 			"mainDomainWildcard": wildCheck,
 			"security":           getSecuritySnapshot(),
 			"dnsAuto":            dnsAutoSnap,
+			"groqAi":             groqSnap,
 		})
 	}))
 
@@ -1142,6 +1149,9 @@ func main() {
 	mux.HandleFunc("/api/domains/connect", requireAuth(handleDomainConnect))
 	mux.HandleFunc("/api/domains/main", requireAuth(handleMainDomain))
 	mux.HandleFunc("/api/domains/auto-dns", requireAuth(handleAutoDNS))
+	mux.HandleFunc("/api/ai/config", requireAuth(handleAIConfig))
+	mux.HandleFunc("/api/ai/chat", requireAuth(handleAIChat))
+	mux.HandleFunc("/api/ai/autofix", requireAuth(handleAIAutoFix))
 	mux.HandleFunc("/api/security", requireAuth(handleSecurityConfig))
 	mux.HandleFunc("/api/security/block", requireAuth(handleSecurityBlock))
 	mux.HandleFunc("/api/security/cloudflare", requireAuth(handleSecurityCloudflare))
