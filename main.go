@@ -197,17 +197,48 @@ func main() {
 
 	mux.HandleFunc("/api/metrics", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		m := getSystemMetrics()
+		tunnel := getTunnelStatus()
 		mu.RLock()
 		type ProjectStatus struct {
 			Project
 			ServiceState string `json:"serviceState"`
 			HTTPCode     int    `json:"httpCode"`
 			LatencyMs    int64  `json:"latencyMs"`
+			PublicURL    string `json:"publicUrl"`
+			PathURL      string `json:"pathUrl"`
+			IsPrimary    bool   `json:"isPrimary"`
 		}
 		list := make([]ProjectStatus, 0, len(appState.Projects))
-		for _, p := range appState.Projects {
+		baseTunnel := strings.TrimRight(tunnel.PublicURL, "/")
+		for idx, p := range appState.Projects {
 			st, code, lat := checkServiceHealth(p)
-			list = append(list, ProjectStatus{Project: p, ServiceState: st, HTTPCode: code, LatencyMs: lat})
+			isPrimary := idx == 0
+			pathUrl := ""
+			if baseTunnel != "" {
+				pathUrl = fmt.Sprintf("%s/app/%s/", baseTunnel, p.ID)
+			}
+			pubUrl := pathUrl
+			host := strings.TrimSpace(p.Host)
+			if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
+				if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
+					pubUrl = host
+				} else {
+					pubUrl = "https://" + host
+				}
+			} else if isPrimary && baseTunnel != "" {
+				pubUrl = baseTunnel + "/"
+			} else if pubUrl == "" {
+				pubUrl = fmt.Sprintf("http://%s/app/%s/", publicIP, p.ID)
+			}
+			list = append(list, ProjectStatus{
+				Project:      p,
+				ServiceState: st,
+				HTTPCode:     code,
+				LatencyMs:    lat,
+				PublicURL:    pubUrl,
+				PathURL:      pathUrl,
+				IsPrimary:    isPrimary,
+			})
 		}
 		deps := append([]DeploymentRecord(nil), appState.Deployments...)
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
@@ -221,7 +252,7 @@ func main() {
 			"incidents":     incs,
 			"postgres":      getPostgresOverview(),
 			"diskBreakdown": getDiskBreakdown(),
-			"tunnel":        getTunnelStatus(),
+			"tunnel":        tunnel,
 		})
 	}))
 
@@ -305,6 +336,42 @@ func main() {
 		default:
 			http.Error(w, "Method not allowed", 405)
 		}
+	}))
+
+	mux.HandleFunc("/api/projects/primary", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", 405)
+			return
+		}
+		var body struct {
+			ProjectID string `json:"projectId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
+			return
+		}
+		mu.Lock()
+		idx := -1
+		for i, p := range appState.Projects {
+			if p.ID == body.ProjectID {
+				idx = i
+				break
+			}
+		}
+		if idx > 0 {
+			chosen := appState.Projects[idx]
+			rest := append(appState.Projects[:idx], appState.Projects[idx+1:]...)
+			appState.Projects = append([]Project{chosen}, rest...)
+			_ = saveStateLocked()
+		}
+		projs := append([]Project(nil), appState.Projects...)
+		mu.Unlock()
+		if idx == -1 {
+			writeJSON(w, 404, map[string]string{"error": "Project not found"})
+			return
+		}
+		_ = syncCaddyfile(projs)
+		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
 
 	mux.HandleFunc("/api/projects/env", requireAuth(func(w http.ResponseWriter, r *http.Request) {

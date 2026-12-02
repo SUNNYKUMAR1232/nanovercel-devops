@@ -73,11 +73,26 @@ WantedBy=multi-user.target
 func syncCaddyfile(projects []Project) error {
 	var sb strings.Builder
 	sb.WriteString("# Managed automatically by NanoVercel DevOps Engine\n")
-	sb.WriteString("http:// {\n")
+	sb.WriteString(":80 {\n")
 	sb.WriteString("\tredir /_deploy /_deploy/ 308\n")
 	sb.WriteString("\thandle_path /_deploy/* {\n")
 	sb.WriteString("\t\treverse_proxy 127.0.0.1:9090\n")
 	sb.WriteString("\t}\n")
+
+	for _, p := range projects {
+		sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
+		sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n\t\treverse_proxy 127.0.0.1:%d\n\t}\n", p.ID, p.Port))
+	}
+
+	for _, p := range projects {
+		host := strings.TrimSpace(p.Host)
+		if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
+			matcher := "h_" + strings.ReplaceAll(p.ID, "-", "_")
+			sb.WriteString(fmt.Sprintf("\t@%s host %s\n", matcher, host))
+			sb.WriteString(fmt.Sprintf("\thandle @%s {\n\t\treverse_proxy 127.0.0.1:%d\n\t}\n", matcher, p.Port))
+		}
+	}
+
 	sb.WriteString("\thandle {\n")
 	if len(projects) > 0 {
 		sb.WriteString(fmt.Sprintf("\t\treverse_proxy 127.0.0.1:%d\n", projects[0].Port))
@@ -85,14 +100,7 @@ func syncCaddyfile(projects []Project) error {
 		sb.WriteString("\t\treverse_proxy 127.0.0.1:9090\n")
 	}
 	sb.WriteString("\t}\n")
-	sb.WriteString("}\n\n")
-
-	for _, p := range projects {
-		host := strings.TrimSpace(p.Host)
-		if host != "" && !strings.HasSuffix(host, ".sslip.io") {
-			sb.WriteString(fmt.Sprintf("%s {\n\treverse_proxy 127.0.0.1:%d\n}\n\n", host, p.Port))
-		}
-	}
+	sb.WriteString("}\n")
 
 	if err := os.WriteFile(caddyFile, []byte(sb.String()), 0o644); err != nil {
 		return err

@@ -566,14 +566,25 @@
                 <div class="text-xs text-zinc-400 truncate">${esc(p.repoUrl)} <span class="text-zinc-500">(${esc(p.branch)})</span></div>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400 pt-0.5">
                   <span>Port <strong class="text-zinc-200 font-mono">${p.port}</strong></span>
-                  <span>Route <strong class="text-zinc-200">${esc(p.host || 'default IP')}</strong></span>
                   <span>Commit <strong class="text-[#BA8CEE] font-mono">${esc(p.lastCommit || 'initial')}</strong></span>
+                  ${p.isPrimary ? '<span class="px-1.5 py-0.5 rounded bg-[#5C1FD0]/25 text-[#e9d5ff] border border-[#BA8CEE]/30 text-[10px] font-semibold">PRIMARY (/)</span>' : ''}
                 </div>
               </div>
               <button onclick="toggleAutoHeal('${esc(p.id)}', ${!p.autoHeal})"
                 class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-medium border transition ${p.autoHeal ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-white/[0.03] border-white/10 text-zinc-400'}">
                 Watchdog: ${p.autoHeal ? 'ON' : 'OFF'}
               </button>
+            </div>
+
+            <div class="rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-2 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10px] uppercase tracking-wider text-zinc-500">Public Live Link</div>
+                <a href="${esc(p.publicUrl || '#')}" target="_blank" class="text-xs font-mono text-[#BA8CEE] hover:underline truncate block">${esc(p.publicUrl || '--')}</a>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="copyText('${esc(p.publicUrl || '')}', 'Public live link copied')" class="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[11px] text-zinc-200">Copy</button>
+                <a href="${esc(p.publicUrl || '#')}" target="_blank" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 text-[11px] font-medium">Open ↗</a>
+              </div>
             </div>
 
             <div class="flex flex-wrap gap-1.5">
@@ -584,6 +595,7 @@
               <button onclick="runAction('${esc(p.id)}','stop')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Stop</button>
               <button onclick="openEnvModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Env</button>
               <button onclick="openHostModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Domain</button>
+              ${!p.isPrimary ? `<button onclick="setPrimary('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">Set Primary (/)</button>` : ''}
               <button onclick="runAction('${esc(p.id)}','db-seed')" class="px-2.5 py-1.5 rounded-xl text-xs bg-white/[0.04] border border-white/[0.08] hover:bg-white/[0.09] transition">DB Seed</button>
               <button onclick="deleteProjectUI('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-xl text-xs text-rose-400 hover:bg-rose-500/10 transition">Delete</button>
             </div>
@@ -674,6 +686,12 @@
 
     function rollback(projectId, commit) {
       if (confirm(`Rollback ${projectId} to commit ${commit}?`)) runAction(projectId, 'rollback', commit);
+    }
+
+    async function setPrimary(projectId) {
+      await api('/api/projects/primary', { method: 'POST', body: JSON.stringify({ projectId }) });
+      toast(`${projectId} is now served at root /`, 'ok');
+      refreshAll();
     }
 
     async function toggleAutoHeal(projectId, autoHeal) {
