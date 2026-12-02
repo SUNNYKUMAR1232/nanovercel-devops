@@ -1803,6 +1803,8 @@
                   </a>
                   <button type="button" data-action="copy-url" data-id="${esc(p.id)}"
                     class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Copy URL</button>
+                  <button type="button" onclick="copyWebhookUrl('${esc(p.id)}')"
+                    class="w-full text-left px-3 py-1.5 text-[#a78bfa] hover:bg-white/[0.06]">Copy GitHub Webhook</button>
                   ${!isStaticRuntime ? `
                     <button type="button" data-action="restart" data-id="${esc(p.id)}"
                       class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Restart Service</button>
@@ -2502,6 +2504,14 @@
       }
     }
 
+    function copyWebhookUrl(projectId) {
+      const p = (stateCache.projects || []).find(x => x.id === projectId);
+      if (!p || !p.webhookKey) { toast('Webhook key not found', 'error'); return; }
+      const base = stateCache.mainDomain ? `${stateCache.mainDomainSsl ? 'https' : 'http'}://${stateCache.mainDomain}` : window.location.origin;
+      const url = `${base}/api/webhook/${p.id}?key=${p.webhookKey}`;
+      copyText(url, `Copied GitHub Webhook URL for ${p.id} (triggers on merge to ${p.branch || 'main'})`);
+    }
+
     function copyTunnelUrl() {
       const u = (stateCache.tunnel && stateCache.tunnel.publicUrl) || '';
       if (!u) { toast('No public tunnel URL available', 'error'); return; }
@@ -3008,7 +3018,7 @@
     }
 
     const AI_MODELS = {
-      groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768', 'gemma2-9b-it', 'deepseek-r1-distill-llama-70b'],
+      groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b'],
       openai: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'],
       anthropic: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-haiku-4-5']
     };
@@ -3020,6 +3030,19 @@
       if (selectedModel && models.includes(selectedModel)) {
         sel.value = selectedModel;
       }
+      loadLiveAIModels(provider, selectedModel);
+    }
+
+    async function loadLiveAIModels(provider, selectedModel) {
+      try {
+        const res = await api(`/api/ai/models?provider=${encodeURIComponent(provider)}`);
+        if (res.models && res.models.length) {
+          const sel = document.getElementById('ai-model-select');
+          const cur = selectedModel || sel.value;
+          sel.innerHTML = res.models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+          if (cur && res.models.includes(cur)) sel.value = cur;
+        }
+      } catch (_) {}
     }
 
     /* Groq AI DevOps Assistant */
@@ -3048,6 +3071,7 @@
           stateCache.groqAi = res.groqAi;
           document.getElementById('ai-key-pill').classList.toggle('hidden', !res.groqAi.keySet);
         }
+        loadLiveAIModels(provider, model);
         toast('AI provider & model saved', 'ok');
       } catch (e) {
         toast(e.message, 'error');

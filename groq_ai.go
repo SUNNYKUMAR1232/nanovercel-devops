@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 )
@@ -24,7 +25,7 @@ func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 		p = "groq"
 	}
 	cfg.Provider = p
-	if strings.TrimSpace(cfg.Model) == "" {
+	if strings.TrimSpace(cfg.Model) == "" || cfg.Model == "mixtral-8x7b-32768" {
 		switch p {
 		case "openai":
 			cfg.Model = "gpt-4o"
@@ -380,4 +381,95 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unknown autofix action: " + body.Action})
 	}
+}
+
+
+func handleAIModels(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	provider := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("provider")))
+	if provider == "" {
+		mu.RLock()
+		provider = appState.GroqAI.Provider
+		mu.RUnlock()
+	}
+	if provider == "" {
+		provider = "groq"
+	}
+
+	if provider == "anthropic" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"provider": provider,
+			"live":     false,
+			"models":   []string{"claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"},
+		})
+		return
+	}
+
+	apiKey := readGroqAPIKey()
+	if apiKey == "" {
+		fallback := []string{"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}
+		if provider == "openai" {
+			fallback = []string{"gpt-4o", "gpt-4o-mini", "o3-mini"}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"provider": provider,
+			"live":     false,
+			"models":   fallback,
+		})
+		return
+	}
+
+	url := "https://api.groq.com/openai/v1/models"
+	if provider == "openai" {
+		url = "https://api.openai.com/v1/models"
+	}
+	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Failed to fetch live models: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("Models API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))})
+		return
+	}
+
+	var parsed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Invalid models response"})
+		return
+	}
+
+	models := make([]string, 0, len(parsed.Data))
+	for _, item := range parsed.Data {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			continue
+		}
+		low := strings.ToLower(id)
+		if strings.Contains(low, "whisper") || strings.Contains(low, "tts") || strings.Contains(low, "guard") {
+			continue
+		}
+		if provider == "openai" && !(strings.HasPrefix(low, "gpt-") || strings.HasPrefix(low, "o1") || strings.HasPrefix(low, "o3") || strings.HasPrefix(low, "o4")) {
+			continue
+		}
+		models = append(models, id)
+	}
+	sort.Strings(models)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"provider": provider,
+		"live":     true,
+		"models":   models,
+	})
 }

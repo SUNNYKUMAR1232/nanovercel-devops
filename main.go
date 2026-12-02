@@ -1150,6 +1150,7 @@ func main() {
 	mux.HandleFunc("/api/domains/main", requireAuth(handleMainDomain))
 	mux.HandleFunc("/api/domains/auto-dns", requireAuth(handleAutoDNS))
 	mux.HandleFunc("/api/ai/config", requireAuth(handleAIConfig))
+	mux.HandleFunc("/api/ai/models", requireAuth(handleAIModels))
 	mux.HandleFunc("/api/ai/chat", requireAuth(handleAIChat))
 	mux.HandleFunc("/api/ai/autofix", requireAuth(handleAIAutoFix))
 	mux.HandleFunc("/api/security", requireAuth(handleSecurityConfig))
@@ -1193,8 +1194,30 @@ func main() {
 			writeJSON(w, 401, map[string]string{"error": "Invalid webhook"})
 			return
 		}
-		_, _ = io.Copy(io.Discard, r.Body)
-		rec, err := startAsyncDeploy(matched.ID, "github-webhook", "")
+		rawBody, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		var gh struct {
+			Ref    string `json:"ref"`
+			Pusher struct {
+				Name string `json:"name"`
+			} `json:"pusher"`
+		}
+		_ = json.Unmarshal(rawBody, &gh)
+		targetBranch := strings.TrimSpace(matched.Branch)
+		if targetBranch == "" {
+			targetBranch = "main"
+		}
+		if gh.Ref != "" && gh.Ref != "refs/heads/"+targetBranch {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status": "ignored",
+				"reason": fmt.Sprintf("ref %s does not match branch %s", gh.Ref, targetBranch),
+			})
+			return
+		}
+		trigger := "github-webhook"
+		if gh.Pusher.Name != "" {
+			trigger = "github:" + gh.Pusher.Name
+		}
+		rec, err := startAsyncDeploy(matched.ID, trigger, targetBranch)
 		if err != nil {
 			writeJSON(w, 404, map[string]string{"error": err.Error()})
 			return
