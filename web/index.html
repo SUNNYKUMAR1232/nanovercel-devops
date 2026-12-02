@@ -3198,7 +3198,8 @@
 
       const timer = setInterval(async () => {
         try {
-          const d = await api(`/api/deployments/log?id=${encodeURIComponent(depId)}`);
+          const res = await api(`/api/deployments/log?id=${encodeURIComponent(depId)}`);
+          const d = res.deployment || res;
           const el = document.querySelector(`#${cardId} [data-dep-status]`);
           if (!el) { clearInterval(timer); return; }
           if (d.status === 'ready') {
