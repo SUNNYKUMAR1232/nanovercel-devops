@@ -3208,9 +3208,10 @@
             refreshAll(true);
           } else if (d.status === 'failed') {
             el.className = 'text-[11px] font-mono text-rose-300';
-            el.textContent = `✕ Deploy failed at stage: ${d.stage || 'build'}`;
+            el.textContent = `✕ Deploy failed at stage: ${d.stage || 'build'} — asking AI to diagnose...`;
             clearInterval(timer);
             refreshAll(true);
+            askGroqPreset(`Deployment ${depId} for ${projectId} failed at stage ${d.stage || 'build'}. Diagnose the error from the build log and suggest an auto-fix.`);
           } else {
             el.textContent = `Status: ${d.status} (${d.stage || 'running'})...`;
           }
