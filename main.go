@@ -332,18 +332,21 @@ func main() {
 		projsSnapshot := append([]Project(nil), appState.Projects...)
 		rawDeps := append([]DeploymentRecord(nil), appState.Deployments...)
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
+		mainDomain := sanitizeDomain(appState.MainDomain)
+		mainDomainSSL := appState.MainDomainSSL
 		mu.RUnlock()
 
 		healthSnaps := checkAllProjectsHealth(projsSnapshot)
 
 		type ProjectStatus struct {
 			Project
-			ServiceState string `json:"serviceState"`
-			HTTPCode     int    `json:"httpCode"`
-			LatencyMs    int64  `json:"latencyMs"`
-			PublicURL    string `json:"publicUrl"`
-			PathURL      string `json:"pathUrl"`
-			IsPrimary    bool   `json:"isPrimary"`
+			ServiceState  string `json:"serviceState"`
+			HTTPCode      int    `json:"httpCode"`
+			LatencyMs     int64  `json:"latencyMs"`
+			PublicURL     string `json:"publicUrl"`
+			PathURL       string `json:"pathUrl"`
+			EffectiveHost string `json:"effectiveHost"`
+			IsPrimary     bool   `json:"isPrimary"`
 		}
 		list := make([]ProjectStatus, 0, len(projsSnapshot))
 		baseTunnel := strings.TrimRight(tunnel.PublicURL, "/")
@@ -351,16 +354,22 @@ func main() {
 			h := healthSnaps[idx]
 			isPrimary := idx == 0
 			pathUrl := ""
-			if baseTunnel != "" {
+			if isValidDomain(mainDomain) {
+				scheme := "http"
+				if mainDomainSSL {
+					scheme = "https"
+				}
+				pathUrl = fmt.Sprintf("%s://%s/app/%s/", scheme, mainDomain, p.ID)
+			} else if baseTunnel != "" {
 				pathUrl = fmt.Sprintf("%s/app/%s/", baseTunnel, p.ID)
 			}
 			pubUrl := pathUrl
-			host := sanitizeDomain(p.Host)
-			if isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") {
-				if strings.HasSuffix(host, ".sslip.io") && !p.DomainSSL {
-					pubUrl = "http://" + host
-				} else {
+			host, useSSL := effectiveProjectHost(p, mainDomain, mainDomainSSL)
+			if isValidDomain(host) {
+				if useSSL || (!strings.HasSuffix(host, ".sslip.io") && sanitizeDomain(p.Host) != "") {
 					pubUrl = "https://" + host
+				} else {
+					pubUrl = "http://" + host
 				}
 			} else if isPrimary && baseTunnel != "" {
 				pubUrl = baseTunnel + "/"
@@ -368,13 +377,14 @@ func main() {
 				pubUrl = fmt.Sprintf("http://%s/app/%s/", publicIP, p.ID)
 			}
 			list = append(list, ProjectStatus{
-				Project:      p,
-				ServiceState: h.state,
-				HTTPCode:     h.httpCode,
-				LatencyMs:    h.latencyMs,
-				PublicURL:    pubUrl,
-				PathURL:      pathUrl,
-				IsPrimary:    isPrimary,
+				Project:       p,
+				ServiceState:  h.state,
+				HTTPCode:      h.httpCode,
+				LatencyMs:     h.latencyMs,
+				PublicURL:     pubUrl,
+				PathURL:       pathUrl,
+				EffectiveHost: host,
+				IsPrimary:     isPrimary,
 			})
 		}
 
@@ -384,16 +394,21 @@ func main() {
 			d.Log = ""
 			depsSummary[i] = d
 		}
+		rootCheck, wildCheck := getCachedMainDomainDNS(mainDomain)
 
 		writeJSON(w, 200, map[string]any{
-			"metrics":       m,
-			"history":       getHistory(),
-			"projects":      list,
-			"deployments":   depsSummary,
-			"incidents":     incs,
-			"postgres":      getCachedPostgresOverview(),
-			"diskBreakdown": getCachedDiskBreakdown(),
-			"tunnel":        tunnel,
+			"metrics":            m,
+			"history":            getHistory(),
+			"projects":           list,
+			"deployments":        depsSummary,
+			"incidents":          incs,
+			"postgres":           getCachedPostgresOverview(),
+			"diskBreakdown":      getCachedDiskBreakdown(),
+			"tunnel":             tunnel,
+			"mainDomain":         mainDomain,
+			"mainDomainSsl":      mainDomainSSL,
+			"mainDomainRoot":     rootCheck,
+			"mainDomainWildcard": wildCheck,
 		})
 	}))
 
@@ -482,12 +497,17 @@ func main() {
 				}
 			}
 			appState.Projects = append(appState.Projects, p)
+			projs := append([]Project(nil), appState.Projects...)
+			hasMain := sanitizeDomain(appState.MainDomain) != ""
 			if err := saveStateLocked(); err != nil {
 				mu.Unlock()
 				writeJSON(w, 500, map[string]string{"error": "Failed to save state: " + err.Error()})
 				return
 			}
 			mu.Unlock()
+			if hasMain {
+				_ = syncCaddyfile(projs)
+			}
 			writeJSON(w, 201, map[string]any{"project": p})
 
 		case http.MethodPatch:
@@ -1089,6 +1109,7 @@ func main() {
 
 	mux.HandleFunc("/api/domains/check", requireAuth(handleDomainCheck))
 	mux.HandleFunc("/api/domains/connect", requireAuth(handleDomainConnect))
+	mux.HandleFunc("/api/domains/main", requireAuth(handleMainDomain))
 	mux.HandleFunc("/api/terminal/exec", requireAuth(handleTerminalExec))
 
 	mux.HandleFunc("/api/system/cleanup", requireAuth(func(w http.ResponseWriter, r *http.Request) {

@@ -46,9 +46,11 @@ type IncidentRecord struct {
 }
 
 type State struct {
-	Projects    []Project          `json:"projects"`
-	Deployments []DeploymentRecord `json:"deployments"`
-	Incidents   []IncidentRecord   `json:"incidents"`
+	Projects      []Project          `json:"projects"`
+	Deployments   []DeploymentRecord `json:"deployments"`
+	Incidents     []IncidentRecord   `json:"incidents"`
+	MainDomain    string             `json:"mainDomain,omitempty"`
+	MainDomainSSL bool               `json:"mainDomainSsl,omitempty"`
 }
 
 type SystemMetrics struct {

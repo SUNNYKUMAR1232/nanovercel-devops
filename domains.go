@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -157,6 +158,12 @@ func handleDomainConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if mode != "clear" && clean != "" && clean == sanitizeDomain(appState.MainDomain) {
+		mu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": clean + " is already set as your Main Root Domain for NanoVercel. Leave Domain blank to use " + appState.Projects[idx].ID + "." + clean + " automatically."})
+		return
+	}
+
 	if mode == "clear" || clean == "" {
 		appState.Projects[idx].Host = ""
 		appState.Projects[idx].DomainSSL = false
@@ -189,4 +196,216 @@ func handleDomainConnect(w http.ResponseWriter, r *http.Request) {
 		"project":     updated,
 		"domainCheck": dnsRes,
 	})
+}
+
+
+type MainDomainCache struct {
+	mu          sync.RWMutex
+	domain      string
+	rootCheck   *DomainCheckResult
+	wildCheck   *DomainCheckResult
+	expiresAt   time.Time
+	refreshing  bool
+}
+
+var mainDomainCache MainDomainCache
+
+func invalidateMainDomainCache() {
+	mainDomainCache.mu.Lock()
+	mainDomainCache.expiresAt = time.Time{}
+	mainDomainCache.domain = ""
+	mainDomainCache.rootCheck = nil
+	mainDomainCache.wildCheck = nil
+	mainDomainCache.mu.Unlock()
+}
+
+// effectiveProjectHost returns the public hostname and TLS flag for p.
+// Explicit project Host overrides the automatic <id>.<mainDomain> subdomain.
+func effectiveProjectHost(p Project, mainDomain string, mainDomainSSL bool) (string, bool) {
+	explicit := sanitizeDomain(p.Host)
+	md := sanitizeDomain(mainDomain)
+	if isValidDomain(explicit) && !strings.HasSuffix(explicit, ".trycloudflare.com") {
+		if explicit != md {
+			return explicit, p.DomainSSL
+		}
+	}
+	if isValidDomain(md) && p.ID != "" {
+		sub := sanitizeDomain(p.ID + "." + md)
+		if isValidDomain(sub) {
+			return sub, mainDomainSSL
+		}
+	}
+	return "", false
+}
+
+func checkWildcardDNS(mainDomain string) DomainCheckResult {
+	md := sanitizeDomain(mainDomain)
+	if !isValidDomain(md) {
+		return DomainCheckResult{
+			Domain:  md,
+			Ec2IP:   publicIP,
+			Status:  "invalid",
+			Message: "Set a valid main domain first (e.g. yupy.run.place).",
+		}
+	}
+	probe := "nvcheck." + md
+	res := checkDomainDNS(probe)
+	res.Domain = "*." + md
+	if res.PointsToEC2 {
+		res.Status = "ready_direct"
+		res.Message = fmt.Sprintf("Wildcard DNS (*.%s) resolves to EC2 (%s). Subdomains like <project>.%s are live!", md, publicIP, md)
+	} else if res.IsCloudflare {
+		res.Status = "ready_cloudflare"
+		res.Message = fmt.Sprintf("Wildcard DNS (*.%s) is proxied via Cloudflare.", md)
+	} else if len(res.ResolvedIPs) == 0 {
+		res.Status = "missing_dns"
+		res.Message = fmt.Sprintf("Wildcard DNS (*.%s) missing. At your DNS provider (DNSExit), add: Type A | Host * | Value %s", md, publicIP)
+	} else {
+		res.Status = "mismatch"
+		res.Message = fmt.Sprintf("Wildcard (*.%s) resolves to %s instead of EC2 %s.", md, strings.Join(res.ResolvedIPs, ", "), publicIP)
+	}
+	return res
+}
+
+func refreshMainDomainDNSSync(mainDomain string) (DomainCheckResult, DomainCheckResult) {
+	md := sanitizeDomain(mainDomain)
+	rootRes := checkDomainDNS(md)
+	wildRes := checkWildcardDNS(md)
+	mainDomainCache.mu.Lock()
+	mainDomainCache.domain = md
+	mainDomainCache.rootCheck = &rootRes
+	mainDomainCache.wildCheck = &wildRes
+	mainDomainCache.expiresAt = time.Now().Add(60 * time.Second)
+	mainDomainCache.refreshing = false
+	mainDomainCache.mu.Unlock()
+	return rootRes, wildRes
+}
+
+func getCachedMainDomainDNS(mainDomain string) (*DomainCheckResult, *DomainCheckResult) {
+	md := sanitizeDomain(mainDomain)
+	if md == "" {
+		return nil, nil
+	}
+	now := time.Now()
+	mainDomainCache.mu.RLock()
+	same := mainDomainCache.domain == md
+	fresh := same && now.Before(mainDomainCache.expiresAt)
+	rootCopy := mainDomainCache.rootCheck
+	wildCopy := mainDomainCache.wildCheck
+	refreshing := mainDomainCache.refreshing
+	mainDomainCache.mu.RUnlock()
+
+	if fresh {
+		return rootCopy, wildCopy
+	}
+	if !refreshing {
+		mainDomainCache.mu.Lock()
+		if !mainDomainCache.refreshing && (mainDomainCache.domain != md || !time.Now().Before(mainDomainCache.expiresAt)) {
+			mainDomainCache.refreshing = true
+			go refreshMainDomainDNSSync(md)
+		}
+		mainDomainCache.mu.Unlock()
+	}
+	if same {
+		return rootCopy, wildCopy
+	}
+	return nil, nil
+}
+
+func handleMainDomain(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		mu.RLock()
+		md := sanitizeDomain(appState.MainDomain)
+		ssl := appState.MainDomainSSL
+		mu.RUnlock()
+
+		var rootRes, wildRes *DomainCheckResult
+		if md != "" {
+			if r.URL.Query().Get("refresh") == "1" {
+				rc, wc := refreshMainDomainDNSSync(md)
+				rootRes, wildRes = &rc, &wc
+			} else {
+				rootRes, wildRes = getCachedMainDomainDNS(md)
+				if rootRes == nil || wildRes == nil {
+					rc, wc := refreshMainDomainDNSSync(md)
+					rootRes, wildRes = &rc, &wc
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mainDomain":    md,
+			"mainDomainSsl": ssl,
+			"ec2Ip":         publicIP,
+			"rootCheck":     rootRes,
+			"wildcardCheck": wildRes,
+		})
+
+	case http.MethodPost:
+		var body struct {
+			Domain string `json:"domain"`
+			SSL    bool   `json:"ssl"`
+			Clear  bool   `json:"clear"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+			return
+		}
+
+		clean := sanitizeDomain(body.Domain)
+		if !body.Clear && clean != "" && !isValidDomain(clean) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid root domain format. Use e.g. yupy.run.place"})
+			return
+		}
+
+		mu.Lock()
+		if body.Clear || clean == "" {
+			appState.MainDomain = ""
+			appState.MainDomainSSL = false
+			clean = ""
+		} else {
+			appState.MainDomain = clean
+			appState.MainDomainSSL = body.SSL
+			// Prevent duplicate Caddy site blocks if a project previously held the root domain.
+			for i := range appState.Projects {
+				if sanitizeDomain(appState.Projects[i].Host) == clean {
+					appState.Projects[i].Host = ""
+					appState.Projects[i].DomainSSL = false
+				}
+			}
+		}
+		md := appState.MainDomain
+		ssl := appState.MainDomainSSL
+		projs := append([]Project(nil), appState.Projects...)
+		if err := saveStateLocked(); err != nil {
+			mu.Unlock()
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save state: " + err.Error()})
+			return
+		}
+		mu.Unlock()
+
+		invalidateMainDomainCache()
+		if err := syncCaddyfile(projs); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Caddy reload failed: " + err.Error()})
+			return
+		}
+		invalidateHostCaches()
+
+		var rootRes, wildRes *DomainCheckResult
+		if md != "" {
+			rc, wc := refreshMainDomainDNSSync(md)
+			rootRes, wildRes = &rc, &wc
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":            true,
+			"mainDomain":    md,
+			"mainDomainSsl": ssl,
+			"ec2Ip":         publicIP,
+			"rootCheck":     rootRes,
+			"wildcardCheck": wildRes,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
 }

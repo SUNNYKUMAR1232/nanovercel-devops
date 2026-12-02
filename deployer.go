@@ -379,6 +379,11 @@ func syncCaddyfile(projects []Project) error {
 	caddyMu.Lock()
 	defer caddyMu.Unlock()
 
+	mu.RLock()
+	mainDomain := sanitizeDomain(appState.MainDomain)
+	mainDomainSSL := appState.MainDomainSSL
+	mu.RUnlock()
+
 	var sb strings.Builder
 	sb.WriteString("# Managed automatically by NanoVercel DevOps Engine\n")
 	sb.WriteString(":80 {\n")
@@ -396,17 +401,34 @@ func syncCaddyfile(projects []Project) error {
 		sb.WriteString("\t}\n")
 	}
 
+	seenHTTP := map[string]bool{}
 	for _, p := range projects {
-		host := sanitizeDomain(p.Host)
-		if isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") {
+		host, _ := effectiveProjectHost(p, mainDomain, mainDomainSSL)
+		if isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") && host != mainDomain && !seenHTTP[host] {
+			seenHTTP[host] = true
 			matcher := "h_" + strings.ReplaceAll(p.ID, "-", "_")
 			sb.WriteString(fmt.Sprintf("\t@%s host %s\n", matcher, host))
 			sb.WriteString(fmt.Sprintf("\thandle @%s {\n", matcher))
-			if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+			sb.WriteString(fmt.Sprintf("\t\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
+			sb.WriteString(fmt.Sprintf("\t\thandle_path /app/%s/* {\n", p.ID))
+			if err := writeCaddyTarget(&sb, "\t\t\t", p, projects, true); err != nil {
 				return err
 			}
+			sb.WriteString("\t\t}\n")
+			sb.WriteString("\t\thandle {\n")
+			if err := writeCaddyTarget(&sb, "\t\t\t", p, projects, true); err != nil {
+				return err
+			}
+			sb.WriteString("\t\t}\n")
 			sb.WriteString("\t}\n")
 		}
+	}
+
+	if isValidDomain(mainDomain) && !strings.HasSuffix(mainDomain, ".trycloudflare.com") {
+		sb.WriteString(fmt.Sprintf("\t@nv_main host %s\n", mainDomain))
+		sb.WriteString("\thandle @nv_main {\n")
+		sb.WriteString("\t\treverse_proxy 127.0.0.1:9090\n")
+		sb.WriteString("\t}\n")
 	}
 
 	if len(projects) > 0 {
@@ -427,21 +449,39 @@ func syncCaddyfile(projects []Project) error {
 	}
 	sb.WriteString("}\n")
 
-	// Dedicated Caddy Auto-HTTPS (Let's Encrypt) blocks for direct A-record domains
+	seenTLS := map[string]bool{}
+	if mainDomainSSL && isValidDomain(mainDomain) && !strings.HasSuffix(mainDomain, ".trycloudflare.com") && !strings.HasSuffix(mainDomain, ".sslip.io") {
+		seenTLS[mainDomain] = true
+		sb.WriteString(fmt.Sprintf("\n%s {\n", mainDomain))
+		sb.WriteString("\tredir /_deploy /_deploy/ 308\n")
+		sb.WriteString("\thandle_path /_deploy/* {\n\t\treverse_proxy 127.0.0.1:9090\n\t}\n")
+		for _, sub := range projects {
+			sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", sub.ID, sub.ID))
+			sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", sub.ID))
+			if err := writeCaddyTarget(&sb, "\t\t", sub, projects, true); err != nil {
+				return err
+			}
+			sb.WriteString("\t}\n")
+		}
+		sb.WriteString("\thandle {\n")
+		sb.WriteString("\t\treverse_proxy 127.0.0.1:9090\n")
+		sb.WriteString("\t}\n}\n")
+	}
+
+	// Dedicated Caddy Auto-HTTPS (Let's Encrypt) blocks for direct domains and <project>.<mainDomain> subdomains
 	for _, p := range projects {
-		host := sanitizeDomain(p.Host)
-		if p.DomainSSL && isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
+		host, useSSL := effectiveProjectHost(p, mainDomain, mainDomainSSL)
+		if useSSL && isValidDomain(host) && !seenTLS[host] && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
+			seenTLS[host] = true
 			sb.WriteString(fmt.Sprintf("\n%s {\n", host))
 			sb.WriteString("\tredir /_deploy /_deploy/ 308\n")
 			sb.WriteString("\thandle_path /_deploy/* {\n\t\treverse_proxy 127.0.0.1:9090\n\t}\n")
-			for _, sub := range projects {
-				sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", sub.ID, sub.ID))
-				sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", sub.ID))
-				if err := writeCaddyTarget(&sb, "\t\t", sub, projects, true); err != nil {
-					return err
-				}
-				sb.WriteString("\t}\n")
+			sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
+			sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", p.ID))
+			if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+				return err
 			}
+			sb.WriteString("\t}\n")
 			sb.WriteString("\thandle {\n")
 			if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
 				return err

@@ -345,6 +345,26 @@
           </div>
         </div>
 
+        <!-- Main Root Domain & Auto-Subdomain Routing Card -->
+        <div id="main-domain-card" class="card rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-[#7c3aed]/25">
+          <div class="space-y-1.5 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="md-dot" class="h-2 w-2 rounded-full bg-zinc-500"></span>
+              <h3 class="text-sm font-semibold text-white">Main Root Domain &amp; Auto-Subdomains</h3>
+              <span id="md-badge" class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#7c3aed]/15 border border-[#7c3aed]/35 text-[#a78bfa]">Unconfigured</span>
+              <span id="md-wild-badge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-mono"></span>
+            </div>
+            <div id="md-summary" class="text-xs text-zinc-400 leading-relaxed">
+              Connect a root domain (e.g. <code class="text-zinc-200">yupy.run.place</code>) to serve NanoVercel at <code class="text-zinc-200">https://domain/</code> and auto-route every project as <code class="text-zinc-200">&lt;project&gt;.domain</code>.
+            </div>
+            <div id="md-dns-hint" class="hidden text-[11px] font-mono text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5"></div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <button type="button" onclick="refreshMainDomainDNS()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium">Check Wildcard DNS</button>
+            <button type="button" onclick="openHostModal(null, 'main')" class="btn-primary px-3 py-1.5 rounded-lg text-xs font-medium">Configure Main Domain</button>
+          </div>
+        </div>
+
         <!-- Cloudflare Tunnel Card -->
         <div class="card rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div class="space-y-1.5 min-w-0">
@@ -769,22 +789,65 @@
       <div class="card rounded-xl w-full max-w-lg p-6 space-y-4 shadow-2xl border-white/[0.12] max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-white">Connect Custom Domain</h3>
-            <p id="host-project-name" class="text-[11px] text-zinc-400 font-mono">Bind a domain with DNS verification &amp; SSL</p>
+            <h3 class="text-sm font-semibold text-white">Domain &amp; Routing Configuration</h3>
+            <p id="host-project-name" class="text-[11px] text-zinc-400 font-mono">Set NanoVercel main root domain or per-app override</p>
           </div>
           <button type="button" onclick="closeHostModal()" class="btn-secondary px-2 py-1 rounded-lg text-xs">✕</button>
         </div>
 
-        <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#09090b] border border-white/[0.08] text-xs">
+          <button type="button" id="host-tab-main" onclick="switchHostTab('main')" class="px-3 py-1.5 rounded-md font-medium transition">Main Root Domain</button>
+          <button type="button" id="host-tab-app" onclick="switchHostTab('app')" class="px-3 py-1.5 rounded-md font-medium transition">Single App Override</button>
+        </div>
+
+        <!-- Tab A: Main Root Domain -->
+        <div id="host-pane-main" class="space-y-3 text-xs">
+          <div>
+            <label for="main-domain-input" class="block text-zinc-400 mb-1">Root Domain (serves NanoVercel + &lt;project&gt;.&lt;domain&gt;)</label>
+            <div class="flex items-center gap-2">
+              <input id="main-domain-input" placeholder="e.g. yupy.run.place"
+                class="input-field flex-1 rounded-lg px-3.5 py-2 text-xs font-mono" />
+              <button type="button" onclick="verifyMainDomainDraft()" class="btn-secondary shrink-0 px-3 py-2 rounded-lg text-xs font-medium">
+                Check DNS
+              </button>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
+            <input id="main-domain-ssl" type="checkbox" checked class="rounded border-white/20 bg-zinc-900 accent-[#7c3aed]" />
+            <span>Enable Auto-HTTPS (Let's Encrypt via Caddy) for root &amp; subdomains</span>
+          </label>
+
+          <div class="rounded-lg bg-[#0c0c0f] border border-white/[0.08] p-3 space-y-2 text-[11px]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-zinc-400">EC2 IP for <code class="text-zinc-200">@</code> &amp; <code class="text-zinc-200">*</code> A records:</span>
+              <button type="button" onclick="copyEc2Ip()" class="font-mono text-[#a78bfa] hover:underline" id="main-ec2-ip">3.107.163.227 (Copy)</button>
+            </div>
+            <div id="main-dns-result" class="text-zinc-400 leading-relaxed space-y-1">
+              Every app gets <code class="text-zinc-200">&lt;project-id&gt;.yupy.run.place</code> automatically once wildcard DNS <code class="text-zinc-200">*</code> points to EC2.
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <button type="button" id="main-clear-btn" onclick="clearMainDomainModal()" class="hidden btn-secondary px-3 py-2 rounded-lg text-xs text-rose-300">Clear Main Domain</button>
+            <div class="flex items-center gap-2 ml-auto">
+              <button type="button" onclick="closeHostModal()" class="btn-secondary px-4 py-2 rounded-lg text-xs font-medium">Cancel</button>
+              <button type="button" onclick="saveMainDomainModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-medium">Save Main Domain</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab B: Single App Override -->
+        <div id="host-pane-app" class="hidden space-y-3 text-xs">
           <div>
             <label for="host-app-select" class="block text-zinc-400 mb-1">Target Application</label>
             <select id="host-app-select" onchange="onHostAppChange(this.value)" class="input-field w-full rounded-lg px-3 py-2 font-mono"></select>
           </div>
 
           <div>
-            <label for="host-input" class="block text-zinc-400 mb-1">Domain Name (bare hostname)</label>
+            <label for="host-input" class="block text-zinc-400 mb-1">Custom Hostname Override (optional when Main Domain is active)</label>
             <div class="flex items-center gap-2">
-              <input id="host-input" placeholder="e.g. yupy.run.place"
+              <input id="host-input" placeholder="e.g. app.yupy.run.place"
                 class="input-field flex-1 rounded-lg px-3.5 py-2 text-xs font-mono" />
               <button type="button" id="host-verify-btn" onclick="verifyDomainDNS()" class="btn-secondary shrink-0 px-3 py-2 rounded-lg text-xs font-medium">
                 Verify DNS
@@ -798,7 +861,7 @@
               <button type="button" onclick="copyEc2Ip()" class="font-mono text-[#a78bfa] hover:underline" id="host-ec2-ip">3.107.163.227 (Copy)</button>
             </div>
             <div id="host-dns-result" class="text-zinc-400 leading-relaxed">
-              Enter your domain (e.g. <code class="text-zinc-200">yupy.run.place</code>) and click <strong>Verify DNS</strong> to inspect live A/CNAME/NS records.
+              Enter your custom domain and click <strong>Verify DNS</strong> to inspect live A/CNAME/NS records.
             </div>
           </div>
 
@@ -808,15 +871,15 @@
               <option value="direct-ssl">Direct DNS A-Record + Auto-HTTPS (Let's Encrypt via Caddy)</option>
               <option value="cloudflare">Cloudflare Tunnel Hostname (Zero Open Ports, TLS via Cloudflare)</option>
             </select>
-            <p class="text-[10.5px] text-zinc-500 mt-1">For DNSExit / <code class="text-zinc-300">*.run.place</code>, add an <code class="text-zinc-300">A</code> record to your EC2 IP and open TCP ports <code class="text-zinc-300">80</code> &amp; <code class="text-zinc-300">443</code> in AWS Security Group for Auto-HTTPS.</p>
+            <p class="text-[10.5px] text-zinc-500 mt-1">For DNSExit / <code class="text-zinc-300">*.run.place</code>, add an <code class="text-zinc-300">A</code> record (or <code class="text-zinc-300">*</code> wildcard) to your EC2 IP.</p>
           </div>
-        </div>
 
-        <div class="flex items-center justify-between gap-2 pt-1">
-          <button type="button" id="host-clear-btn" onclick="clearHostModal()" class="hidden btn-secondary px-3 py-2 rounded-lg text-xs text-rose-300">Disconnect</button>
-          <div class="flex items-center gap-2 ml-auto">
-            <button type="button" onclick="closeHostModal()" class="btn-secondary px-4 py-2 rounded-lg text-xs font-medium">Cancel</button>
-            <button type="button" onclick="saveHostModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-medium">Connect Domain</button>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <button type="button" id="host-clear-btn" onclick="clearHostModal()" class="hidden btn-secondary px-3 py-2 rounded-lg text-xs text-rose-300">Use Auto-Subdomain</button>
+            <div class="flex items-center gap-2 ml-auto">
+              <button type="button" onclick="closeHostModal()" class="btn-secondary px-4 py-2 rounded-lg text-xs font-medium">Cancel</button>
+              <button type="button" onclick="saveHostModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-medium">Save App Domain</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1162,7 +1225,7 @@
     }
 
     let isRefreshing = false;
-    const lastSig = { projects: '', deployments: '', pg: '', disk: '', inc: '', tunnel: '' };
+    const lastSig = { projects: '', deployments: '', pg: '', disk: '', inc: '', tunnel: '', mainDom: '' };
 
     async function refreshAll(manual = false) {
       if (isRefreshing && !manual) return;
@@ -1173,7 +1236,7 @@
         renderTelemetryStrip(data);
         if (activeTab === 'infra' || manual) renderInfraMetrics(data);
 
-        const pSig = JSON.stringify((data.projects || []).map(p => [p.id, p.serviceState, p.httpCode, p.latencyMs, p.lastCommit, p.lastStatus, p.autoHeal, p.publicUrl, p.isPrimary, p.role, p.stack, p.rootDir, p.apiBackendId]));
+        const pSig = JSON.stringify((data.projects || []).map(p => [p.id, p.serviceState, p.httpCode, p.latencyMs, p.lastCommit, p.lastStatus, p.autoHeal, p.publicUrl, p.pathUrl, p.effectiveHost, p.isPrimary, p.role, p.stack, p.rootDir, p.apiBackendId]));
         if (manual || pSig !== lastSig.projects) {
           lastSig.projects = pSig;
           renderProjects(data.projects || []);
@@ -1198,6 +1261,9 @@
 
         const tuSig = JSON.stringify(data.tunnel || {});
         if (manual || tuSig !== lastSig.tunnel) { lastSig.tunnel = tuSig; renderTunnel(data.tunnel || {}); }
+
+        const mdSig = JSON.stringify([data.mainDomain, data.mainDomainSsl, data.mainDomainRoot?.status, data.mainDomainWildcard?.status]);
+        if (manual || mdSig !== lastSig.mainDom) { lastSig.mainDom = mdSig; renderMainDomain(data); }
 
         syncBuildDrawerWithState(data.deployments || []);
         if (manual) toast('Telemetry refreshed', 'ok');
@@ -1466,15 +1532,22 @@
               ${apiProxyRow}
 
               <!-- Public Endpoint Bar -->
-              <div class="rounded-lg bg-[#09090b] border border-white/[0.07] px-3 py-2 flex items-center justify-between gap-2">
-                <a href="${esc(p.publicUrl || '#')}" target="_blank" rel="noopener"
-                  class="text-xs font-mono text-zinc-300 hover:text-[#a78bfa] truncate transition">${esc(p.publicUrl || '--')}</a>
-                <div class="flex items-center gap-1 shrink-0">
-                  <button type="button" data-action="copy-url" data-id="${esc(p.id)}"
-                    class="px-2 py-0.5 rounded text-[11px] text-zinc-400 hover:text-white hover:bg-white/[0.06] transition">Copy</button>
+              <div class="rounded-lg bg-[#09090b] border border-white/[0.07] px-3 py-2 space-y-1">
+                <div class="flex items-center justify-between gap-2">
                   <a href="${esc(p.publicUrl || '#')}" target="_blank" rel="noopener"
-                    class="px-2 py-0.5 rounded text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.06] transition">Open ↗</a>
+                    class="text-xs font-mono text-zinc-200 hover:text-[#a78bfa] truncate transition">${esc(p.publicUrl || '--')}</a>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" data-action="copy-url" data-id="${esc(p.id)}"
+                      class="px-2 py-0.5 rounded text-[11px] text-zinc-400 hover:text-white hover:bg-white/[0.06] transition">Copy</button>
+                    <a href="${esc(p.publicUrl || '#')}" target="_blank" rel="noopener"
+                      class="px-2 py-0.5 rounded text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.06] transition">Open ↗</a>
+                  </div>
                 </div>
+                ${(p.pathUrl && p.pathUrl !== p.publicUrl)
+                  ? `<div class="flex items-center justify-between gap-2 text-[10.5px] font-mono text-zinc-500">
+                       <span class="truncate">Fallback: <a href="${esc(p.pathUrl)}" target="_blank" rel="noopener" class="text-zinc-400 hover:text-[#a78bfa] hover:underline">${esc(p.pathUrl)}</a></span>
+                     </div>`
+                  : ''}
               </div>
             </div>
 
@@ -2515,23 +2588,152 @@
       }
     }
 
-    /* Connect Domain Wizard Modal */
-    function openHostModal(projectId) {
-      const projects = stateCache.projects || [];
-      if (!projects.length) {
-        toast('Create an application first', 'error');
+    function renderMainDomain(data) {
+      const md = data.mainDomain || '';
+      const ssl = !!data.mainDomainSsl;
+      const rootChk = data.mainDomainRoot;
+      const wildChk = data.mainDomainWildcard;
+      const ec2Ip = data.metrics?.publicIp || wildChk?.ec2Ip || '3.107.163.227';
+
+      const dot = document.getElementById('md-dot');
+      const badge = document.getElementById('md-badge');
+      const wildBadge = document.getElementById('md-wild-badge');
+      const sum = document.getElementById('md-summary');
+      const hint = document.getElementById('md-dns-hint');
+
+      if (!md) {
+        dot.className = 'h-2 w-2 rounded-full bg-zinc-500';
+        badge.textContent = 'Unconfigured';
+        wildBadge.classList.add('hidden');
+        sum.innerHTML = 'Connect a root domain (e.g. <code class="text-zinc-200">yupy.run.place</code>) to serve NanoVercel at <code class="text-zinc-200">https://domain/</code> and auto-route every project as <code class="text-zinc-200">&lt;project&gt;.domain</code>.';
+        hint.classList.add('hidden');
         return;
       }
-      const target = projects.find(x => x.id === projectId) || projects[0];
-      activeHostProjectId = target.id;
 
-      const sel = document.getElementById('host-app-select');
-      sel.innerHTML = projects.map(x => `<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.id)})</option>`).join('');
-      sel.value = target.id;
-      onHostAppChange(target.id);
+      const wildReady = wildChk && (wildChk.status === 'ready_direct' || wildChk.status === 'ready_cloudflare');
+      const rootReady = rootChk && (rootChk.status === 'ready_direct' || rootChk.status === 'ready_cloudflare');
+      dot.className = `h-2 w-2 rounded-full ${wildReady ? 'bg-emerald-400' : rootReady ? 'bg-amber-400' : 'bg-rose-400'}`;
+      badge.textContent = `${ssl ? 'https' : 'http'}://${md}`;
+
+      wildBadge.classList.remove('hidden');
+      if (wildReady) {
+        wildBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/25 text-emerald-300';
+        wildBadge.textContent = `*.${md} LIVE`;
+        hint.classList.add('hidden');
+      } else {
+        wildBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-mono bg-amber-500/10 border border-amber-500/25 text-amber-300';
+        wildBadge.textContent = `*.${md} DNS needed`;
+        hint.classList.remove('hidden');
+        hint.innerHTML = `Add wildcard record at DNS provider: <strong>Type A</strong> · <strong>Host *</strong> · <strong>Value ${esc(ec2Ip)}</strong> (until then use <strong>Fallback /app/&lt;id&gt;/</strong> links).`;
+      }
+      sum.innerHTML = `Control Plane: <a href="${ssl ? 'https' : 'http'}://${esc(md)}/" target="_blank" rel="noopener" class="font-mono text-[#a78bfa] hover:underline">${ssl ? 'https' : 'http'}://${esc(md)}/</a> · Projects: <span class="font-mono text-zinc-200">&lt;project&gt;.${esc(md)}</span>`;
+    }
+
+    async function refreshMainDomainDNS() {
+      try {
+        const res = await api('/api/domains/main?refresh=1');
+        renderMainDomain({
+          mainDomain: res.mainDomain,
+          mainDomainSsl: res.mainDomainSsl,
+          mainDomainRoot: res.rootCheck,
+          mainDomainWildcard: res.wildcardCheck,
+          metrics: { publicIp: res.ec2Ip }
+        });
+        toast('Wildcard DNS checked', 'ok');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    /* Connect Domain Wizard Modal */
+    let activeHostTab = 'main';
+    function switchHostTab(tab) {
+      activeHostTab = tab === 'app' ? 'app' : 'main';
+      document.getElementById('host-pane-main').classList.toggle('hidden', activeHostTab !== 'main');
+      document.getElementById('host-pane-app').classList.toggle('hidden', activeHostTab !== 'app');
+      document.getElementById('host-tab-main').className = `px-3 py-1.5 rounded-md font-medium transition ${activeHostTab === 'main' ? 'bg-[#7c3aed] text-white' : 'text-zinc-400 hover:text-zinc-200'}`;
+      document.getElementById('host-tab-app').className = `px-3 py-1.5 rounded-md font-medium transition ${activeHostTab === 'app' ? 'bg-[#7c3aed] text-white' : 'text-zinc-400 hover:text-zinc-200'}`;
+    }
+
+    function openHostModal(projectId, preferredTab) {
+      const projects = stateCache.projects || [];
+      const tab = preferredTab || (projectId ? 'app' : 'main');
+      switchHostTab(tab);
+
+      document.getElementById('main-domain-input').value = stateCache.mainDomain || '';
+      document.getElementById('main-domain-ssl').checked = stateCache.mainDomain ? !!stateCache.mainDomainSsl : true;
+      document.getElementById('main-clear-btn').classList.toggle('hidden', !stateCache.mainDomain);
+      const ec2Ip = stateCache.metrics?.publicIp || '3.107.163.227';
+      document.getElementById('main-ec2-ip').textContent = `${ec2Ip} (Copy)`;
+      document.getElementById('host-ec2-ip').textContent = `${ec2Ip} (Copy)`;
+
+      if (projects.length) {
+        const target = projects.find(x => x.id === projectId) || projects[0];
+        activeHostProjectId = target.id;
+        const sel = document.getElementById('host-app-select');
+        sel.innerHTML = projects.map(x => `<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.id)})</option>`).join('');
+        sel.value = target.id;
+        onHostAppChange(target.id);
+      }
+
       document.getElementById('host-modal').classList.remove('hidden');
-      if (target.host && !target.host.endsWith('.trycloudflare.com')) {
-        verifyDomainDNS();
+      if (activeHostTab === 'main' && stateCache.mainDomain) {
+        verifyMainDomainDraft();
+      } else if (activeHostTab === 'app' && activeHostProjectId) {
+        const cur = projects.find(x => x.id === activeHostProjectId);
+        if (cur && cur.host && !cur.host.endsWith('.trycloudflare.com')) verifyDomainDNS();
+      }
+    }
+
+    async function verifyMainDomainDraft() {
+      const domain = document.getElementById('main-domain-input').value.trim();
+      const box = document.getElementById('main-dns-result');
+      if (!domain) { toast('Enter your root domain (e.g. yupy.run.place)', 'error'); return; }
+      box.textContent = `Checking ${domain} and *.${domain}...`;
+      try {
+        const [rootRes, wildRes] = await Promise.all([
+          api(`/api/domains/check?domain=${encodeURIComponent(domain)}`),
+          api(`/api/domains/check?domain=${encodeURIComponent('nvcheck.' + domain)}`)
+        ]);
+        const rOk = rootRes.status === 'ready_direct' || rootRes.status === 'ready_cloudflare';
+        const wOk = wildRes.status === 'ready_direct' || wildRes.status === 'ready_cloudflare';
+        box.innerHTML = `
+          <div>${rOk ? '<span class="text-emerald-300">✓ Root (' + esc(domain) + '): Ready</span>' : '<span class="text-amber-300">! Root (' + esc(domain) + '): ' + esc(rootRes.message) + '</span>'}</div>
+          <div>${wOk ? '<span class="text-emerald-300">✓ Wildcard (*.' + esc(domain) + '): Ready</span>' : '<span class="text-amber-300">! Wildcard (*.' + esc(domain) + '): Missing — Add Type A | Host * | Value ' + esc(wildRes.ec2Ip) + '</span>'}</div>
+        `;
+      } catch (e) {
+        box.innerHTML = `<span class="text-rose-300">${esc(e.message)}</span>`;
+      }
+    }
+
+    async function saveMainDomainModal() {
+      const domain = document.getElementById('main-domain-input').value.trim();
+      const ssl = document.getElementById('main-domain-ssl').checked;
+      if (!domain) { toast('Enter a domain or click Clear Main Domain', 'error'); return; }
+      try {
+        await api('/api/domains/main', {
+          method: 'POST',
+          body: JSON.stringify({ domain, ssl })
+        });
+        closeHostModal();
+        toast(`Main root domain set to ${domain}`, 'ok');
+        refreshAll(true);
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    }
+
+    async function clearMainDomainModal() {
+      try {
+        await api('/api/domains/main', {
+          method: 'POST',
+          body: JSON.stringify({ clear: true })
+        });
+        closeHostModal();
+        toast('Main root domain cleared', 'info');
+        refreshAll(true);
+      } catch (e) {
+        toast(e.message, 'error');
       }
     }
 
