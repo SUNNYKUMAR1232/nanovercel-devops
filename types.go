@@ -15,6 +15,7 @@ type Project struct {
 	BuildCmd     string            `json:"buildCmd"`
 	StartCmd     string            `json:"startCmd"`
 	Host         string            `json:"host"`
+	DomainSSL    bool              `json:"domainSsl"`
 	ServiceName  string            `json:"serviceName"`
 	HealthPath   string            `json:"healthPath"`
 	EnvVars      map[string]string `json:"envVars"`

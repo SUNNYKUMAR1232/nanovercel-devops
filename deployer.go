@@ -397,11 +397,8 @@ func syncCaddyfile(projects []Project) error {
 	}
 
 	for _, p := range projects {
-		host := strings.TrimSpace(p.Host)
-		host = strings.TrimPrefix(host, "https://")
-		host = strings.TrimPrefix(host, "http://")
-		host = strings.TrimRight(host, "/")
-		if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") {
+		host := sanitizeDomain(p.Host)
+		if isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") {
 			matcher := "h_" + strings.ReplaceAll(p.ID, "-", "_")
 			sb.WriteString(fmt.Sprintf("\t@%s host %s\n", matcher, host))
 			sb.WriteString(fmt.Sprintf("\thandle @%s {\n", matcher))
@@ -429,6 +426,29 @@ func syncCaddyfile(projects []Project) error {
 		sb.WriteString("\t}\n")
 	}
 	sb.WriteString("}\n")
+
+	// Dedicated Caddy Auto-HTTPS (Let's Encrypt) blocks for direct A-record domains
+	for _, p := range projects {
+		host := sanitizeDomain(p.Host)
+		if p.DomainSSL && isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
+			sb.WriteString(fmt.Sprintf("\n%s {\n", host))
+			sb.WriteString("\tredir /_deploy /_deploy/ 308\n")
+			sb.WriteString("\thandle_path /_deploy/* {\n\t\treverse_proxy 127.0.0.1:9090\n\t}\n")
+			for _, sub := range projects {
+				sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", sub.ID, sub.ID))
+				sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", sub.ID))
+				if err := writeCaddyTarget(&sb, "\t\t", sub, projects, true); err != nil {
+					return err
+				}
+				sb.WriteString("\t}\n")
+			}
+			sb.WriteString("\thandle {\n")
+			if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+				return err
+			}
+			sb.WriteString("\t}\n}\n")
+		}
+	}
 
 	if err := os.WriteFile(caddyFile, []byte(sb.String()), 0o644); err != nil {
 		return err

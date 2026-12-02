@@ -152,6 +152,9 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="openHostModal()" class="btn-secondary hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#a78bfa]">
+            <span>Connect Domain</span>
+          </button>
           <button type="button" onclick="openAgentModal()" class="btn-secondary hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium">
             <span>Agent Setup</span>
           </button>
@@ -359,6 +362,7 @@
             </div>
           </div>
           <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <button type="button" onclick="openHostModal()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium text-[#a78bfa]">Connect Domain</button>
             <button type="button" id="cf-copy-btn" onclick="copyTunnelUrl()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium">Copy Public URL</button>
             <button type="button" onclick="restartQuickTunnel()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium">Quick Tunnel</button>
             <button type="button" id="cf-stop-btn" onclick="confirmStopTunnel()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium text-rose-300">Stop Tunnel</button>
@@ -759,25 +763,60 @@
     </div>
   </div>
 
-  <!-- DOMAIN MODAL -->
+  <!-- CONNECT DOMAIN WIZARD MODAL -->
   <div id="host-modal" class="hidden fixed inset-0 z-50 bg-black/75" onclick="handleBackdropClick(event, 'host-modal', closeHostModal)">
     <div class="min-h-full flex items-center justify-center p-4" data-backdrop>
-      <div class="card rounded-xl w-full max-w-md p-6 space-y-4 shadow-2xl border-white/[0.12]">
+      <div class="card rounded-xl w-full max-w-lg p-6 space-y-4 shadow-2xl border-white/[0.12] max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-sm font-semibold text-white">Custom Domain &amp; SSL</h3>
-            <p id="host-project-name" class="text-[11px] text-zinc-400 font-mono"></p>
+            <h3 class="text-sm font-semibold text-white">Connect Custom Domain</h3>
+            <p id="host-project-name" class="text-[11px] text-zinc-400 font-mono">Bind a domain with DNS verification &amp; SSL</p>
           </div>
           <button type="button" onclick="closeHostModal()" class="btn-secondary px-2 py-1 rounded-lg text-xs">✕</button>
         </div>
-        <input id="host-input" placeholder="e.g. directory.yourdomain.com"
-          class="input-field w-full rounded-lg px-3.5 py-2.5 text-xs font-mono" />
-        <p class="text-[11px] text-zinc-400 leading-relaxed">Caddy configures reverse proxy routing when DNS points to this server (or via Cloudflare Tunnel hostname).</p>
-        <div class="flex items-center justify-between gap-2">
-          <button type="button" id="host-clear-btn" onclick="clearHostModal()" class="hidden btn-secondary px-3 py-2 rounded-lg text-xs text-rose-300">Clear Domain</button>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <label for="host-app-select" class="block text-zinc-400 mb-1">Target Application</label>
+            <select id="host-app-select" onchange="onHostAppChange(this.value)" class="input-field w-full rounded-lg px-3 py-2 font-mono"></select>
+          </div>
+
+          <div>
+            <label for="host-input" class="block text-zinc-400 mb-1">Domain Name (bare hostname)</label>
+            <div class="flex items-center gap-2">
+              <input id="host-input" placeholder="e.g. yupy.run.place"
+                class="input-field flex-1 rounded-lg px-3.5 py-2 text-xs font-mono" />
+              <button type="button" id="host-verify-btn" onclick="verifyDomainDNS()" class="btn-secondary shrink-0 px-3 py-2 rounded-lg text-xs font-medium">
+                Verify DNS
+              </button>
+            </div>
+          </div>
+
+          <div id="host-dns-box" class="rounded-lg bg-[#0c0c0f] border border-white/[0.08] p-3 space-y-2 text-[11px]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-zinc-400">EC2 Public IP (for <code class="text-zinc-200">A</code> record):</span>
+              <button type="button" onclick="copyEc2Ip()" class="font-mono text-[#a78bfa] hover:underline" id="host-ec2-ip">3.107.163.227 (Copy)</button>
+            </div>
+            <div id="host-dns-result" class="text-zinc-400 leading-relaxed">
+              Enter your domain (e.g. <code class="text-zinc-200">yupy.run.place</code>) and click <strong>Verify DNS</strong> to inspect live A/CNAME/NS records.
+            </div>
+          </div>
+
+          <div>
+            <label for="host-mode-select" class="block text-zinc-400 mb-1">SSL &amp; Routing Mode</label>
+            <select id="host-mode-select" class="input-field w-full rounded-lg px-3 py-2 text-xs">
+              <option value="direct-ssl">Direct DNS A-Record + Auto-HTTPS (Let's Encrypt via Caddy)</option>
+              <option value="cloudflare">Cloudflare Tunnel Hostname (Zero Open Ports, TLS via Cloudflare)</option>
+            </select>
+            <p class="text-[10.5px] text-zinc-500 mt-1">For DNSExit / <code class="text-zinc-300">*.run.place</code>, add an <code class="text-zinc-300">A</code> record to your EC2 IP and open TCP ports <code class="text-zinc-300">80</code> &amp; <code class="text-zinc-300">443</code> in AWS Security Group for Auto-HTTPS.</p>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" id="host-clear-btn" onclick="clearHostModal()" class="hidden btn-secondary px-3 py-2 rounded-lg text-xs text-rose-300">Disconnect</button>
           <div class="flex items-center gap-2 ml-auto">
             <button type="button" onclick="closeHostModal()" class="btn-secondary px-4 py-2 rounded-lg text-xs font-medium">Cancel</button>
-            <button type="button" onclick="saveHostModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-medium">Apply Route</button>
+            <button type="button" onclick="saveHostModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-medium">Connect Domain</button>
           </div>
         </div>
       </div>
@@ -2476,15 +2515,68 @@
       }
     }
 
-    /* Domain Modal */
+    /* Connect Domain Wizard Modal */
     function openHostModal(projectId) {
+      const projects = stateCache.projects || [];
+      if (!projects.length) {
+        toast('Create an application first', 'error');
+        return;
+      }
+      const target = projects.find(x => x.id === projectId) || projects[0];
+      activeHostProjectId = target.id;
+
+      const sel = document.getElementById('host-app-select');
+      sel.innerHTML = projects.map(x => `<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.id)})</option>`).join('');
+      sel.value = target.id;
+      onHostAppChange(target.id);
+      document.getElementById('host-modal').classList.remove('hidden');
+      if (target.host && !target.host.endsWith('.trycloudflare.com')) {
+        verifyDomainDNS();
+      }
+    }
+
+    function onHostAppChange(projectId) {
+      activeHostProjectId = projectId;
       const p = (stateCache.projects || []).find(x => x.id === projectId);
       if (!p) return;
-      activeHostProjectId = projectId;
-      document.getElementById('host-project-name').textContent = p.name;
-      document.getElementById('host-input').value = p.host || '';
+      document.getElementById('host-project-name').textContent = `Target: ${p.name}`;
+      const cleanHost = (p.host && !p.host.endsWith('.trycloudflare.com')) ? p.host : '';
+      document.getElementById('host-input').value = cleanHost;
+      document.getElementById('host-mode-select').value = p.domainSsl ? 'direct-ssl' : (cleanHost ? 'cloudflare' : 'direct-ssl');
       document.getElementById('host-clear-btn').classList.toggle('hidden', !p.host);
-      document.getElementById('host-modal').classList.remove('hidden');
+      document.getElementById('host-dns-result').innerHTML =
+        'Enter your domain (e.g. <code class="text-zinc-200">yupy.run.place</code>) and click <strong>Verify DNS</strong> to inspect live A/CNAME/NS records.';
+    }
+
+    function copyEc2Ip() {
+      const ipText = document.getElementById('host-ec2-ip').textContent.split(' ')[0];
+      copyText(ipText, `Copied EC2 IP ${ipText}`);
+    }
+
+    async function verifyDomainDNS() {
+      const domain = document.getElementById('host-input').value.trim();
+      const box = document.getElementById('host-dns-result');
+      if (!domain) {
+        toast('Enter a domain name first', 'error');
+        return;
+      }
+      box.textContent = `Checking DNS records for ${domain}...`;
+      try {
+        const res = await api(`/api/domains/check?domain=${encodeURIComponent(domain)}`);
+        document.getElementById('host-ec2-ip').textContent = `${res.ec2Ip} (Copy)`;
+        if (res.status === 'ready_direct') {
+          document.getElementById('host-mode-select').value = 'direct-ssl';
+          box.innerHTML = `<span class="text-emerald-300 font-medium">✓ DNS Ready for Direct SSL</span><div class="text-zinc-300 mt-1">${esc(res.message)}</div>`;
+        } else if (res.status === 'ready_cloudflare') {
+          document.getElementById('host-mode-select').value = 'cloudflare';
+          box.innerHTML = `<span class="text-emerald-300 font-medium">✓ Cloudflare DNS Detected</span><div class="text-zinc-300 mt-1">${esc(res.message)}</div>`;
+        } else {
+          const nsList = (res.nameservers || []).length ? `<div class="text-zinc-500 mt-1">NS: ${esc(res.nameservers.join(', '))}</div>` : '';
+          box.innerHTML = `<span class="text-amber-300 font-medium">! ${esc(res.status.replace('_', ' ').toUpperCase())}</span><div class="text-zinc-300 mt-1">${esc(res.message)}</div>${nsList}`;
+        }
+      } catch (e) {
+        box.innerHTML = `<span class="text-rose-300">${esc(e.message)}</span>`;
+      }
     }
 
     function closeHostModal() {
@@ -2493,14 +2585,24 @@
     }
 
     async function saveHostModal() {
-      const host = document.getElementById('host-input').value.trim();
+      const domain = document.getElementById('host-input').value.trim();
+      const mode = document.getElementById('host-mode-select').value;
+      if (!domain) {
+        toast('Enter a domain name or click Disconnect', 'error');
+        return;
+      }
       try {
-        await api(`/api/projects?clearHost=${host ? '0' : '1'}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ projectId: activeHostProjectId, host, clearHost: !host })
+        const res = await api('/api/domains/connect', {
+          method: 'POST',
+          body: JSON.stringify({ projectId: activeHostProjectId, domain, mode })
         });
         closeHostModal();
-        toast('Domain routing updated', 'ok');
+        const st = res?.domainCheck?.status;
+        if (st === 'ready_direct' || st === 'ready_cloudflare') {
+          toast(`Connected ${domain} cleanly!`, 'ok');
+        } else {
+          toast(`Saved ${domain} — point DNS A record to ${res?.domainCheck?.ec2Ip || 'EC2 IP'}`, 'info');
+        }
         refreshAll();
       } catch (e) {
         toast(e.message, 'error');
@@ -2508,8 +2610,17 @@
     }
 
     async function clearHostModal() {
-      document.getElementById('host-input').value = '';
-      await saveHostModal();
+      try {
+        await api('/api/domains/connect', {
+          method: 'POST',
+          body: JSON.stringify({ projectId: activeHostProjectId, domain: '', mode: 'clear' })
+        });
+        closeHostModal();
+        toast('Domain disconnected', 'ok');
+        refreshAll();
+      } catch (e) {
+        toast(e.message, 'error');
+      }
     }
 
     /* Tunnel Modal */
@@ -2607,6 +2718,7 @@ curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/ma
         { group: 'Navigation', label: 'Switch to Infrastructure', hint: 'Tab', run: () => switchTab('infra') },
         { group: 'Navigation', label: 'Open EC2 Web Terminal', hint: '>_', run: () => switchTab('terminal') },
         { group: 'Actions', label: 'New App / Deploy GitHub Repo', hint: 'Modal', run: () => openNewProjectModal() },
+        { group: 'Actions', label: 'Connect Custom Domain (DNS + SSL)', hint: 'Domain', run: () => openHostModal() },
         { group: 'Actions', label: 'Clean System Storage & Caches', hint: 'Host', run: () => cleanStorage() },
         { group: 'Actions', label: 'Create PostgreSQL Snapshot', hint: 'Backup', run: () => { switchTab('infra'); createBackup(); } },
         { group: 'Actions', label: 'Configure Cloudflare Tunnel', hint: 'Network', run: () => openTunnelModal() },

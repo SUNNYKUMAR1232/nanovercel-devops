@@ -355,11 +355,9 @@ func main() {
 				pathUrl = fmt.Sprintf("%s/app/%s/", baseTunnel, p.ID)
 			}
 			pubUrl := pathUrl
-			host := strings.TrimSpace(p.Host)
-			if host != "" && !strings.HasSuffix(host, ".trycloudflare.com") {
-				if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
-					pubUrl = host
-				} else if strings.HasSuffix(host, ".sslip.io") {
+			host := sanitizeDomain(p.Host)
+			if isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") {
+				if strings.HasSuffix(host, ".sslip.io") && !p.DomainSSL {
 					pubUrl = "http://" + host
 				} else {
 					pubUrl = "https://" + host
@@ -1089,6 +1087,8 @@ func main() {
 		http.Error(w, "Method not allowed", 405)
 	}))
 
+	mux.HandleFunc("/api/domains/check", requireAuth(handleDomainCheck))
+	mux.HandleFunc("/api/domains/connect", requireAuth(handleDomainConnect))
 	mux.HandleFunc("/api/terminal/exec", requireAuth(handleTerminalExec))
 
 	mux.HandleFunc("/api/system/cleanup", requireAuth(func(w http.ResponseWriter, r *http.Request) {
