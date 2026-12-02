@@ -1066,47 +1066,63 @@
     </div>
   </div>
 
-  <!-- GROQ AI DEVOPS ASSISTANT MODAL -->
+  <!-- AI DEVOPS CHATBOT MODAL -->
   <div id="ai-modal" class="hidden fixed inset-0 z-50 bg-black/75" onclick="handleBackdropClick(event, 'ai-modal', closeAIModal)">
     <div class="min-h-full flex items-center justify-center p-4" data-backdrop>
-      <div class="card rounded-xl w-full max-w-2xl p-6 space-y-4 shadow-2xl border-white/[0.12] max-h-[90vh] flex flex-col">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
-              <span>⚡ Groq AI DevOps Assistant</span>
-              <span id="ai-key-pill" class="hidden px-2 py-0.5 rounded text-[10px] bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">Key Active</span>
-            </h3>
-            <p class="text-[11px] text-zinc-400">Live telemetry-aware troubleshooting, project setup help &amp; 1-click Auto-Fix</p>
+      <div class="card rounded-2xl w-full max-w-2xl shadow-2xl border-white/[0.12] h-[82vh] flex flex-col overflow-hidden">
+        <!-- Chatbot Header -->
+        <div class="px-5 py-3.5 border-b border-white/[0.08] bg-[#101014] flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="h-8 w-8 rounded-xl bg-gradient-to-br from-[#7c3aed] to-emerald-500 flex items-center justify-center text-white text-sm shrink-0">⚡</div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-semibold text-white truncate">NanoVercel AI Assistant</h3>
+                <span id="ai-key-pill" class="hidden px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">Connected</span>
+              </div>
+              <p id="ai-active-badge" class="text-[11px] font-mono text-zinc-400 truncate">Not configured yet</p>
+            </div>
           </div>
-          <button type="button" onclick="closeAIModal()" class="btn-secondary px-2 py-1 rounded-lg text-xs">✕</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="toggleAISettings()" title="AI Provider &amp; Model Settings" class="btn-secondary px-2.5 py-1.5 rounded-lg text-xs">⚙ Settings</button>
+            <button type="button" onclick="clearAIChat()" title="Clear chat history" class="btn-secondary px-2.5 py-1.5 rounded-lg text-xs text-zinc-400">Clear</button>
+            <button type="button" onclick="closeAIModal()" class="btn-secondary px-2 py-1.5 rounded-lg text-xs">✕</button>
+          </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs bg-[#0c0c0f] border border-white/[0.08] rounded-lg p-2.5">
-          <select id="ai-provider-select" onchange="onAIProviderChange(this.value)" class="input-field rounded-lg px-2.5 py-1.5 text-xs">
-            <option value="groq">Groq (Ultra-Fast)</option>
-            <option value="openai">OpenAI</option>
-            <option value="anthropic">Anthropic Claude</option>
-          </select>
-          <select id="ai-model-select" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono"></select>
-          <input id="ai-key-input" type="password" placeholder="API Key (gsk_... / sk-...)" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-          <button type="button" onclick="saveAIConfig()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium">Save AI Key</button>
+        <!-- First-Time Setup / Settings Panel -->
+        <div id="ai-config-panel" class="p-4 border-b border-white/[0.08] bg-[#0c0c0f] space-y-3 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-zinc-200">Connect Your AI Provider (saved for your account)</span>
+            <span class="text-[10.5px] text-zinc-500">Groq · OpenAI · Anthropic</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <select id="ai-provider-select" onchange="onAIProviderChange(this.value)" class="input-field rounded-lg px-2.5 py-2 text-xs">
+              <option value="groq">Groq (Ultra-Fast)</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic Claude</option>
+            </select>
+            <input id="ai-key-input" type="password" placeholder="API Key (gsk_... / sk-...)" class="input-field rounded-lg px-2.5 py-2 text-xs font-mono" />
+            <select id="ai-model-select" class="input-field rounded-lg px-2.5 py-2 text-xs font-mono"></select>
+            <button type="button" onclick="saveAIConfig()" class="btn-primary px-3 py-2 rounded-lg text-xs font-medium">Save &amp; Chat</button>
+          </div>
         </div>
 
-        <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
-          <button type="button" onclick="askGroqPreset('Diagnose any failing or unhealthy projects and suggest auto-fixes')" class="btn-secondary px-2.5 py-1 rounded-full">Diagnose Errors</button>
-          <button type="button" onclick="askGroqPreset('Help me connect and deploy a new Next.js or FastAPI project')" class="btn-secondary px-2.5 py-1 rounded-full">Connect New Project</button>
-          <button type="button" onclick="askGroqPreset('Check DNS, SSL, and Cloudflare security status')" class="btn-secondary px-2.5 py-1 rounded-full">Check DNS &amp; Security</button>
-          <button type="button" onclick="askGroqPreset('How can I optimize RAM and disk usage on this EC2 instance?')" class="btn-secondary px-2.5 py-1 rounded-full">Optimize EC2</button>
-        </div>
+        <!-- Chatbot Messages -->
+        <div id="ai-chat-log" class="flex-1 overflow-y-auto p-4 space-y-3 bg-[#09090b] text-xs"></div>
 
-        <div id="ai-chat-log" class="flex-1 min-h-[200px] max-h-[340px] overflow-y-auto space-y-3 rounded-lg bg-[#09090b] border border-white/[0.06] p-3 text-xs">
-          <div class="text-zinc-500">Ask anything about your live apps, failed builds, domains, or click a quick action above.</div>
+        <!-- Quick Prompts + Chat Input -->
+        <div class="p-3.5 border-t border-white/[0.08] bg-[#101014] space-y-2.5">
+          <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
+            <button type="button" onclick="askGroqPreset('Diagnose any failing or unhealthy projects and suggest auto-fixes')" class="btn-secondary px-2.5 py-1 rounded-full">Diagnose Errors</button>
+            <button type="button" onclick="askGroqPreset('Help me connect and deploy a new Next.js or FastAPI project')" class="btn-secondary px-2.5 py-1 rounded-full">Connect Project</button>
+            <button type="button" onclick="askGroqPreset('Check DNS, SSL, and Cloudflare security status')" class="btn-secondary px-2.5 py-1 rounded-full">Check DNS &amp; Security</button>
+            <button type="button" onclick="askGroqPreset('How can I optimize RAM and disk usage on this EC2 instance?')" class="btn-secondary px-2.5 py-1 rounded-full">Optimize EC2</button>
+          </div>
+          <form onsubmit="sendAIChat(event)" class="flex items-center gap-2">
+            <input id="ai-prompt-input" placeholder="Message NanoVercel AI..." class="input-field flex-1 rounded-xl px-4 py-2.5 text-xs" />
+            <button type="submit" id="ai-send-btn" class="btn-primary px-4 py-2.5 rounded-xl text-xs font-medium">Send ↑</button>
+          </form>
         </div>
-
-        <form onsubmit="sendAIChat(event)" class="flex items-center gap-2">
-          <input id="ai-prompt-input" placeholder="Ask Groq AI to diagnose, fix, or help connect a project..." class="input-field flex-1 rounded-lg px-3.5 py-2 text-xs" />
-          <button type="submit" id="ai-send-btn" class="btn-primary px-4 py-2 rounded-lg text-xs font-medium">Ask AI</button>
-        </form>
       </div>
     </div>
   </div>
@@ -3045,15 +3061,54 @@
       } catch (_) {}
     }
 
-    /* Groq AI DevOps Assistant */
+    /* AI DevOps Chatbot */
+    let aiChatHistory = [];
+    try { aiChatHistory = JSON.parse(localStorage.getItem('nv_ai_chat_history') || '[]'); } catch (_) {}
+
+    function renderAIChatHistory() {
+      const log = document.getElementById('ai-chat-log');
+      if (!aiChatHistory.length) {
+        log.innerHTML = `<div class="flex items-start gap-2.5"><div class="h-6 w-6 rounded-lg bg-[#7c3aed]/20 text-[#a78bfa] flex items-center justify-center shrink-0">⚡</div><div class="rounded-2xl rounded-tl-sm bg-[#121216] border border-white/[0.08] px-3.5 py-2.5 text-zinc-300 leading-relaxed">Hi! I'm your NanoVercel AI DevOps assistant. Ask me anything about your apps, failed builds, domains, or click a quick prompt below.</div></div>`;
+        return;
+      }
+      log.innerHTML = aiChatHistory.map(m => {
+        if (m.role === 'user') {
+          return `<div class="flex justify-end"><div class="max-w-[82%] rounded-2xl rounded-tr-sm bg-[#7c3aed] text-white px-3.5 py-2.5 leading-relaxed shadow">${esc(m.text)}</div></div>`;
+        }
+        const actions = (m.actions || []).map(a =>
+          `<button type="button" onclick="runAIAutoFix('${esc(a.action)}','${esc(a.projectId || '')}')" class="btn-primary px-2.5 py-1 rounded-lg text-[11px] font-medium">⚡ ${esc(a.label || a.action)}</button>`
+        ).join('');
+        return `<div class="flex items-start gap-2.5"><div class="h-6 w-6 rounded-lg bg-[#7c3aed]/20 text-[#a78bfa] flex items-center justify-center shrink-0">⚡</div><div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-[#121216] border border-white/[0.08] px-3.5 py-2.5 space-y-2"><div class="text-[10px] font-mono text-emerald-300">${esc(m.model || 'AI')}</div><div class="text-zinc-200 whitespace-pre-wrap leading-relaxed">${esc(m.text)}</div>${actions ? `<div class="flex items-center gap-2 flex-wrap pt-1">${actions}</div>` : ''}</div></div>`;
+      }).join('');
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function toggleAISettings(forceState) {
+      const panel = document.getElementById('ai-config-panel');
+      if (typeof forceState === 'boolean') {
+        panel.classList.toggle('hidden', !forceState);
+      } else {
+        panel.classList.toggle('hidden');
+      }
+    }
+
+    function clearAIChat() {
+      aiChatHistory = [];
+      localStorage.removeItem('nv_ai_chat_history');
+      renderAIChatHistory();
+    }
+
     function openAIModal() {
       const g = stateCache.groqAi || {};
       const prov = g.provider || 'groq';
       document.getElementById('ai-provider-select').value = prov;
       onAIProviderChange(prov, g.model);
       document.getElementById('ai-key-pill').classList.toggle('hidden', !g.keySet);
+      document.getElementById('ai-active-badge').textContent = g.keySet ? `${prov} · ${g.model || ''}` : 'First-time setup required';
+      toggleAISettings(!g.keySet);
+      renderAIChatHistory();
       document.getElementById('ai-modal').classList.remove('hidden');
-      document.getElementById('ai-prompt-input').focus();
+      document.getElementById(g.keySet ? 'ai-prompt-input' : 'ai-key-input').focus();
     }
 
     function closeAIModal() {
@@ -3070,6 +3125,8 @@
         if (res.groqAi) {
           stateCache.groqAi = res.groqAi;
           document.getElementById('ai-key-pill').classList.toggle('hidden', !res.groqAi.keySet);
+          document.getElementById('ai-active-badge').textContent = `${res.groqAi.provider || provider} · ${res.groqAi.model || model}`;
+          if (res.groqAi.keySet) toggleAISettings(false);
         }
         loadLiveAIModels(provider, model);
         toast('AI provider & model saved', 'ok');
@@ -3091,27 +3148,24 @@
       const log = document.getElementById('ai-chat-log');
       const btn = document.getElementById('ai-send-btn');
       inp.value = '';
-      log.innerHTML += `<div class="rounded-lg bg-[#7c3aed]/15 border border-[#7c3aed]/30 px-3 py-2 text-zinc-100"><strong class="text-[#a78bfa]">You:</strong> ${esc(prompt)}</div>`;
+      aiChatHistory.push({ role: 'user', text: prompt });
+      if (aiChatHistory.length > 30) aiChatHistory = aiChatHistory.slice(-30);
+      localStorage.setItem('nv_ai_chat_history', JSON.stringify(aiChatHistory));
+      renderAIChatHistory();
+
       const waitId = 'ai-wait-' + Date.now();
-      log.innerHTML += `<div id="${waitId}" class="text-zinc-400 italic px-2">Groq AI analyzing live telemetry...</div>`;
+      log.innerHTML += `<div id="${waitId}" class="flex items-start gap-2.5"><div class="h-6 w-6 rounded-lg bg-[#7c3aed]/20 text-[#a78bfa] flex items-center justify-center shrink-0">⚡</div><div class="rounded-2xl rounded-tl-sm bg-[#121216] border border-white/[0.08] px-3.5 py-2 text-zinc-400 italic">Thinking...</div></div>`;
       log.scrollTop = log.scrollHeight;
       btn.disabled = true;
       try {
         const res = await api('/api/ai/chat', { method: 'POST', body: JSON.stringify({ prompt }) });
-        const el = document.getElementById(waitId);
-        const actions = (res.actions || []).map(a =>
-          `<button type="button" onclick="runAIAutoFix('${esc(a.action)}','${esc(a.projectId || '')}')" class="btn-primary px-2.5 py-1 rounded-md text-[11px] font-medium">⚡ ${esc(a.label || a.action)}</button>`
-        ).join('');
-        const html = `
-          <div class="rounded-lg bg-[#121216] border border-white/[0.08] px-3 py-2.5 space-y-2">
-            <div class="text-[10.5px] font-mono text-emerald-300">Groq (${esc(res.model || '')})</div>
-            <div class="text-zinc-200 whitespace-pre-wrap leading-relaxed">${esc(res.answer || '')}</div>
-            ${actions ? `<div class="flex items-center gap-2 flex-wrap pt-1">${actions}</div>` : ''}
-          </div>`;
-        if (el) el.outerHTML = html;
+        aiChatHistory.push({ role: 'assistant', text: res.answer || '', actions: res.actions || [], model: res.model || '' });
+        if (aiChatHistory.length > 30) aiChatHistory = aiChatHistory.slice(-30);
+        localStorage.setItem('nv_ai_chat_history', JSON.stringify(aiChatHistory));
+        renderAIChatHistory();
       } catch (err) {
         const el = document.getElementById(waitId);
-        if (el) el.outerHTML = `<div class="rounded-lg bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-rose-300">${esc(err.message)}</div>`;
+        if (el) el.innerHTML = `<div class="rounded-2xl bg-rose-500/10 border border-rose-500/25 px-3.5 py-2 text-rose-300">${esc(err.message)}</div>`;
       } finally {
         btn.disabled = false;
         log.scrollTop = log.scrollHeight;
