@@ -353,6 +353,7 @@
               <h3 class="text-sm font-semibold text-white">Main Root Domain &amp; Auto-Subdomains</h3>
               <span id="md-badge" class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#7c3aed]/15 border border-[#7c3aed]/35 text-[#a78bfa]">Unconfigured</span>
               <span id="md-wild-badge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-mono"></span>
+              <span id="md-autodns-badge" class="hidden px-2 py-0.5 rounded-md text-[10px] font-mono"></span>
             </div>
             <div id="md-summary" class="text-xs text-zinc-400 leading-relaxed">
               Connect a root domain (e.g. <code class="text-zinc-200">yupy.run.place</code>) to serve NanoVercel at <code class="text-zinc-200">https://domain/</code> and auto-route every project as <code class="text-zinc-200">&lt;project&gt;.domain</code>.
@@ -940,6 +941,38 @@
             </div>
           </div>
 
+          <div class="rounded-lg bg-[#0c0c0f] border border-white/[0.08] p-3 space-y-2.5 text-[11px]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-zinc-200">Auto-DNS Subdomain Creation (No Manual DNS)</span>
+              <span id="autodns-token-pill" class="hidden px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">API Key Saved</span>
+            </div>
+            <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
+              <input id="autodns-enabled" type="checkbox" class="accent-[#7c3aed]" />
+              <span>Automatically create DNS <code class="text-zinc-200">A</code> records for <code class="text-zinc-200">*</code> and every new project</span>
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="autodns-provider" class="input-field rounded-lg px-2.5 py-1.5 text-xs">
+                <option value="dnsexit">DNSExit API (run.place)</option>
+                <option value="cloudflare">Cloudflare DNS API</option>
+              </select>
+              <input id="autodns-token" type="password" placeholder="DNS API Key / Token" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+            </div>
+            <div class="flex items-center justify-between gap-3 text-zinc-300 flex-wrap">
+              <div class="flex items-center gap-3">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input id="autodns-wildcard" type="checkbox" checked class="accent-[#7c3aed]" />
+                  <span>Create <code class="text-zinc-200">*</code> Wildcard</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input id="autodns-apps" type="checkbox" checked class="accent-[#7c3aed]" />
+                  <span>Per-App Subdomains</span>
+                </label>
+              </div>
+              <button type="button" onclick="saveAutoDNSModal(true)" class="btn-secondary px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#a78bfa]">Save &amp; Sync DNS Now</button>
+            </div>
+            <div id="autodns-status" class="text-[10.5px] text-zinc-500 font-mono truncate"></div>
+          </div>
+
           <div class="flex items-center justify-between gap-2 pt-1">
             <button type="button" id="main-clear-btn" onclick="clearMainDomainModal()" class="hidden btn-secondary px-3 py-2 rounded-lg text-xs text-rose-300">Clear Main Domain</button>
             <div class="flex items-center gap-2 ml-auto">
@@ -984,6 +1017,38 @@
               <option value="cloudflare">Cloudflare Tunnel Hostname (Zero Open Ports, TLS via Cloudflare)</option>
             </select>
             <p class="text-[10.5px] text-zinc-500 mt-1">For DNSExit / <code class="text-zinc-300">*.run.place</code>, add an <code class="text-zinc-300">A</code> record (or <code class="text-zinc-300">*</code> wildcard) to your EC2 IP.</p>
+          </div>
+
+          <div class="rounded-lg bg-[#0c0c0f] border border-white/[0.08] p-3 space-y-2.5 text-[11px]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-zinc-200">Auto-DNS Subdomain Creation (No Manual DNS)</span>
+              <span id="autodns-token-pill" class="hidden px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">API Key Saved</span>
+            </div>
+            <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
+              <input id="autodns-enabled" type="checkbox" class="accent-[#7c3aed]" />
+              <span>Automatically create DNS <code class="text-zinc-200">A</code> records for <code class="text-zinc-200">*</code> and every new project</span>
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="autodns-provider" class="input-field rounded-lg px-2.5 py-1.5 text-xs">
+                <option value="dnsexit">DNSExit API (run.place)</option>
+                <option value="cloudflare">Cloudflare DNS API</option>
+              </select>
+              <input id="autodns-token" type="password" placeholder="DNS API Key / Token" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+            </div>
+            <div class="flex items-center justify-between gap-3 text-zinc-300 flex-wrap">
+              <div class="flex items-center gap-3">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input id="autodns-wildcard" type="checkbox" checked class="accent-[#7c3aed]" />
+                  <span>Create <code class="text-zinc-200">*</code> Wildcard</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input id="autodns-apps" type="checkbox" checked class="accent-[#7c3aed]" />
+                  <span>Per-App Subdomains</span>
+                </label>
+              </div>
+              <button type="button" onclick="saveAutoDNSModal(true)" class="btn-secondary px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#a78bfa]">Save &amp; Sync DNS Now</button>
+            </div>
+            <div id="autodns-status" class="text-[10.5px] text-zinc-500 font-mono truncate"></div>
           </div>
 
           <div class="flex items-center justify-between gap-2 pt-1">
@@ -1374,7 +1439,7 @@
         const tuSig = JSON.stringify(data.tunnel || {});
         if (manual || tuSig !== lastSig.tunnel) { lastSig.tunnel = tuSig; renderTunnel(data.tunnel || {}); }
 
-        const mdSig = JSON.stringify([data.mainDomain, data.mainDomainSsl, data.mainDomainRoot?.status, data.mainDomainWildcard?.status]);
+        const mdSig = JSON.stringify([data.mainDomain, data.mainDomainSsl, data.mainDomainRoot?.status, data.mainDomainWildcard?.status, data.dnsAuto]);
         if (manual || mdSig !== lastSig.mainDom) { lastSig.mainDom = mdSig; renderMainDomain(data); }
 
         const secSig = JSON.stringify(data.security || {});
@@ -2837,8 +2902,18 @@
       const dot = document.getElementById('md-dot');
       const badge = document.getElementById('md-badge');
       const wildBadge = document.getElementById('md-wild-badge');
+      const autoBadge = document.getElementById('md-autodns-badge');
       const sum = document.getElementById('md-summary');
       const hint = document.getElementById('md-dns-hint');
+
+      const ad = data.dnsAuto || {};
+      if (ad.enabled) {
+        autoBadge.classList.remove('hidden');
+        autoBadge.className = 'px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/25 text-emerald-300';
+        autoBadge.textContent = `Auto-DNS: ${ad.provider || 'dnsexit'}`;
+      } else {
+        autoBadge.classList.add('hidden');
+      }
 
       if (!md) {
         dot.className = 'h-2 w-2 rounded-full bg-zinc-500';
@@ -2902,6 +2977,14 @@
       document.getElementById('main-domain-input').value = stateCache.mainDomain || '';
       document.getElementById('main-domain-ssl').checked = stateCache.mainDomain ? !!stateCache.mainDomainSsl : true;
       document.getElementById('main-clear-btn').classList.toggle('hidden', !stateCache.mainDomain);
+      const ad = stateCache.dnsAuto || {};
+      document.getElementById('autodns-enabled').checked = !!ad.enabled;
+      document.getElementById('autodns-provider').value = ad.provider || 'dnsexit';
+      document.getElementById('autodns-wildcard').checked = ad.createWildcard !== false;
+      document.getElementById('autodns-apps').checked = ad.autoSyncApps !== false;
+      document.getElementById('autodns-token').value = '';
+      document.getElementById('autodns-token-pill').classList.toggle('hidden', !ad.tokenSet);
+      document.getElementById('autodns-status').textContent = ad.lastSyncStatus || 'Enter your DNSExit / Cloudflare API key once to auto-create subdomains.';
       const ec2Ip = stateCache.metrics?.publicIp || '3.107.163.227';
       document.getElementById('main-ec2-ip').textContent = `${ec2Ip} (Copy)`;
       document.getElementById('host-ec2-ip').textContent = `${ec2Ip} (Copy)`;
@@ -2942,6 +3025,32 @@
         `;
       } catch (e) {
         box.innerHTML = `<span class="text-rose-300">${esc(e.message)}</span>`;
+      }
+    }
+
+    async function saveAutoDNSModal(syncNow = true) {
+      const enabled = document.getElementById('autodns-enabled').checked;
+      const provider = document.getElementById('autodns-provider').value;
+      const apiToken = document.getElementById('autodns-token').value.trim();
+      const createWildcard = document.getElementById('autodns-wildcard').checked;
+      const autoSyncApps = document.getElementById('autodns-apps').checked;
+      const stEl = document.getElementById('autodns-status');
+      stEl.textContent = syncNow ? 'Syncing DNS records with provider...' : 'Saving Auto-DNS settings...';
+      try {
+        const res = await api('/api/domains/auto-dns', {
+          method: 'POST',
+          body: JSON.stringify({ enabled, provider, apiToken, createWildcard, autoSyncApps, syncNow })
+        });
+        document.getElementById('autodns-token').value = '';
+        if (res.dnsAuto) {
+          document.getElementById('autodns-token-pill').classList.toggle('hidden', !res.dnsAuto.tokenSet);
+          stEl.textContent = res.dnsAuto.lastSyncStatus || 'Saved';
+        }
+        toast(syncNow ? `Auto-DNS synced (${res.synced || 0} records)` : 'Auto-DNS saved', 'ok');
+        refreshAll(true);
+      } catch (e) {
+        stEl.textContent = e.message;
+        toast(e.message, 'error');
       }
     }
 

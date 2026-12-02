@@ -393,6 +393,9 @@ func handleMainDomain(w http.ResponseWriter, r *http.Request) {
 
 		var rootRes, wildRes *DomainCheckResult
 		if md != "" {
+			if appState.DNSAuto.Enabled {
+				_, _ = syncAllAutoDNS()
+			}
 			rc, wc := refreshMainDomainDNSSync(md)
 			rootRes, wildRes = &rc, &wc
 		}

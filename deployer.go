@@ -928,6 +928,7 @@ func deleteProject(projectID string) error {
 		_ = os.RemoveAll(removed.AppDir)
 	}
 	_ = os.RemoveAll(filepath.Join(staticPublishRoot, removed.ID))
+	go autoDeleteProjectDNS(removed.ID)
 	_ = syncCaddyfile(remaining)
 	return nil
 }

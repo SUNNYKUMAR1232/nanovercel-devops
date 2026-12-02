@@ -64,6 +64,18 @@ type SecurityConfig struct {
 	LastCFSyncStatus  string   `json:"lastCfSyncStatus,omitempty"`
 }
 
+type DNSAutoConfig struct {
+	Enabled        bool   `json:"enabled"`
+	Provider       string `json:"provider"` // dnsexit | cloudflare
+	TokenSet       bool   `json:"tokenSet,omitempty"`
+	ZoneOrDomain   string `json:"zoneOrDomain,omitempty"`
+	CreateWildcard bool   `json:"createWildcard"`
+	AutoSyncApps   bool   `json:"autoSyncApps"`
+	Proxied        bool   `json:"proxied,omitempty"`
+	LastSyncAt     string `json:"lastSyncAt,omitempty"`
+	LastSyncStatus string `json:"lastSyncStatus,omitempty"`
+}
+
 type State struct {
 	Projects      []Project          `json:"projects"`
 	Deployments   []DeploymentRecord `json:"deployments"`
@@ -71,6 +83,7 @@ type State struct {
 	MainDomain    string             `json:"mainDomain,omitempty"`
 	MainDomainSSL bool               `json:"mainDomainSsl,omitempty"`
 	Security      SecurityConfig     `json:"security"`
+	DNSAuto       DNSAutoConfig      `json:"dnsAuto"`
 }
 
 type SystemMetrics struct {

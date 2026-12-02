@@ -65,12 +65,12 @@ func loadState() {
 	_ = os.MkdirAll(filepath.Dir(stateFile), 0o755)
 	data, err := os.ReadFile(stateFile)
 	if err != nil {
-		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig()}
+		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig(), DNSAuto: defaultDNSAutoConfig()}
 		_ = saveStateLocked()
 		return
 	}
 	if err := json.Unmarshal(data, &appState); err != nil {
-		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig()}
+		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig(), DNSAuto: defaultDNSAutoConfig()}
 	}
 	if appState.Incidents == nil {
 		appState.Incidents = []IncidentRecord{}
@@ -79,6 +79,11 @@ func loadState() {
 		appState.Security = defaultSecurityConfig()
 	} else {
 		normalizeSecurityConfig(&appState.Security)
+	}
+	if appState.DNSAuto.Provider == "" {
+		appState.DNSAuto = defaultDNSAutoConfig()
+	} else {
+		normalizeDNSAutoConfig(&appState.DNSAuto)
 	}
 	changed := false
 	for i := range appState.Projects {
@@ -356,6 +361,7 @@ func main() {
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
 		mainDomain := sanitizeDomain(appState.MainDomain)
 		mainDomainSSL := appState.MainDomainSSL
+		dnsAutoSnap := appState.DNSAuto
 		mu.RUnlock()
 
 		healthSnaps := checkAllProjectsHealth(projsSnapshot)
@@ -432,6 +438,7 @@ func main() {
 			"mainDomainRoot":     rootCheck,
 			"mainDomainWildcard": wildCheck,
 			"security":           getSecuritySnapshot(),
+			"dnsAuto":            dnsAutoSnap,
 		})
 	}))
 
@@ -531,6 +538,7 @@ func main() {
 			if hasMain {
 				_ = syncCaddyfile(projs)
 			}
+			go autoProvisionProjectDNS(p.ID)
 			writeJSON(w, 201, map[string]any{"project": p})
 
 		case http.MethodPatch:
@@ -1133,6 +1141,7 @@ func main() {
 	mux.HandleFunc("/api/domains/check", requireAuth(handleDomainCheck))
 	mux.HandleFunc("/api/domains/connect", requireAuth(handleDomainConnect))
 	mux.HandleFunc("/api/domains/main", requireAuth(handleMainDomain))
+	mux.HandleFunc("/api/domains/auto-dns", requireAuth(handleAutoDNS))
 	mux.HandleFunc("/api/security", requireAuth(handleSecurityConfig))
 	mux.HandleFunc("/api/security/block", requireAuth(handleSecurityBlock))
 	mux.HandleFunc("/api/security/cloudflare", requireAuth(handleSecurityCloudflare))
