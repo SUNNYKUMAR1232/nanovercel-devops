@@ -15,12 +15,24 @@ import (
 var groqKeyFile = envOr("NANOVERCEL_GROQ_KEY_FILE", "/var/lib/nanovercel/groq_api_key")
 
 func defaultGroqAIConfig() GroqAIConfig {
-	return GroqAIConfig{Model: "llama-3.3-70b-versatile"}
+	return GroqAIConfig{Provider: "groq", Model: "llama-3.3-70b-versatile"}
 }
 
 func normalizeGroqAIConfig(cfg *GroqAIConfig) {
+	p := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if p != "openai" && p != "anthropic" {
+		p = "groq"
+	}
+	cfg.Provider = p
 	if strings.TrimSpace(cfg.Model) == "" {
-		cfg.Model = "llama-3.3-70b-versatile"
+		switch p {
+		case "openai":
+			cfg.Model = "gpt-4o"
+		case "anthropic":
+			cfg.Model = "claude-sonnet-4-5"
+		default:
+			cfg.Model = "llama-3.3-70b-versatile"
+		}
 	}
 	cfg.KeySet = readGroqAPIKey() != ""
 }
@@ -108,8 +120,9 @@ func handleAIConfig(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var body struct {
-			ApiKey string `json:"apiKey"`
-			Model  string `json:"model"`
+			Provider string `json:"provider"`
+			ApiKey   string `json:"apiKey"`
+			Model    string `json:"model"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -117,11 +130,14 @@ func handleAIConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if k := strings.TrimSpace(body.ApiKey); k != "" {
 			if err := os.WriteFile(groqKeyFile, []byte(k), 0o600); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save Groq API key: " + err.Error()})
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save AI API key: " + err.Error()})
 				return
 			}
 		}
 		mu.Lock()
+		if p := strings.TrimSpace(body.Provider); p != "" {
+			appState.GroqAI.Provider = p
+		}
 		if m := strings.TrimSpace(body.Model); m != "" {
 			appState.GroqAI.Model = m
 		}
@@ -156,8 +172,12 @@ func handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mu.RLock()
+	provider := appState.GroqAI.Provider
 	model := appState.GroqAI.Model
 	mu.RUnlock()
+	if provider == "" {
+		provider = "groq"
+	}
 	if model == "" {
 		model = "llama-3.3-70b-versatile"
 	}
@@ -174,6 +194,63 @@ Always respond in valid JSON with this exact schema:
 Only include actions that are genuinely helpful for the user's request.`
 
 	ctxSummary := buildNanoVercelContextSummary()
+	endpoint := "https://api.groq.com/openai/v1/chat/completions"
+	if provider == "openai" {
+		endpoint = "https://api.openai.com/v1/chat/completions"
+	}
+
+	var raw []byte
+	var statusCode int
+	client := &http.Client{Timeout: 25 * time.Second}
+
+	if provider == "anthropic" {
+		reqPayload := map[string]any{
+			"model":      model,
+			"max_tokens": 1024,
+			"system":     sysPrompt,
+			"messages": []map[string]string{
+				{"role": "user", "content": "LIVE SERVER STATE:\n" + ctxSummary + "\nUSER QUESTION:\n" + body.Prompt},
+			},
+		}
+		b, _ := json.Marshal(reqPayload)
+		req, _ := http.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(b))
+		req.Header.Set("x-api-key", apiKey)
+		req.Header.Set("anthropic-version", "2023-06-01")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Anthropic API request failed: " + err.Error()})
+			return
+		}
+		defer resp.Body.Close()
+		statusCode = resp.StatusCode
+		raw, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if statusCode >= 300 {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("Anthropic API HTTP %d: %s", statusCode, strings.TrimSpace(string(raw)))})
+			return
+		}
+		var antResp struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &antResp); err != nil || len(antResp.Content) == 0 {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Invalid Anthropic response"})
+			return
+		}
+		content := strings.TrimSpace(antResp.Content[0].Text)
+		var parsed struct {
+			Answer  string     `json:"answer"`
+			Actions []AIAction `json:"actions"`
+		}
+		if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+			parsed.Answer = content
+			parsed.Actions = []AIAction{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"answer": parsed.Answer, "actions": parsed.Actions, "model": provider + "/" + model})
+		return
+	}
+
 	reqPayload := map[string]any{
 		"model":       model,
 		"temperature": 0.2,
@@ -187,18 +264,17 @@ Only include actions that are genuinely helpful for the user's request.`
 	}
 
 	b, _ := json.Marshal(reqPayload)
-	req, _ := http.NewRequest(http.MethodPost, "https://api.groq.com/openai/v1/chat/completions", bytes.NewReader(b))
+	req, _ := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(b))
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 25 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Groq API request failed: " + err.Error()})
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "AI API request failed: " + err.Error()})
 		return
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("Groq API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))})
 		return

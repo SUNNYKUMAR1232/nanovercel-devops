@@ -77,8 +77,9 @@ type DNSAutoConfig struct {
 }
 
 type GroqAIConfig struct {
-	KeySet bool   `json:"keySet,omitempty"`
-	Model  string `json:"model,omitempty"`
+	KeySet   bool   `json:"keySet,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
 }
 
 type State struct {

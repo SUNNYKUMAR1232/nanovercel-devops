@@ -1081,14 +1081,15 @@
           <button type="button" onclick="closeAIModal()" class="btn-secondary px-2 py-1 rounded-lg text-xs">✕</button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs bg-[#0c0c0f] border border-white/[0.08] rounded-lg p-2.5">
-          <input id="ai-key-input" type="password" placeholder="Groq API Key (gsk_...)" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-          <select id="ai-model-select" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono">
-            <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option>
-            <option value="llama-3.1-8b-instant">llama-3.1-8b-instant</option>
-            <option value="mixtral-8x7b-32768">mixtral-8x7b-32768</option>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs bg-[#0c0c0f] border border-white/[0.08] rounded-lg p-2.5">
+          <select id="ai-provider-select" onchange="onAIProviderChange(this.value)" class="input-field rounded-lg px-2.5 py-1.5 text-xs">
+            <option value="groq">Groq (Ultra-Fast)</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic Claude</option>
           </select>
-          <button type="button" onclick="saveAIConfig()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium">Save Groq Key</button>
+          <select id="ai-model-select" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono"></select>
+          <input id="ai-key-input" type="password" placeholder="API Key (gsk_... / sk-...)" class="input-field rounded-lg px-2.5 py-1.5 text-xs font-mono" />
+          <button type="button" onclick="saveAIConfig()" class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium">Save AI Key</button>
         </div>
 
         <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
@@ -3006,11 +3007,28 @@
       }
     }
 
+    const AI_MODELS = {
+      groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768', 'gemma2-9b-it', 'deepseek-r1-distill-llama-70b'],
+      openai: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'],
+      anthropic: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-haiku-4-5']
+    };
+
+    function onAIProviderChange(provider, selectedModel) {
+      const models = AI_MODELS[provider] || AI_MODELS.groq;
+      const sel = document.getElementById('ai-model-select');
+      sel.innerHTML = models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+      if (selectedModel && models.includes(selectedModel)) {
+        sel.value = selectedModel;
+      }
+    }
+
     /* Groq AI DevOps Assistant */
     function openAIModal() {
       const g = stateCache.groqAi || {};
+      const prov = g.provider || 'groq';
+      document.getElementById('ai-provider-select').value = prov;
+      onAIProviderChange(prov, g.model);
       document.getElementById('ai-key-pill').classList.toggle('hidden', !g.keySet);
-      if (g.model) document.getElementById('ai-model-select').value = g.model;
       document.getElementById('ai-modal').classList.remove('hidden');
       document.getElementById('ai-prompt-input').focus();
     }
@@ -3020,16 +3038,17 @@
     }
 
     async function saveAIConfig() {
+      const provider = document.getElementById('ai-provider-select').value;
       const apiKey = document.getElementById('ai-key-input').value.trim();
       const model = document.getElementById('ai-model-select').value;
       try {
-        const res = await api('/api/ai/config', { method: 'POST', body: JSON.stringify({ apiKey, model }) });
+        const res = await api('/api/ai/config', { method: 'POST', body: JSON.stringify({ provider, apiKey, model }) });
         document.getElementById('ai-key-input').value = '';
         if (res.groqAi) {
           stateCache.groqAi = res.groqAi;
           document.getElementById('ai-key-pill').classList.toggle('hidden', !res.groqAi.keySet);
         }
-        toast('Groq AI settings saved', 'ok');
+        toast('AI provider & model saved', 'ok');
       } catch (e) {
         toast(e.message, 'error');
       }
