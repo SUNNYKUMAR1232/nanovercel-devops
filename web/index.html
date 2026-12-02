@@ -1066,10 +1066,9 @@
     </div>
   </div>
 
-  <!-- AI DEVOPS CHATBOT MODAL -->
-  <div id="ai-modal" class="hidden fixed inset-0 z-50 bg-black/75" onclick="handleBackdropClick(event, 'ai-modal', closeAIModal)">
-    <div class="min-h-full flex items-center justify-center p-4" data-backdrop>
-      <div class="card rounded-2xl w-full max-w-2xl shadow-2xl border-white/[0.12] h-[82vh] flex flex-col overflow-hidden">
+  <!-- AI DEVOPS CHATBOT RIGHT SIDEBAR -->
+  <div id="ai-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex justify-end" onclick="handleBackdropClick(event, 'ai-modal', closeAIModal)">
+    <div class="w-full max-w-md h-full bg-[#0e0e12] border-l border-white/[0.12] shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
         <!-- Chatbot Header -->
         <div class="px-5 py-3.5 border-b border-white/[0.08] bg-[#101014] flex items-center justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
@@ -1124,7 +1123,6 @@
           </form>
         </div>
       </div>
-    </div>
   </div>
 
   <!-- TUNNEL MODAL -->
@@ -3076,7 +3074,7 @@
           return `<div class="flex justify-end"><div class="max-w-[82%] rounded-2xl rounded-tr-sm bg-[#7c3aed] text-white px-3.5 py-2.5 leading-relaxed shadow">${esc(m.text)}</div></div>`;
         }
         const actions = (m.actions || []).map(a =>
-          `<button type="button" onclick="runAIAutoFix('${esc(a.action)}','${esc(a.projectId || '')}')" class="btn-primary px-2.5 py-1 rounded-lg text-[11px] font-medium">⚡ ${esc(a.label || a.action)}</button>`
+          `<button type="button" onclick='runAIAutoFix(${JSON.stringify(a)})' class="btn-primary px-2.5 py-1 rounded-lg text-[11px] font-medium">⚡ ${esc(a.label || a.action)}</button>`
         ).join('');
         return `<div class="flex items-start gap-2.5"><div class="h-6 w-6 rounded-lg bg-[#7c3aed]/20 text-[#a78bfa] flex items-center justify-center shrink-0">⚡</div><div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-[#121216] border border-white/[0.08] px-3.5 py-2.5 space-y-2"><div class="text-[10px] font-mono text-emerald-300">${esc(m.model || 'AI')}</div><div class="text-zinc-200 whitespace-pre-wrap leading-relaxed">${esc(m.text)}</div>${actions ? `<div class="flex items-center gap-2 flex-wrap pt-1">${actions}</div>` : ''}</div></div>`;
       }).join('');
@@ -3172,9 +3170,9 @@
       }
     }
 
-    async function runAIAutoFix(action, projectId) {
+    async function runAIAutoFix(payload) {
       try {
-        const res = await api('/api/ai/autofix', { method: 'POST', body: JSON.stringify({ action, projectId }) });
+        const res = await api('/api/ai/autofix', { method: 'POST', body: JSON.stringify(payload) });
         toast(res.message || 'Auto-Fix executed', 'ok');
         refreshAll(true);
       } catch (e) {

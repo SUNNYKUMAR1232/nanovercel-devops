@@ -50,9 +50,13 @@ func readGroqAPIKey() string {
 }
 
 type AIAction struct {
-	Action    string `json:"action"`    // restart_project | deploy_project | toggle_autoheal | sync_caddy | cleanup_storage | sync_autodns | clear_lockouts
-	ProjectID string `json:"projectId"` // optional
-	Label     string `json:"label"`     // button text
+	Action    string `json:"action"`
+	ProjectID string `json:"projectId"`
+	RepoURL   string `json:"repoUrl,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Stack     string `json:"stack,omitempty"`
+	Port      int    `json:"port,omitempty"`
+	Label     string `json:"label"`
 }
 
 func buildNanoVercelContextSummary() string {
@@ -184,15 +188,16 @@ func handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sysPrompt := `You are NanoVercel AI, an expert DevOps & SRE assistant embedded inside the NanoVercel control plane.
-Use the live server telemetry below to answer the user's question, help connect new projects (Next.js, Node, Python/FastAPI, Static), debug failed builds, and suggest safe automated fixes.
+Use the live server telemetry below to answer the user's question, help connect new projects, debug failed builds, and provide 1-click automated actions.
+IMPORTANT: Never invent fake CLI commands like "nano create-project". Use NanoVercel's built-in actions!
 Always respond in valid JSON with this exact schema:
 {
-  "answer": "Concise, actionable markdown/plain-text answer.",
+  "answer": "Concise, actionable answer.",
   "actions": [
-    {"action": "restart_project|deploy_project|sync_caddy|cleanup_storage|sync_autodns|clear_lockouts", "projectId": "optional-project-id", "label": "Short button label"}
+    {"action": "restart_project|deploy_project|create_and_deploy_project|fix_git_safe_dir|sync_caddy|cleanup_storage|sync_autodns|clear_lockouts", "projectId": "optional-id", "repoUrl": "for create_and_deploy_project", "name": "optional-name", "stack": "nextjs|node|python|frontend-static", "label": "Short button label"}
   ]
 }
-Only include actions that are genuinely helpful for the user's request.`
+If the user asks to deploy a GitHub repo URL that is not yet in Projects, include a "create_and_deploy_project" action.`
 
 	ctxSummary := buildNanoVercelContextSummary()
 	endpoint := "https://api.groq.com/openai/v1/chat/completions"
@@ -377,6 +382,72 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		secEngine.loginFails = make(map[string]*loginTracker)
 		secEngine.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Cleared login lockouts"})
+
+	case "fix_git_safe_dir":
+		if out, err := exec.Command("git", "config", "--system", "--add", "safe.directory", "*").CombinedOutput(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("git config failed: %v (%s)", err, string(out))})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Added system-wide git safe.directory *"})
+
+	case "create_and_deploy_project":
+		repo := strings.TrimSpace(body.RepoURL)
+		if repo == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "repoUrl is required"})
+			return
+		}
+		name := strings.TrimSpace(body.Name)
+		if name == "" {
+			parts := strings.Split(strings.TrimSuffix(repo, ".git"), "/")
+			name = parts[len(parts)-1]
+		}
+		id := sanitizeProjectID(name)
+		stack := strings.TrimSpace(body.Stack)
+		if stack == "" {
+			stack = "node"
+		}
+		port := body.Port
+		mu.Lock()
+		if port <= 0 && !isStaticStack(stack) {
+			used := map[int]bool{}
+			for _, ex := range appState.Projects {
+				used[ex.Port] = true
+			}
+			port = 3002
+			for used[port] {
+				port++
+			}
+		}
+		p := Project{
+			ID:          id,
+			Name:        name,
+			RepoURL:     repo,
+			Branch:      "main",
+			Stack:       stack,
+			Role:        defaultRoleForStack(stack),
+			Port:        port,
+			AppDir:      "/home/ubuntu/apps/" + id,
+			ServiceName: "nv-" + id,
+			WebhookKey:  randomHex(12),
+			EnvVars:     map[string]string{},
+			AutoHeal:    true,
+		}
+		appState.Projects = append(appState.Projects, p)
+		projs := append([]Project(nil), appState.Projects...)
+		hasMain := sanitizeDomain(appState.MainDomain) != ""
+		_ = saveStateLocked()
+		mu.Unlock()
+		if hasMain {
+			_ = syncCaddyfile(projs)
+		}
+		go autoProvisionProjectDNS(p.ID)
+		go autoRegisterProjectWebhook(p)
+		rec, err := startAsyncDeploy(p.ID, "ai-assistant", "main")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": fmt.Sprintf("Created %s (port %d) & started deploy %s", p.ID, p.Port, rec.ID)})
 
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unknown autofix action: " + body.Action})
