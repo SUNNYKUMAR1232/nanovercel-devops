@@ -50,8 +50,9 @@ git clone --depth 1 "$REPO_URL" "$TMP_SRC"
 (cd "$TMP_SRC" && CGO_ENABLED=0 go build -ldflags="-s -w" -o /usr/local/bin/nanovercel .)
 rm -rf "$TMP_SRC" /root/go /root/.cache/go-build
 
-mkdir -p /home/"$APP_USER"/apps /var/lib/nanovercel /var/lib/nanovercel/backups
+mkdir -p /home/"$APP_USER"/apps /var/lib/nanovercel /var/lib/nanovercel/backups /var/www/nanovercel
 chown -R "$APP_USER:$APP_USER" /home/"$APP_USER"/apps || true
+usermod -aG "$APP_USER" caddy 2>/dev/null || true
 
 PUBLIC_IP=$(curl -fsSL --max-time 3 https://api.ipify.org 2>/dev/null || echo "127.0.0.1")
 

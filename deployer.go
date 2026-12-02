@@ -172,8 +172,16 @@ func resolveWorkDir(p Project) (string, error) {
 	return safeJoinSubdir(p.AppDir, p.RootDir)
 }
 
-// resolveServeDir returns the sanitized static publish directory inside the project's workDir.
+const staticPublishRoot = "/var/www/nanovercel"
+
+// resolveServeDir returns the sanitized static publish directory.
+// Prefers the published /var/www/nanovercel/<id> directory when present so Caddy
+// never hits 403 permissions on 0750 home directories.
 func resolveServeDir(p Project) (string, error) {
+	pubDir := filepath.Join(staticPublishRoot, p.ID)
+	if info, err := os.Stat(pubDir); err == nil && info.IsDir() {
+		return pubDir, nil
+	}
 	workDir, err := resolveWorkDir(p)
 	if err != nil {
 		return "", err
@@ -187,6 +195,41 @@ func resolveServeDir(p Project) (string, error) {
 		}
 	}
 	return safeJoinSubdir(workDir, pub)
+}
+
+func publishStaticAssets(p Project) (string, error) {
+	workDir, err := resolveWorkDir(p)
+	if err != nil {
+		return "", err
+	}
+	pub := strings.TrimSpace(p.PublishDir)
+	if pub == "" {
+		if p.Stack == "frontend-static" {
+			pub = "dist"
+		} else {
+			pub = "."
+		}
+	}
+	srcDir, err := safeJoinSubdir(workDir, pub)
+	if err != nil {
+		return "", err
+	}
+	info, statErr := os.Stat(srcDir)
+	if statErr != nil || !info.IsDir() {
+		return "", fmt.Errorf("static publishDir %q does not exist after build", srcDir)
+	}
+	destDir := filepath.Join(staticPublishRoot, p.ID)
+	tmpDir := destDir + ".tmp"
+	_ = os.RemoveAll(tmpDir)
+	if err := os.MkdirAll(staticPublishRoot, 0o755); err != nil {
+		return "", err
+	}
+	cmd := fmt.Sprintf("cp -r %q %q && chmod -R a+rX %q && rm -rf %q && mv %q %q",
+		srcDir, tmpDir, tmpDir, destDir, tmpDir, destDir)
+	if out, err := exec.Command("/bin/bash", "-lc", cmd).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("publish static assets: %w (%s)", err, string(out))
+	}
+	return destDir, nil
 }
 
 func findBackendPort(projects []Project, backendID string) (int, bool) {
@@ -719,13 +762,12 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 			if err := syncSystemdUnit(*proj); err != nil {
 				appendLog("WARN: systemd cleanup issue: " + err.Error())
 			}
-			serveDir, err := resolveServeDir(*proj)
+			destDir, err := publishStaticAssets(*proj)
 			if err != nil {
 				status = "failed"
-				appendLog("ERROR: invalid publishDir: " + err.Error())
-			} else if info, statErr := os.Stat(serveDir); statErr != nil || !info.IsDir() {
-				status = "failed"
-				appendLog(fmt.Sprintf("ERROR: static publishDir %q does not exist after build", serveDir))
+				appendLog("ERROR: " + err.Error())
+			} else {
+				appendLog("Published static assets to " + destDir)
 			}
 		} else if err := syncSystemdUnit(*proj); err != nil {
 			status = "failed"
@@ -792,6 +834,7 @@ func deleteProject(projectID string) error {
 	if strings.HasPrefix(removed.AppDir, "/home/ubuntu/apps/") {
 		_ = os.RemoveAll(removed.AppDir)
 	}
+	_ = os.RemoveAll(filepath.Join(staticPublishRoot, removed.ID))
 	_ = syncCaddyfile(remaining)
 	return nil
 }
