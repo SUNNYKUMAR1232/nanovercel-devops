@@ -3175,9 +3175,47 @@
         const res = await api('/api/ai/autofix', { method: 'POST', body: JSON.stringify(payload) });
         toast(res.message || 'Auto-Fix executed', 'ok');
         refreshAll(true);
+        if (res.deploymentId) {
+          trackAIDeployInChat(res.deploymentId, res.projectId || payload.projectId || 'app', res.message || '');
+        }
       } catch (e) {
         toast(e.message, 'error');
       }
+    }
+
+    function trackAIDeployInChat(depId, projectId, initialMsg) {
+      const log = document.getElementById('ai-chat-log');
+      const cardId = 'ai-dep-' + depId;
+      log.innerHTML += `
+        <div id="${cardId}" class="flex items-start gap-2.5">
+          <div class="h-6 w-6 rounded-lg bg-[#7c3aed]/20 text-[#a78bfa] flex items-center justify-center shrink-0">⚡</div>
+          <div class="max-w-[85%] rounded-2xl rounded-tl-sm bg-[#121216] border border-[#7c3aed]/35 px-3.5 py-2.5 space-y-1.5">
+            <div class="text-[11px] font-medium text-white">${esc(initialMsg)}</div>
+            <div class="text-[11px] font-mono text-[#a78bfa]" data-dep-status>Status: building (git)...</div>
+          </div>
+        </div>`;
+      log.scrollTop = log.scrollHeight;
+
+      const timer = setInterval(async () => {
+        try {
+          const d = await api(`/api/deployments/log?id=${encodeURIComponent(depId)}`);
+          const el = document.querySelector(`#${cardId} [data-dep-status]`);
+          if (!el) { clearInterval(timer); return; }
+          if (d.status === 'ready') {
+            el.className = 'text-[11px] font-mono text-emerald-300';
+            el.textContent = `✓ Deployed ${projectId} successfully!`;
+            clearInterval(timer);
+            refreshAll(true);
+          } else if (d.status === 'failed') {
+            el.className = 'text-[11px] font-mono text-rose-300';
+            el.textContent = `✕ Deploy failed at stage: ${d.stage || 'build'}`;
+            clearInterval(timer);
+            refreshAll(true);
+          } else {
+            el.textContent = `Status: ${d.status} (${d.stage || 'running'})...`;
+          }
+        } catch (_) { clearInterval(timer); }
+      }, 2500);
     }
 
     /* Connect Domain Wizard Modal */

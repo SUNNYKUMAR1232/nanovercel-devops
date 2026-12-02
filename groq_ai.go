@@ -352,7 +352,12 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Queued deploy " + rec.ID + " for " + body.ProjectID})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"deploymentId": rec.ID,
+			"projectId":    body.ProjectID,
+			"message":      "Queued deploy " + rec.ID + " for " + body.ProjectID,
+		})
 
 	case "sync_caddy":
 		mu.RLock()
@@ -407,7 +412,30 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 			stack = "node"
 		}
 		port := body.Port
+		normRepo := strings.TrimSuffix(strings.ToLower(repo), ".git")
 		mu.Lock()
+		var existingID string
+		for _, ex := range appState.Projects {
+			if ex.ID == id || strings.TrimSuffix(strings.ToLower(strings.TrimSpace(ex.RepoURL)), ".git") == normRepo {
+				existingID = ex.ID
+				break
+			}
+		}
+		if existingID != "" {
+			mu.Unlock()
+			rec, err := startAsyncDeploy(existingID, "ai-assistant", "")
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":           true,
+				"deploymentId": rec.ID,
+				"projectId":    existingID,
+				"message":      fmt.Sprintf("Project %s already exists — triggered deploy %s", existingID, rec.ID),
+			})
+			return
+		}
 		if port <= 0 && !isStaticStack(stack) {
 			used := map[int]bool{}
 			for _, ex := range appState.Projects {
@@ -447,7 +475,12 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": fmt.Sprintf("Created %s (port %d) & started deploy %s", p.ID, p.Port, rec.ID)})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"deploymentId": rec.ID,
+			"projectId":    p.ID,
+			"message":      fmt.Sprintf("Created %s (port %d) & started deploy %s", p.ID, p.Port, rec.ID),
+		})
 
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unknown autofix action: " + body.Action})
