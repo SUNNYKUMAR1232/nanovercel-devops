@@ -1,0 +1,199 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+var githubTokenFile = envOr("NANOVERCEL_GITHUB_TOKEN_FILE", "/var/lib/nanovercel/github_token")
+
+func defaultGitHubConfig() GitHubConfig {
+	return GitHubConfig{AutoWebhook: true}
+}
+
+func normalizeGitHubConfig(cfg *GitHubConfig) {
+	cfg.TokenSet = readGitHubToken() != ""
+}
+
+func readGitHubToken() string {
+	if env := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); env != "" {
+		return env
+	}
+	b, err := os.ReadFile(githubTokenFile)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func parseGitHubOwnerRepo(repoURL string) (string, string, bool) {
+	u := strings.TrimSpace(repoURL)
+	u = strings.TrimSuffix(u, ".git")
+	if strings.HasPrefix(u, "https://github.com/") {
+		parts := strings.Split(strings.TrimPrefix(u, "https://github.com/"), "/")
+		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+			return parts[0], parts[1], true
+		}
+	}
+	if strings.HasPrefix(u, "git@github.com:") {
+		parts := strings.Split(strings.TrimPrefix(u, "git@github.com:"), "/")
+		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+			return parts[0], parts[1], true
+		}
+	}
+	return "", "", false
+}
+
+func projectWebhookURL(p Project, mainDomain string, mainSSL bool) string {
+	md := sanitizeDomain(mainDomain)
+	if isValidDomain(md) {
+		scheme := "http"
+		if mainSSL {
+			scheme = "https"
+		}
+		return fmt.Sprintf("%s://%s/api/webhook/%s?key=%s", scheme, md, p.ID, p.WebhookKey)
+	}
+	return fmt.Sprintf("http://%s/api/webhook/%s?key=%s", publicIP, p.ID, p.WebhookKey)
+}
+
+func ensureGitHubWebhook(p Project) error {
+	tok := readGitHubToken()
+	if tok == "" {
+		return fmt.Errorf("GitHub token not configured")
+	}
+	owner, repo, ok := parseGitHubOwnerRepo(p.RepoURL)
+	if !ok {
+		return fmt.Errorf("not a GitHub repository: %s", p.RepoURL)
+	}
+	mu.RLock()
+	md := appState.MainDomain
+	ssl := appState.MainDomainSSL
+	mu.RUnlock()
+	hookURL := projectWebhookURL(p, md, ssl)
+
+	client := &http.Client{Timeout: 12 * time.Second}
+	listURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/hooks", owner, repo)
+	req, _ := http.NewRequest(http.MethodGet, listURL, nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+	if resp.StatusCode < 300 {
+		var hooks []struct {
+			Config struct {
+				URL string `json:"url"`
+			} `json:"config"`
+		}
+		if json.Unmarshal(raw, &hooks) == nil {
+			for _, h := range hooks {
+				if h.Config.URL == hookURL {
+					return nil
+				}
+			}
+		}
+	}
+
+	payload := map[string]any{
+		"name":   "web",
+		"active": true,
+		"events": []string{"push"},
+		"config": map[string]any{
+			"url":          hookURL,
+			"content_type": "json",
+			"insecure_ssl": "0",
+		},
+	}
+	b, _ := json.Marshal(payload)
+	postReq, _ := http.NewRequest(http.MethodPost, listURL, bytes.NewReader(b))
+	postReq.Header.Set("Authorization", "Bearer "+tok)
+	postReq.Header.Set("Accept", "application/vnd.github+json")
+	postReq.Header.Set("Content-Type", "application/json")
+	postResp, err := client.Do(postReq)
+	if err != nil {
+		return err
+	}
+	defer postResp.Body.Close()
+	if postResp.StatusCode >= 300 {
+		errBody, _ := io.ReadAll(io.LimitReader(postResp.Body, 1<<16))
+		return fmt.Errorf("GitHub hook HTTP %d: %s", postResp.StatusCode, strings.TrimSpace(string(errBody)))
+	}
+	return nil
+}
+
+func autoRegisterProjectWebhook(p Project) {
+	mu.RLock()
+	auto := appState.GitHub.AutoWebhook
+	mu.RUnlock()
+	if !auto || readGitHubToken() == "" {
+		return
+	}
+	_ = ensureGitHubWebhook(p)
+}
+
+func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		mu.RLock()
+		cfg := appState.GitHub
+		mu.RUnlock()
+		normalizeGitHubConfig(&cfg)
+		writeJSON(w, http.StatusOK, map[string]any{"github": cfg})
+
+	case http.MethodPost:
+		var body struct {
+			Token       string `json:"token"`
+			AutoWebhook *bool  `json:"autoWebhook"`
+			SyncAll     bool   `json:"syncAll"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+			return
+		}
+		if t := strings.TrimSpace(body.Token); t != "" {
+			if err := os.WriteFile(githubTokenFile, []byte(t), 0o600); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+		}
+		mu.Lock()
+		if body.AutoWebhook != nil {
+			appState.GitHub.AutoWebhook = *body.AutoWebhook
+		}
+		normalizeGitHubConfig(&appState.GitHub)
+		cfg := appState.GitHub
+		projs := append([]Project(nil), appState.Projects...)
+		_ = saveStateLocked()
+		mu.Unlock()
+
+		synced := 0
+		var errs []string
+		if body.SyncAll && cfg.TokenSet {
+			for _, p := range projs {
+				if err := ensureGitHubWebhook(p); err != nil {
+					errs = append(errs, p.ID+": "+err.Error())
+				} else {
+					synced++
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"github": cfg,
+			"synced": synced,
+			"errors": errs,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}

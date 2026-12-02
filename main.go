@@ -90,6 +90,7 @@ func loadState() {
 	} else {
 		normalizeGroqAIConfig(&appState.GroqAI)
 	}
+	normalizeGitHubConfig(&appState.GitHub)
 	changed := false
 	for i := range appState.Projects {
 		if strings.TrimSpace(appState.Projects[i].Role) == "" {
@@ -368,6 +369,7 @@ func main() {
 		mainDomainSSL := appState.MainDomainSSL
 		dnsAutoSnap := appState.DNSAuto
 		groqSnap := appState.GroqAI
+		ghSnap := appState.GitHub
 		mu.RUnlock()
 
 		healthSnaps := checkAllProjectsHealth(projsSnapshot)
@@ -446,6 +448,7 @@ func main() {
 			"security":           getSecuritySnapshot(),
 			"dnsAuto":            dnsAutoSnap,
 			"groqAi":             groqSnap,
+			"github":             ghSnap,
 		})
 	}))
 
@@ -546,6 +549,7 @@ func main() {
 				_ = syncCaddyfile(projs)
 			}
 			go autoProvisionProjectDNS(p.ID)
+			go autoRegisterProjectWebhook(p)
 			writeJSON(w, 201, map[string]any{"project": p})
 
 		case http.MethodPatch:
@@ -1153,6 +1157,7 @@ func main() {
 	mux.HandleFunc("/api/ai/models", requireAuth(handleAIModels))
 	mux.HandleFunc("/api/ai/chat", requireAuth(handleAIChat))
 	mux.HandleFunc("/api/ai/autofix", requireAuth(handleAIAutoFix))
+	mux.HandleFunc("/api/github/config", requireAuth(handleGitHubConfig))
 	mux.HandleFunc("/api/security", requireAuth(handleSecurityConfig))
 	mux.HandleFunc("/api/security/block", requireAuth(handleSecurityBlock))
 	mux.HandleFunc("/api/security/cloudflare", requireAuth(handleSecurityCloudflare))

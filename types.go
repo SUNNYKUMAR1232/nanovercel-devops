@@ -82,6 +82,11 @@ type GroqAIConfig struct {
 	Model    string `json:"model,omitempty"`
 }
 
+type GitHubConfig struct {
+	TokenSet    bool `json:"tokenSet,omitempty"`
+	AutoWebhook bool `json:"autoWebhook"`
+}
+
 type State struct {
 	Projects      []Project          `json:"projects"`
 	Deployments   []DeploymentRecord `json:"deployments"`
@@ -91,6 +96,7 @@ type State struct {
 	Security      SecurityConfig     `json:"security"`
 	DNSAuto       DNSAutoConfig      `json:"dnsAuto"`
 	GroqAI        GroqAIConfig       `json:"groqAi"`
+	GitHub        GitHubConfig       `json:"github"`
 }
 
 type SystemMetrics struct {
