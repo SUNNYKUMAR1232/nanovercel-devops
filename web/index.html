@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NanoVercel — EC2 DevOps Host Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: Inter, system-ui, -apple-system, sans-serif; background: #09090b; color: #fafafa; }
+    .card { background: #111114; border: 1px solid #27272a; border-radius: 14px; }
+    .btn-primary { background: #5C1FD0; color: #fff; }
+    .btn-primary:hover { background: #4b18b0; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <div id="login-view" class="hidden min-h-screen flex items-center justify-center p-4">
+    <div class="card w-full max-w-md p-8 space-y-6">
+      <div>
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-[#5C1FD0]/20 text-[#BA8CEE] border border-[#5C1FD0]/40">
+          NanoVercel DevOps Host Engine
+        </div>
+        <h1 class="mt-3 text-2xl font-bold tracking-tight">Sign in to EC2 Control Plane</h1>
+        <p class="mt-1 text-sm text-zinc-400">Zero-SSH deployments, auto-heal watchdog, live SSE logs, and PostgreSQL backups.</p>
+      </div>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Admin Password</label>
+          <input id="login-password" type="password" required placeholder="Enter NanoVercel password"
+            class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#5C1FD0]" />
+        </div>
+        <p id="login-error" class="hidden text-xs text-rose-400"></p>
+        <button type="submit" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold transition">Unlock DevOps Engine</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="app-view" class="hidden">
+    <header class="sticky top-0 z-20 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div class="h-8 w-8 rounded-lg bg-gradient-to-br from-[#BA8CEE] via-[#5C1FD0] to-[#2F1AA3] flex items-center justify-center font-bold text-sm">NV</div>
+          <div>
+            <div class="font-semibold text-sm leading-tight">NanoVercel DevOps Engine</div>
+            <div id="host-sub" class="text-[11px] text-zinc-400">EC2 Free-Tier Host</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="openNewProjectModal()" class="btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold">+ New Project</button>
+          <button onclick="cleanStorage()" class="px-3 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800 text-emerald-300">Clean Storage</button>
+          <button onclick="refreshAll()" class="px-3 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Refresh</button>
+          <button onclick="logout()" class="px-3 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-white">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <!-- Host Telemetry & Sparklines -->
+      <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="card p-4">
+          <div class="text-xs text-zinc-400">RAM (908 MiB Free Tier)</div>
+          <div id="m-mem" class="mt-1 text-lg font-bold">--</div>
+          <div class="mt-2 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+            <div id="m-mem-bar" class="h-full bg-[#5C1FD0] transition-all" style="width:0%"></div>
+          </div>
+          <svg id="spark-mem" viewBox="0 0 120 26" class="mt-2 w-full h-6"></svg>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-zinc-400">CPU Load (1m / 5m / 15m)</div>
+          <div id="m-load" class="mt-1 text-lg font-bold">--</div>
+          <div id="m-swap" class="mt-1 text-[11px] text-zinc-400">Swap: --</div>
+          <svg id="spark-load" viewBox="0 0 120 26" class="mt-2 w-full h-6"></svg>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-zinc-400">Root Disk (/)</div>
+          <div id="m-disk" class="mt-1 text-lg font-bold">--</div>
+          <div id="m-disk-avail" class="mt-1 text-[11px] text-zinc-400">Available: --</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-zinc-400">Core Services</div>
+          <div id="m-services" class="mt-2 flex flex-col gap-1 text-xs">--</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs text-zinc-400">EC2 Uptime</div>
+          <div id="m-uptime" class="mt-1 text-lg font-bold">--</div>
+          <div class="mt-1 text-[11px] text-emerald-400">Watchdog active (15s)</div>
+        </div>
+      </section>
+
+      <!-- Projects -->
+      <section class="space-y-3">
+        <h2 class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Hosted Applications</h2>
+        <div id="projects-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- Deployments + Live SSE Console -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="card p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">Deployments &amp; Rollbacks</h3>
+            <span class="text-xs text-zinc-400">Inspect log or rollback commit</span>
+          </div>
+          <div id="deployments-list" class="space-y-2 max-h-80 overflow-y-auto text-xs"></div>
+        </div>
+        <div class="card p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 id="log-title" class="text-sm font-semibold">Live Console / SSE Logs</h3>
+            <div class="flex items-center gap-2">
+              <span id="log-status" class="text-xs text-zinc-400">Ready</span>
+              <button onclick="stopStream()" class="text-[11px] px-2 py-0.5 rounded border border-zinc-700 hover:bg-zinc-800">Stop Stream</button>
+            </div>
+          </div>
+          <pre id="log-output" class="bg-black/80 border border-zinc-800 rounded-lg p-3 text-[11px] text-zinc-300 h-80 overflow-auto whitespace-pre-wrap font-mono">Select a project's "Live Stream", "Logs", or "Deploy" button.</pre>
+        </div>
+      </section>
+
+      <!-- Postgres Backups + Disk Breakdown + Watchdog Incidents -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="card p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">PostgreSQL Backups</h3>
+            <button onclick="createBackup()" class="btn-primary px-2.5 py-1 rounded text-xs font-semibold">+ Backup Now</button>
+          </div>
+          <div id="pg-dbs" class="text-xs text-zinc-400"></div>
+          <div id="pg-backups" class="space-y-1.5 max-h-48 overflow-y-auto text-xs"></div>
+        </div>
+        <div class="card p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">Storage Breakdown</h3>
+            <span class="text-xs text-zinc-400">Top directories</span>
+          </div>
+          <div id="disk-breakdown" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+        </div>
+        <div class="card p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">Watchdog &amp; Auto-Heal Log</h3>
+            <span class="text-xs text-zinc-400">Self-healing events</span>
+          </div>
+          <div id="incidents-list" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Env Modal -->
+  <div id="env-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="card w-full max-w-lg p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold">Environment Variables (<span id="env-project-name"></span>)</h3>
+        <button onclick="closeEnvModal()" class="text-zinc-400 hover:text-white text-sm">Close</button>
+      </div>
+      <textarea id="env-textarea" rows="10" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 p-3 font-mono text-xs text-zinc-200"></textarea>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeEnvModal()" class="px-3.5 py-2 rounded-lg text-xs border border-zinc-700">Cancel</button>
+        <button onclick="saveEnvModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-semibold">Save &amp; Restart</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Domain Modal -->
+  <div id="host-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="card w-full max-w-md p-6 space-y-4">
+      <h3 class="font-semibold">Domain &amp; SSL Routing (Caddy)</h3>
+      <input id="host-input" placeholder="e.g. app.yourdomain.com or 3-107-163-227.sslip.io" class="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-white" />
+      <p class="text-[11px] text-zinc-400">Point your DNS A record to EC2 IP; Caddy provisions Let's Encrypt HTTPS automatically when ports 80/443 are open.</p>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeHostModal()" class="px-3.5 py-2 rounded-lg text-xs border border-zinc-700">Cancel</button>
+        <button onclick="saveHostModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-semibold">Apply Route</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Project Modal -->
+  <div id="new-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="card w-full max-w-lg p-6 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-semibold">Deploy New GitHub Project</h3>
+        <button onclick="closeNewProjectModal()" class="text-zinc-400 hover:text-white text-sm">Close</button>
+      </div>
+      <form id="new-project-form" class="space-y-3 text-xs">
+        <select name="stack" onchange="applyStackPreset(this.value)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2">
+          <option value="nextjs-standalone">Next.js (Standalone Compressed)</option>
+          <option value="node">Node.js / Express</option>
+          <option value="python">Python FastAPI / Uvicorn</option>
+          <option value="go">Go Binary</option>
+          <option value="static">Static HTML Site</option>
+        </select>
+        <input name="name" required placeholder="Project name (e.g. portfolio-api)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+        <input name="repoUrl" required placeholder="GitHub Repo URL (https://github.com/user/repo.git)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+        <div class="grid grid-cols-2 gap-2">
+          <input name="branch" value="main" placeholder="Branch" class="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+          <input name="port" type="number" value="3001" placeholder="Port" class="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+        </div>
+        <input name="host" placeholder="Domain/Host (optional, e.g. app.3-107-163-227.sslip.io)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+        <input id="np-build" name="buildCmd" placeholder="Build command (auto-filled by preset)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+        <input id="np-start" name="startCmd" placeholder="Start command (auto-filled by preset)" class="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2" />
+        <label class="flex items-center gap-2 text-zinc-300"><input type="checkbox" name="autoHeal" checked /> Enable Watchdog Auto-Heal</label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeNewProjectModal()" class="px-3.5 py-2 rounded-lg border border-zinc-700">Cancel</button>
+          <button type="submit" class="btn-primary px-4 py-2 rounded-lg font-semibold">Create Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const BASE = window.location.pathname.startsWith('/_deploy') ? '/_deploy' : '';
+    let stateCache = { projects: [], deployments: [] };
+    let activeEnvProjectId = null;
+    let activeHostProjectId = null;
+    let logSource = null;
+
+    async function api(path, opts = {}) {
+      const res = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+      if (res.status === 401) { showLogin(); throw new Error('Unauthorized'); }
+      return res.json();
+    }
+    function showLogin() { document.getElementById('login-view').classList.remove('hidden'); document.getElementById('app-view').classList.add('hidden'); }
+    function showApp() { document.getElementById('login-view').classList.add('hidden'); document.getElementById('app-view').classList.remove('hidden'); }
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('login-error'); errEl.classList.add('hidden');
+      const res = await fetch(BASE + '/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: document.getElementById('login-password').value })
+      });
+      if (!res.ok) { errEl.textContent = 'Incorrect password.'; errEl.classList.remove('hidden'); return; }
+      showApp(); refreshAll();
+    });
+
+    async function logout() { stopStream(); await fetch(BASE + '/api/auth/logout', { method: 'POST' }); showLogin(); }
+
+    function renderSparkline(elId, values, maxVal, stroke) {
+      const svg = document.getElementById(elId);
+      if (!values || values.length < 2) { svg.innerHTML = ''; return; }
+      const w = 120, h = 26;
+      const pts = values.map((v, i) => {
+        const x = (i / (values.length - 1)) * w;
+        const y = h - Math.min(1, Math.max(0, v / (maxVal || 1))) * (h - 4) - 2;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      svg.innerHTML = `<polyline fill="none" stroke="${stroke}" stroke-width="1.8" points="${pts}" />`;
+    }
+
+    async function refreshAll() {
+      try {
+        const data = await api('/api/metrics');
+        stateCache = data;
+        const m = data.metrics;
+        document.getElementById('host-sub').textContent = `${m.hostname} • Load ${m.loadAvg}`;
+        document.getElementById('m-mem').textContent = `${m.memUsedMB} / ${m.memTotalMB} MiB (${m.memPercent.toFixed(0)}%)`;
+        document.getElementById('m-mem-bar').style.width = `${Math.min(100, m.memPercent).toFixed(0)}%`;
+        document.getElementById('m-load').textContent = m.loadAvg || '--';
+        document.getElementById('m-swap').textContent = `Swap: ${m.swapUsedMB} / ${m.swapTotalMB} MiB`;
+        document.getElementById('m-disk').textContent = `${m.diskUsed} / ${m.diskTotal} (${m.diskPercent})`;
+        document.getElementById('m-disk-avail').textContent = `Available: ${m.diskAvail}`;
+        document.getElementById('m-uptime').textContent = m.uptime || '--';
+        document.getElementById('m-services').innerHTML = `
+          <span class="${m.postgresUp ? 'text-emerald-400' : 'text-rose-400'}">● PostgreSQL: ${m.postgresUp ? 'active' : 'down'}</span>
+          <span class="${m.caddyUp ? 'text-emerald-400' : 'text-rose-400'}">● Caddy TLS/Proxy: ${m.caddyUp ? 'active' : 'down'}</span>`;
+
+        const hist = data.history || [];
+        renderSparkline('spark-mem', hist.map(x => x.mem), 100, '#BA8CEE');
+        renderSparkline('spark-load', hist.map(x => x.load), 2.0, '#34d399');
+
+        renderProjects(data.projects || []);
+        renderDeployments(data.deployments || []);
+        renderPostgres(data.postgres || {});
+        renderDisk(data.diskBreakdown || []);
+        renderIncidents(data.incidents || []);
+      } catch (e) {}
+    }
+
+    function renderProjects(projects) {
+      const grid = document.getElementById('projects-grid');
+      if (!projects.length) { grid.innerHTML = `<div class="card p-6 text-sm text-zinc-400">No projects yet.</div>`; return; }
+      grid.innerHTML = projects.map(p => {
+        const up = p.serviceState === 'active' && p.httpCode >= 200 && p.httpCode < 400;
+        const badge = up
+          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">LIVE • ${p.httpCode} (${p.latencyMs}ms)</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">${esc(p.serviceState)} • HTTP ${p.httpCode || '0'}</span>`;
+        const webhookUrl = `${window.location.origin}${BASE}/api/webhook/${encodeURIComponent(p.id)}?key=${encodeURIComponent(p.webhookKey)}`;
+        return `
+          <div class="card p-5 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="font-semibold text-base">${esc(p.name)}</h3>
+                  ${badge}
+                  <button onclick="toggleAutoHeal('${esc(p.id)}', ${!p.autoHeal})" class="px-2 py-0.5 rounded text-[10px] border ${p.autoHeal ? 'border-emerald-500/40 text-emerald-300' : 'border-zinc-700 text-zinc-400'}">Auto-Heal: ${p.autoHeal ? 'ON' : 'OFF'}</button>
+                </div>
+                <div class="mt-1 text-xs text-zinc-400 break-all">${esc(p.repoUrl)} (${esc(p.branch)})</div>
+                <div class="mt-1 text-xs text-zinc-500">Port ${p.port} • Domain: <span class="text-zinc-300">${esc(p.host || 'default IP')}</span> • Commit: <span class="font-mono text-zinc-300">${esc(p.lastCommit || 'initial')}</span></div>
+              </div>
+              <button onclick="deleteProjectUI('${esc(p.id)}')" class="text-xs text-rose-400 hover:underline shrink-0">Delete</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="runAction('${esc(p.id)}','deploy')" class="btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold">Deploy Now</button>
+              <button onclick="runAction('${esc(p.id)}','restart')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Restart</button>
+              <button onclick="runAction('${esc(p.id)}','stop')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Stop</button>
+              <button onclick="startStream('${esc(p.id)}','${esc(p.name)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-[#5C1FD0]/60 text-[#BA8CEE] hover:bg-[#5C1FD0]/15">Live Stream</button>
+              <button onclick="fetchLogs('${esc(p.id)}','${esc(p.name)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Logs</button>
+              <button onclick="openEnvModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Env Vars</button>
+              <button onclick="openHostModal('${esc(p.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">Domain</button>
+              <button onclick="runAction('${esc(p.id)}','db-seed')" class="px-2.5 py-1.5 rounded-lg text-xs border border-zinc-700 hover:bg-zinc-800">DB Push &amp; Seed</button>
+            </div>
+            <div class="pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-500 break-all">Webhook: <code class="text-zinc-300">${esc(webhookUrl)}</code></div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderDeployments(deps) {
+      const el = document.getElementById('deployments-list');
+      if (!deps.length) { el.innerHTML = `<div class="text-zinc-500">No deployments yet.</div>`; return; }
+      el.innerHTML = deps.map((d, idx) => `
+        <div class="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800 flex items-center justify-between gap-2">
+          <button onclick="showDeployLog(${idx})" class="text-left flex-1">
+            <span class="font-semibold text-zinc-200">${esc(d.projectId)}</span>
+            <span class="ml-2 font-mono text-zinc-400">${esc(d.commit || '--')}</span>
+            <span class="ml-2 text-zinc-500">${esc(d.trigger)}</span>
+          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            ${d.commit ? `<button onclick="rollback('${esc(d.projectId)}','${esc(d.commit)}')" class="px-2 py-0.5 rounded border border-zinc-700 hover:bg-zinc-800 text-[10px] text-zinc-300">Rollback</button>` : ''}
+            <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${d.status === 'ready' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${esc(d.status)}</span>
+          </div>
+        </div>`).join('');
+    }
+
+    function renderPostgres(pg) {
+      const dbs = pg.databases || [];
+      document.getElementById('pg-dbs').innerHTML = dbs.map(d => `<span class="mr-3">● <strong class="text-zinc-200">${esc(d.name)}</strong> (${esc(d.size)})</span>`).join('') || 'No databases';
+      const backups = pg.backups || [];
+      document.getElementById('pg-backups').innerHTML = backups.map(b => `
+        <div class="flex items-center justify-between p-2 rounded bg-zinc-900/70 border border-zinc-800">
+          <div><div class="font-mono text-zinc-200">${esc(b.name)}</div><div class="text-[10px] text-zinc-500">${esc(b.size)}</div></div>
+          <a href="${BASE}/api/backups/download?name=${encodeURIComponent(b.name)}" class="text-[#BA8CEE] hover:underline">Download</a>
+        </div>`).join('') || '<div class="text-zinc-500">No snapshots yet. Click + Backup Now.</div>';
+    }
+
+    function renderDisk(entries) {
+      document.getElementById('disk-breakdown').innerHTML = entries.map(e => `
+        <div class="flex items-center justify-between p-2 rounded bg-zinc-900/70 border border-zinc-800">
+          <span class="font-mono text-zinc-300 truncate mr-2">${esc(e.path)}</span>
+          <span class="font-semibold text-zinc-100 shrink-0">${esc(e.Size || e.size)}</span>
+        </div>`).join('') || '<div class="text-zinc-500">No entries.</div>';
+    }
+
+    function renderIncidents(incs) {
+      document.getElementById('incidents-list').innerHTML = incs.map(i => `
+        <div class="p-2 rounded bg-zinc-900/70 border border-zinc-800">
+          <div class="text-amber-300 font-semibold">${esc(i.projectId)} — ${esc(i.action)}</div>
+          <div class="text-zinc-400">${esc(i.message)}</div>
+          <div class="text-[10px] text-zinc-500">${esc(i.timestamp)}</div>
+        </div>`).join('') || '<div class="text-emerald-400">All systems healthy — zero incidents.</div>';
+    }
+
+    function showDeployLog(idx) {
+      stopStream();
+      const d = (stateCache.deployments || [])[idx]; if (!d) return;
+      document.getElementById('log-title').textContent = `Deployment ${d.id} (${d.projectId})`;
+      document.getElementById('log-status').textContent = d.status;
+      document.getElementById('log-output').textContent = d.log || '(empty log)';
+    }
+
+    async function runAction(projectId, action, commit = '') {
+      stopStream();
+      document.getElementById('log-title').textContent = `${action.toUpperCase()} — ${projectId}`;
+      document.getElementById('log-status').textContent = 'Running...';
+      document.getElementById('log-output').textContent = `Executing ${action} on EC2...`;
+      const res = await api('/api/projects/action', { method: 'POST', body: JSON.stringify({ projectId, action, commit }) });
+      if (res.deployment) {
+        document.getElementById('log-status').textContent = res.deployment.status;
+        document.getElementById('log-output').textContent = res.deployment.log;
+      } else {
+        document.getElementById('log-status').textContent = res.ok ? 'Done' : 'Error';
+        document.getElementById('log-output').textContent = res.output || JSON.stringify(res, null, 2);
+      }
+      refreshAll();
+    }
+
+    function rollback(projectId, commit) {
+      if (confirm(`Rollback ${projectId} to commit ${commit}?`)) runAction(projectId, 'rollback', commit);
+    }
+
+    async function toggleAutoHeal(projectId, autoHeal) {
+      await api('/api/projects', { method: 'PATCH', body: JSON.stringify({ projectId, autoHeal }) });
+      refreshAll();
+    }
+
+    async function deleteProjectUI(projectId) {
+      if (!confirm(`Delete ${projectId}, stop its systemd service, and remove its app folder?`)) return;
+      await api(`/api/projects?projectId=${encodeURIComponent(projectId)}`, { method: 'DELETE' });
+      refreshAll();
+    }
+
+    async function fetchLogs(projectId, name) {
+      stopStream();
+      document.getElementById('log-title').textContent = `Logs — ${name}`;
+      document.getElementById('log-status').textContent = 'Snapshot';
+      const data = await api(`/api/projects/logs?projectId=${encodeURIComponent(projectId)}`);
+      document.getElementById('log-output').textContent = data.logs || '(no logs)';
+    }
+
+    function startStream(projectId, name) {
+      stopStream();
+      const outEl = document.getElementById('log-output');
+      outEl.textContent = '';
+      document.getElementById('log-title').textContent = `Live SSE — ${name}`;
+      document.getElementById('log-status').textContent = 'Streaming ●';
+      logSource = new EventSource(`${BASE}/api/projects/logs/stream?projectId=${encodeURIComponent(projectId)}`);
+      logSource.onmessage = (ev) => {
+        outEl.textContent += ev.data + '\n';
+        outEl.scrollTop = outEl.scrollHeight;
+      };
+      logSource.onerror = () => { document.getElementById('log-status').textContent = 'Disconnected'; };
+    }
+
+    function stopStream() {
+      if (logSource) { logSource.close(); logSource = null; document.getElementById('log-status').textContent = 'Stopped'; }
+    }
+
+    async function createBackup() {
+      document.getElementById('log-title').textContent = 'PostgreSQL Snapshot';
+      document.getElementById('log-status').textContent = 'Dumping...';
+      const res = await api('/api/backups/create', { method: 'POST', body: JSON.stringify({ database: 'buildemics_directory' }) });
+      document.getElementById('log-status').textContent = res.backup ? 'Saved' : 'Error';
+      document.getElementById('log-output').textContent = JSON.stringify(res, null, 2);
+      refreshAll();
+    }
+
+    async function cleanStorage() {
+      stopStream();
+      document.getElementById('log-title').textContent = 'Storage Cleanup';
+      document.getElementById('log-status').textContent = 'Cleaning...';
+      const res = await api('/api/system/cleanup', { method: 'POST' });
+      document.getElementById('log-status').textContent = 'Cleaned';
+      document.getElementById('log-output').textContent = res.output || 'Cleanup complete.';
+      refreshAll();
+    }
+
+    function openEnvModal(projectId) {
+      const p = (stateCache.projects || []).find(x => x.id === projectId); if (!p) return;
+      activeEnvProjectId = projectId;
+      document.getElementById('env-project-name').textContent = p.name;
+      document.getElementById('env-textarea').value = Object.entries(p.envVars || {}).map(([k, v]) => `${k}=${v}`).join('\n');
+      document.getElementById('env-modal').classList.remove('hidden');
+    }
+    function closeEnvModal() { document.getElementById('env-modal').classList.add('hidden'); }
+    async function saveEnvModal() {
+      const envVars = {};
+      for (const line of document.getElementById('env-textarea').value.split(/\r?\n/)) {
+        const idx = line.indexOf('=');
+        if (idx > 0) envVars[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+      await api('/api/projects/env', { method: 'PUT', body: JSON.stringify({ projectId: activeEnvProjectId, envVars }) });
+      closeEnvModal(); refreshAll();
+    }
+
+    function openHostModal(projectId) {
+      const p = (stateCache.projects || []).find(x => x.id === projectId); if (!p) return;
+      activeHostProjectId = projectId;
+      document.getElementById('host-input').value = p.host || '';
+      document.getElementById('host-modal').classList.remove('hidden');
+    }
+    function closeHostModal() { document.getElementById('host-modal').classList.add('hidden'); }
+    async function saveHostModal() {
+      const host = document.getElementById('host-input').value.trim();
+      await api(`/api/projects?clearHost=${host ? '0' : '1'}`, { method: 'PATCH', body: JSON.stringify({ projectId: activeHostProjectId, host }) });
+      closeHostModal(); refreshAll();
+    }
+
+    function applyStackPreset(stack) {
+      const b = document.getElementById('np-build'), s = document.getElementById('np-start');
+      if (stack === 'nextjs-standalone') {
+        b.value = 'npm install --no-audit --no-fund && npx prisma generate && npm run build && cp -r .next/static .next/standalone/.next/static && rm -rf node_modules .next/cache';
+        s.value = 'HOSTNAME=127.0.0.1 node .next/standalone/server.js';
+      } else if (stack === 'python') {
+        b.value = 'python3 -m venv .venv && .venv/bin/pip install -r requirements.txt';
+        s.value = '.venv/bin/uvicorn main:app --host 127.0.0.1 --port 3001';
+      } else if (stack === 'go') {
+        b.value = "go build -ldflags='-s -w' -o app .";
+        s.value = './app';
+      } else if (stack === 'static') {
+        b.value = '';
+        s.value = 'python3 -m http.server 3001 --bind 127.0.0.1';
+      } else {
+        b.value = 'npm install --no-audit --no-fund && npm run build && npm prune --omit=dev';
+        s.value = 'npm run start';
+      }
+    }
+    function openNewProjectModal() { applyStackPreset('nextjs-standalone'); document.getElementById('new-modal').classList.remove('hidden'); }
+    function closeNewProjectModal() { document.getElementById('new-modal').classList.add('hidden'); }
+
+    document.getElementById('new-project-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      await api('/api/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          stack: fd.get('stack'),
+          name: fd.get('name'),
+          repoUrl: fd.get('repoUrl'),
+          branch: fd.get('branch') || 'main',
+          port: Number(fd.get('port')) || 3001,
+          host: fd.get('host') || '',
+          buildCmd: fd.get('buildCmd'),
+          startCmd: fd.get('startCmd'),
+          autoHeal: fd.get('autoHeal') === 'on'
+        })
+      });
+      closeNewProjectModal(); refreshAll();
+    });
+
+    (async () => {
+      const me = await fetch(BASE + '/api/auth/me').then(r => r.json());
+      if (me.authenticated) { showApp(); refreshAll(); } else { showLogin(); }
+      setInterval(() => { if (!document.getElementById('app-view').classList.contains('hidden')) refreshAll(); }, 5000);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+package main
+
+type Project struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Stack       string            `json:"stack"` // nextjs-standalone | node | python | go | static
+	RepoURL     string            `json:"repoUrl"`
+	Branch      string            `json:"branch"`
+	AppDir      string            `json:"appDir"`
+	Port        int               `json:"port"`
+	BuildCmd    string            `json:"buildCmd"`
+	StartCmd    string            `json:"startCmd"`
+	Host        string            `json:"host"`
+	ServiceName string            `json:"serviceName"`
+	HealthPath  string            `json:"healthPath"`
+	EnvVars     map[string]string `json:"envVars"`
+	LastCommit  string            `json:"lastCommit"`
+	LastStatus  string            `json:"lastStatus"`
+	LastDeploy  string            `json:"lastDeploy"`
+	WebhookKey  string            `json:"webhookKey"`
+	AutoHeal    bool              `json:"autoHeal"`
+}
+
+type DeploymentRecord struct {
+	ID         string `json:"id"`
+	ProjectID  string `json:"projectId"`
+	Status     string `json:"status"`
+	StartedAt  string `json:"startedAt"`
+	FinishedAt string `json:"finishedAt"`
+	Commit     string `json:"commit"`
+	Trigger    string `json:"trigger"`
+	Log        string `json:"log"`
+}
+
+type IncidentRecord struct {
+	Timestamp string `json:"timestamp"`
+	ProjectID string `json:"projectId"`
+	Message   string `json:"message"`
+	Action    string `json:"action"`
+}
+
+type State struct {
+	Projects    []Project          `json:"projects"`
+	Deployments []DeploymentRecord `json:"deployments"`
+	Incidents   []IncidentRecord   `json:"incidents"`
+}
+
+type SystemMetrics struct {
+	Hostname     string  `json:"hostname"`
+	Uptime       string  `json:"uptime"`
+	LoadAvg      string  `json:"loadAvg"`
+	Load1m       float64 `json:"load1m"`
+	MemTotalMB   int64   `json:"memTotalMB"`
+	MemUsedMB    int64   `json:"memUsedMB"`
+	MemPercent   float64 `json:"memPercent"`
+	SwapTotalMB  int64   `json:"swapTotalMB"`
+	SwapUsedMB   int64   `json:"swapUsedMB"`
+	DiskTotal    string  `json:"diskTotal"`
+	DiskUsed     string  `json:"diskUsed"`
+	DiskAvail    string  `json:"diskAvail"`
+	DiskPercent  string  `json:"diskPercent"`
+	DiskPctNum   float64 `json:"diskPctNum"`
+	PostgresUp   bool    `json:"postgresUp"`
+	CaddyUp      bool    `json:"caddyUp"`
+	Timestamp    string  `json:"timestamp"`
+}
+
+type MetricSample struct {
+	Time       string  `json:"t"`
+	MemPercent float64 `json:"mem"`
+	Load1m     float64 `json:"load"`
+}
+
+type BackupInfo struct {
+	Name      string `json:"name"`
+	Size      string `json:"size"`
+	CreatedAt string `json:"createdAt"`
+}
+
+type DiskEntry struct {
+	Path string `json:"path"`
+	Size string `json:"size"`
+}
