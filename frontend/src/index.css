@@ -133,6 +133,67 @@ body {
   overflow-wrap: anywhere;
 }
 
+.nv-responsive-record-list {
+  display: none;
+}
+
+.nv-responsive-loading {
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+}
+
+.nv-responsive-record {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--nv-glass-border);
+  border-radius: 12px;
+  background: rgba(96, 165, 250, 0.035);
+}
+
+.nv-responsive-record-heading,
+.nv-responsive-record-meta {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nv-responsive-record-heading {
+  justify-content: space-between;
+}
+
+.nv-responsive-record-copy {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nv-responsive-record-title,
+.nv-responsive-record-url {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.nv-responsive-record-meta {
+  margin-top: 8px;
+  align-items: center;
+}
+
+.nv-responsive-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px !important;
+  margin-top: 10px;
+}
+
+.nv-responsive-record-actions .ant-space-item {
+  margin-inline-end: 0 !important;
+}
+
 .ant-layout-sider,
 .ant-layout-header {
   background: var(--nv-glass-nav) !important;
@@ -523,6 +584,20 @@ body {
     padding: 16px;
   }
 
+  .nv-page-container .ant-card-head-wrapper {
+    min-width: 0;
+  }
+
+  .nv-page-container .ant-card-head-title {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .nv-page-container .ant-card-head-title .ant-space {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
   .nv-page-container .ant-input,
   .nv-page-container .ant-input-affix-wrapper,
   .nv-page-container .ant-select,
@@ -549,10 +624,53 @@ body {
   }
 }
 
+@media (max-width: 991px) {
+  .nv-app-layout > .nv-sider {
+    display: none !important;
+  }
+
+  .nv-responsive-desktop-table {
+    display: none;
+  }
+
+  .nv-responsive-record-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .nv-page-container .ant-card-head-wrapper {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .nv-page-container .ant-card-extra {
+    margin-inline-start: 0;
+  }
+}
+
 @media (max-width: 575px) {
   .nv-header-compact {
     gap: 4px 6px;
     padding: 8px 10px;
+  }
+
+  .nv-page-container .ant-space-item {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .nv-page-container .ant-space-item > .ant-btn {
+    height: auto;
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .nv-page-container .ant-space-item > .ant-btn > span:not(.anticon) {
+    overflow-wrap: anywhere;
   }
 
   .nv-header-compact .nv-header-title .ant-typography {

@@ -7,12 +7,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"embed"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -25,8 +24,8 @@ import (
 	"time"
 )
 
-//go:embed all:web/dist install.sh
-var webFS embed.FS
+//go:embed install.sh
+var installScript []byte
 
 var (
 	stateFile     = envOr("NANOVERCEL_STATE", "/var/lib/nanovercel/state.json")
@@ -59,6 +58,23 @@ func randomHex(nBytes int) string {
 	b := make([]byte, nBytes)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func resolveWebDir() (string, error) {
+	dir := strings.TrimSpace(os.Getenv("NANOVERCEL_WEB_DIR"))
+	if dir == "" {
+		executable, err := os.Executable()
+		if err != nil {
+			return "", fmt.Errorf("resolve executable path: %w", err)
+		}
+		dir = filepath.Join(filepath.Dir(executable), "frontend", "dist")
+	}
+
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve frontend directory: %w", err)
+	}
+	return absDir, nil
 }
 
 func loadState() {
@@ -285,8 +301,19 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	distFS, _ := fs.Sub(webFS, "web/dist")
-	distServer := http.FileServer(http.FS(distFS))
+	webDir, err := resolveWebDir()
+	if err != nil {
+		log.Fatalf("resolve frontend assets: %v", err)
+	}
+	indexPath := filepath.Join(webDir, "index.html")
+	indexInfo, err := os.Stat(indexPath)
+	if err != nil {
+		log.Fatalf("frontend index missing at %q: %v", indexPath, err)
+	}
+	if indexInfo.IsDir() {
+		log.Fatalf("frontend index path is a directory: %q", indexPath)
+	}
+	distServer := http.FileServer(http.Dir(webDir))
 
 	mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -298,13 +325,8 @@ func main() {
 	})
 
 	mux.HandleFunc("/install.sh", func(w http.ResponseWriter, r *http.Request) {
-		b, err := webFS.ReadFile("install.sh")
-		if err != nil {
-			http.Error(w, "Installer missing", 404)
-			return
-		}
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-		_, _ = w.Write(b)
+		_, _ = w.Write(installScript)
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -312,8 +334,9 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		b, err := webFS.ReadFile("web/dist/index.html")
+		b, err := os.ReadFile(indexPath)
 		if err != nil {
+			log.Printf("read frontend index %q: %v", indexPath, err)
 			http.Error(w, "UI missing", 500)
 			return
 		}

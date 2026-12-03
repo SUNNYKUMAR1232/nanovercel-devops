@@ -16,7 +16,6 @@ import {
   Spin,
   Drawer,
   Badge,
-  Grid,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -51,6 +50,21 @@ import './index.css';
 
 const { Header, Sider, Content } = Layout;
 const { Title, Text } = Typography;
+
+const useMediaQuery = (query: string) => {
+  const [matches, setMatches] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(query).matches,
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(query);
+    const updateMatches = () => setMatches(mediaQuery.matches);
+    mediaQuery.addEventListener('change', updateMatches);
+    return () => mediaQuery.removeEventListener('change', updateMatches);
+  }, [query]);
+
+  return matches;
+};
 
 const darkTheme = {
   algorithm: theme.darkAlgorithm,
@@ -95,7 +109,8 @@ const App: React.FC = () => {
   const [machineModalOpen, setMachineModalOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isFirstSignup, setIsFirstSignup] = useState(false);
-  const screens = Grid.useBreakpoint();
+  const isCompact = useMediaQuery('(max-width: 991px)');
+  const isCompactHeader = useMediaQuery('(max-width: 1199px)');
 
   const [ghRepos, setGhRepos] = useState<Array<{ name: string; full_name: string; clone_url: string; default_branch: string; language: string }>>([]);
 
@@ -361,8 +376,6 @@ const App: React.FC = () => {
   }
 
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
-  const isCompact = !screens.lg;
-  const isCompactHeader = !screens.xl;
   const navigationItems = [
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
     { key: 'projects', icon: <ProjectOutlined />, label: `Projects (${projects.length})` },
@@ -385,7 +398,7 @@ const App: React.FC = () => {
   return (
     <ConfigProvider theme={darkTheme}>
       <Layout className="nv-app-layout">
-        {screens.lg && (
+        {!isCompact && (
           <Sider width={240} className="nv-sider" style={{ borderRight: '1px solid rgba(96, 165, 250, 0.1)' }}>
             <div style={{ padding: '20px 16px', textAlign: 'center' }}>
               <img src="/favicon.svg" alt="" width="36" height="36" style={{ display: 'block', margin: '0 auto 8px' }} />

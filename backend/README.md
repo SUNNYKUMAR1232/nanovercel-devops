@@ -13,7 +13,7 @@ A single-binary Go (`<15 MB` RAM) Vercel-like DevOps Host Engine built specifica
 | [metrics.go](metrics.go) | `/proc` telemetry, 60-sample history ring buffer, HTTP latency probe, 15s auto-heal watchdog & daily storage cleanup |
 | [deployer.go](deployer.go) | Git clone/pull/rollback, `.env` sync, `systemd` unit generation, Caddy reverse proxy & SSL reload, post-deploy cache pruning |
 | [postgres_ops.go](postgres_ops.go) | PostgreSQL database inspection and gzipped `pg_dump` snapshot engine (10-backup retention) |
-| [web/index.html](web/index.html) | Embedded dark-mode DevOps dashboard with SVG sparklines, SSE live log viewer, rollback controls, domain editor, and stack presets |
+| [../frontend/](../frontend/) | React + Vite dashboard source; production builds are served from `frontend/dist` |
 
 ---
 
@@ -75,11 +75,18 @@ Paste this into **any coding agent** (Antigravity, Claude Code, Cursor, Codex):
 ## Build & Run
 
 ```bash
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o nanovercel-linux .
+cd ../frontend && npm ci && npm run build
+cd ../backend
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o ../nanovercel-linux .
+cd ..
+NANOVERCEL_WEB_DIR=frontend/dist ./nanovercel-linux
 ```
+
+`NANOVERCEL_WEB_DIR` selects the external frontend build directory. By default, NanoVercel looks for `frontend/dist` next to its executable. The VPS installer builds the frontend and installs it at `/var/lib/nanovercel/web`.
 
 Environment variables (`/etc/systemd/system/nanovercel.service`):
 - `NANOVERCEL_ADDR` (default `127.0.0.1:9090`)
 - `NANOVERCEL_PUBLIC_IP` (default `3.107.163.227`)
 - `NANOVERCEL_PASSWORD` (admin dashboard password)
 - `NANOVERCEL_STATE` (default `/var/lib/nanovercel/state.json`)
+- `NANOVERCEL_WEB_DIR` (default `frontend/dist` next to the executable)

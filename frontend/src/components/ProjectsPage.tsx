@@ -74,6 +74,71 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     }
   };
 
+  const renderProjectStatus = (project: Project) => {
+    const isLive = (project.serviceState === 'active' || project.stack === 'frontend-static') && project.httpCode === 200;
+    const color = isLive ? 'green' : project.serviceState === 'active' ? 'gold' : 'red';
+    const label = isLive ? `LIVE · ${project.httpCode}` : (project.serviceState || 'inactive').toUpperCase();
+    return <Tag color={color}>{label}</Tag>;
+  };
+
+  const renderProjectActions = (record: Project) => (
+    <Space className="nv-responsive-record-actions" wrap>
+      <Button size="small" type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
+        Deploy
+      </Button>
+      <Button size="small" icon={<HistoryOutlined />} onClick={() => setHistoryProject(record)}>
+        History
+      </Button>
+      <Button size="small" icon={<ReloadOutlined />} onClick={() => onAction(record.id, 'restart')}>
+        Restart
+      </Button>
+      <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
+        Logs
+      </Button>
+      <Popconfirm
+        title={`Stop ${record.name}?`}
+        description="This will stop the running service."
+        onConfirm={() => onAction(record.id, 'stop')}
+        okText="Stop"
+        okButtonProps={{ danger: true }}
+      >
+        <Button size="small" danger icon={<StopOutlined />}>
+          Stop
+        </Button>
+      </Popconfirm>
+    </Space>
+  );
+
+  const renderDeploymentActions = (deployment: DeploymentRecord) => {
+    const project = projectMap.get(deployment.projectId);
+    const isCurrent =
+      project?.lastCommit &&
+      deployment.commit &&
+      project.lastCommit === deployment.commit &&
+      deployment.status === 'success';
+
+    return (
+      <Space className="nv-responsive-record-actions" wrap>
+        <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(deployment)}>
+          Build Log
+        </Button>
+        {deployment.commit && (
+          <Popconfirm
+            title={`Rollback ${project?.name || 'project'} to ${deployment.commit.slice(0, 8)}?`}
+            description="This checks out that commit, rebuilds, and restarts the service."
+            onConfirm={() => onAction(deployment.projectId, 'rollback', deployment.commit)}
+            okText="Rollback"
+            disabled={Boolean(isCurrent)}
+          >
+            <Button size="small" icon={<RollbackOutlined />} disabled={Boolean(isCurrent)}>
+              {isCurrent ? 'Current' : 'Rollback'}
+            </Button>
+          </Popconfirm>
+        )}
+      </Space>
+    );
+  };
+
   const columns = [
     {
       title: 'Project',
@@ -109,43 +174,12 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     {
       title: 'Status',
       key: 'status',
-      render: (_: unknown, r: Project) => {
-        const isLive = (r.serviceState === 'active' || r.stack === 'frontend-static') && r.httpCode === 200;
-        const color = isLive ? 'green' : r.serviceState === 'active' ? 'gold' : 'red';
-        const label = isLive ? `LIVE · ${r.httpCode}` : (r.serviceState || 'inactive').toUpperCase();
-        return <Tag color={color}>{label}</Tag>;
-      },
+      render: (_: unknown, project: Project) => renderProjectStatus(project),
     },
     {
       title: 'Actions',
       key: 'actions',
-      render: (_: unknown, record: Project) => (
-        <Space wrap>
-          <Button size="small" type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
-            Deploy
-          </Button>
-          <Button size="small" icon={<HistoryOutlined />} onClick={() => setHistoryProject(record)}>
-            History
-          </Button>
-          <Button size="small" icon={<ReloadOutlined />} onClick={() => onAction(record.id, 'restart')}>
-            Restart
-          </Button>
-          <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
-            Logs
-          </Button>
-          <Popconfirm
-            title={`Stop ${record.name}?`}
-            description="This will stop the running service."
-            onConfirm={() => onAction(record.id, 'stop')}
-            okText="Stop"
-            okButtonProps={{ danger: true }}
-          >
-            <Button size="small" danger icon={<StopOutlined />}>
-              Stop
-            </Button>
-          </Popconfirm>
-        </Space>
-      ),
+      render: (_: unknown, record: Project) => renderProjectActions(record),
     },
   ];
 
@@ -194,34 +228,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     {
       title: 'Rollback / Log',
       key: 'actions',
-      render: (_: unknown, d: DeploymentRecord) => {
-        const proj = projectMap.get(d.projectId);
-        const isCurrent = proj?.lastCommit && d.commit && proj.lastCommit === d.commit && d.status === 'success';
-        return (
-          <Space>
-            <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(d)}>
-              Build Log
-            </Button>
-            {d.commit && (
-              <Popconfirm
-                title={`Rollback ${proj?.name || 'project'} to ${d.commit.slice(0, 8)}?`}
-                description="This checks out that commit, rebuilds, and restarts the service."
-                onConfirm={() => onAction(d.projectId, 'rollback', d.commit)}
-                okText="Rollback"
-                disabled={Boolean(isCurrent)}
-              >
-                <Button
-                  size="small"
-                  icon={<RollbackOutlined />}
-                  disabled={Boolean(isCurrent)}
-                >
-                  {isCurrent ? 'Current' : 'Rollback'}
-                </Button>
-              </Popconfirm>
-            )}
-          </Space>
-        );
-      },
+      render: (_: unknown, deployment: DeploymentRecord) => renderDeploymentActions(deployment),
     },
   ];
 
@@ -249,7 +256,45 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           </Space>
         }
       >
+        <div className="nv-responsive-record-list">
+          {loading ? (
+            <div className="nv-responsive-loading"><Spin size="small" /></div>
+          ) : filtered.length > 0 ? (
+            filtered.map((project) => (
+              <article className="nv-responsive-record" key={project.id}>
+                <div className="nv-responsive-record-heading">
+                  <div className="nv-responsive-record-copy">
+                    <Text strong className="nv-responsive-record-title">{project.name}</Text>
+                    <Text type="secondary">
+                      {project.stack || 'node'} · :{project.port || '--'}
+                      {project.lastCommit ? ` · ${project.lastCommit}` : ''}
+                    </Text>
+                  </div>
+                  {renderProjectStatus(project)}
+                </div>
+                <div className="nv-responsive-record-meta">
+                  <Tag>{project.branch || 'main'}</Tag>
+                  {project.publicUrl ? (
+                    <a className="nv-responsive-record-url" href={project.publicUrl} target="_blank" rel="noreferrer">
+                      <LinkOutlined /> {project.publicUrl}
+                    </a>
+                  ) : (
+                    <Text type="secondary">No public URL</Text>
+                  )}
+                </div>
+                {renderProjectActions(project)}
+              </article>
+            ))
+          ) : (
+            <Empty description="No projects deployed yet">
+              <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
+                Deploy Your First Project
+              </Button>
+            </Empty>
+          )}
+        </div>
         <Table
+          className="nv-responsive-desktop-table"
           rowKey="id"
           loading={loading}
           dataSource={filtered}
@@ -277,8 +322,44 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           </Space>
         }
       >
+        <div className="nv-responsive-record-list">
+          {loading ? (
+            <div className="nv-responsive-loading"><Spin size="small" /></div>
+          ) : deployments.length > 0 ? (
+            deployments.map((deployment) => (
+              <article className="nv-responsive-record" key={deployment.id}>
+                <div className="nv-responsive-record-heading">
+                  <Text strong className="nv-responsive-record-title">
+                    {projectMap.get(deployment.projectId)?.name || deployment.projectId}
+                  </Text>
+                  <Tag color={deployStatusColor(deployment.status)}>
+                    {deployment.status === 'running' && deployment.stage
+                      ? `${deployment.status} (${deployment.stage})`
+                      : deployment.status}
+                  </Tag>
+                </div>
+                <div className="nv-responsive-record-meta">
+                  {deployment.commit ? (
+                    <Tag color="blue">{deployment.commit.slice(0, 8)}</Tag>
+                  ) : (
+                    <Text type="secondary">No commit</Text>
+                  )}
+                  <Tag>{deployment.trigger || 'manual'}</Tag>
+                  <Text type="secondary">
+                    {deployment.startedAt ? new Date(deployment.startedAt).toLocaleString() : '--'}
+                  </Text>
+                </div>
+                {renderDeploymentActions(deployment)}
+              </article>
+            ))
+          ) : (
+            <Empty description="No deployments recorded yet" />
+          )}
+        </div>
         <Table
+          className="nv-responsive-desktop-table"
           rowKey="id"
+          loading={loading}
           dataSource={deployments}
           columns={renderDeployColumns(true)}
           pagination={{ pageSize: 6, hideOnSinglePage: true }}

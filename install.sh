@@ -30,7 +30,7 @@ echo "=== [2/7] Installing Git, PostgreSQL, Caddy, and Go ==="
 apt-get update -y
 apt-get install -y curl ca-certificates gnupg git openssl postgresql postgresql-contrib caddy golang-go
 
-if ! command -v node >/dev/null 2>&1; then
+if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 12) || (major === 20 && minor >= 19) ? 0 : 1)' >/dev/null 2>&1; then
   echo "=== [3/7] Installing Node.js 22 LTS ==="
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y nodejs
@@ -44,10 +44,13 @@ if ! command -v cloudflared >/dev/null 2>&1; then
   rm -f /tmp/cloudflared.deb
 fi
 
-echo "=== [5/7] Building NanoVercel binary from source ==="
+echo "=== [5/7] Building frontend assets and NanoVercel binary ==="
 TMP_SRC="/tmp/nanovercel-src-$$"
 git clone --depth 1 "$REPO_URL" "$TMP_SRC"
-(cd "$TMP_SRC" && CGO_ENABLED=0 go build -ldflags="-s -w" -o /usr/local/bin/nanovercel .)
+(cd "$TMP_SRC/frontend" && npm ci --no-audit --no-fund && npm run build)
+mkdir -p /var/lib/nanovercel/web
+cp -a "$TMP_SRC/frontend/dist/." /var/lib/nanovercel/web/
+(cd "$TMP_SRC/backend" && CGO_ENABLED=0 go build -ldflags="-s -w" -o /usr/local/bin/nanovercel .)
 rm -rf "$TMP_SRC" /root/go /root/.cache/go-build
 
 mkdir -p /home/"$APP_USER"/apps /var/lib/nanovercel /var/lib/nanovercel/backups /var/www/nanovercel
@@ -82,6 +85,7 @@ Type=simple
 Environment=NANOVERCEL_ADDR=127.0.0.1:9090
 Environment=NANOVERCEL_PUBLIC_IP=${PUBLIC_IP}
 Environment=NANOVERCEL_PASSWORD=${ADMIN_PW}
+Environment=NANOVERCEL_WEB_DIR=/var/lib/nanovercel/web
 ExecStart=/usr/local/bin/nanovercel
 Restart=always
 RestartSec=3

@@ -88,6 +88,8 @@ Then run:
 ./nanovercel
 ```
 
+The control plane serves its built UI from `frontend/dist`; the setup scripts build it alongside the backend. Set `NANOVERCEL_WEB_DIR` when the UI build is stored elsewhere.
+
 ### Windows (PowerShell)
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
