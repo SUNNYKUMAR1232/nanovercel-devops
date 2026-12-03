@@ -101,11 +101,6 @@ EnvironmentFile=/etc/nanovercel/machine-agent.env
 ExecStart=/usr/bin/python3 /usr/local/bin/nanovercel-machine-agent.py
 Restart=always
 RestartSec=10
-NoNewPrivileges=true
-ProtectSystem=full
-ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/etc/caddy /etc/nanovercel/apps /etc/systemd/system /var/lib/nanovercel /usr/local/bin/nanovercel-machine-agent.py
 
 [Install]
 WantedBy=multi-user.target
