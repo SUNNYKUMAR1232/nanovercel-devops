@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { fetchWithCache, getCached, invalidateCache } from './cache';
 import {
   Layout,
   Menu,
@@ -83,23 +84,22 @@ const App: React.FC = () => {
     }
   };
 
-  const fetchDashboardData = async () => {
-    setLoading(true);
+  const fetchDashboardData = async (force = false) => {
+    const cachedProj = getCached<any>('projects');
+    const cachedMet = getCached<any>('metrics');
+    if (cachedProj) setProjects(Array.isArray(cachedProj) ? cachedProj : cachedProj.projects || []);
+    if (cachedMet) setMetrics(cachedMet);
+    if (!cachedProj && !cachedMet) setLoading(true);
     try {
-      const [projRes, metRes] = await Promise.all([
-        fetch('/api/projects'),
-        fetch('/api/metrics'),
+      const ttl = force ? 0 : 15000;
+      const [data, m] = await Promise.all([
+        fetchWithCache<any>('projects', '/api/projects', ttl),
+        fetchWithCache<any>('metrics', '/api/metrics', ttl),
       ]);
-      if (projRes.ok) {
-        const data = await projRes.json();
-        setProjects(Array.isArray(data) ? data : data.projects || []);
-      }
-      if (metRes.ok) {
-        const m = await metRes.json();
-        setMetrics(m);
-      }
+      setProjects(Array.isArray(data) ? data : data.projects || []);
+      setMetrics(m);
     } catch {
-      message.error('Failed to load dashboard data');
+      if (!cachedProj) message.error('Failed to load dashboard data');
     } finally {
       setLoading(false);
     }
@@ -130,6 +130,7 @@ const App: React.FC = () => {
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    invalidateCache();
     setAuthenticated(false);
   };
 
