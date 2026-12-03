@@ -257,11 +257,13 @@ func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	_ = saveStateLocked()
 	mu.Unlock()
 
+	isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	http.SetCookie(w, &http.Cookie{
 		Name:     "nv_session",
 		Value:    signSession("github"),
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isHTTPS,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   7 * 24 * 3600,
 	})

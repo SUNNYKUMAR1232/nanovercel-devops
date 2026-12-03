@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -335,7 +336,7 @@ func main() {
 			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 			return
 		}
-		if body.Password != adminPassword {
+		if subtle.ConstantTimeCompare([]byte(body.Password), []byte(adminPassword)) != 1 {
 			fails := recordLoginFailure(ip, secCfg)
 			recordSecurityEvent(ip, "/api/auth/login", "failed_login")
 			if fails >= secCfg.LoginMaxAttempts {
@@ -346,11 +347,13 @@ func main() {
 			return
 		}
 		clearLoginFailures(ip)
+		isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 		http.SetCookie(w, &http.Cookie{
 			Name:     "nv_session",
 			Value:    signSession("admin"),
 			Path:     "/",
 			HttpOnly: true,
+			Secure:   isHTTPS,
 			SameSite: http.SameSiteLaxMode,
 			MaxAge:   7 * 24 * 3600,
 		})
@@ -1201,7 +1204,7 @@ func main() {
 		mu.RLock()
 		var matched *Project
 		for _, p := range appState.Projects {
-			if p.ID == id && p.WebhookKey == key {
+			if p.ID == id && subtle.ConstantTimeCompare([]byte(p.WebhookKey), []byte(key)) == 1 {
 				cp := p
 				matched = &cp
 				break

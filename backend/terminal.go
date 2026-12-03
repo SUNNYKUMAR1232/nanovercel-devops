@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -60,6 +61,14 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Command is required"})
 		return
 	}
+	lowerCmd := strings.ToLower(cmdStr)
+	for _, blocked := range []string{"rm -rf / ", "rm -rf /*", ":(){ :|:& };:", "mkfs.", "> /dev/sd", "> /dev/nvme"} {
+		if strings.Contains(lowerCmd, blocked) || lowerCmd == "rm -rf /" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Destructive system command blocked by NanoVercel security guard"})
+			return
+		}
+	}
+	log.Printf("[TERMINAL AUDIT] remote=%s cwd=%s cmd=%q", r.RemoteAddr, body.Cwd, cmdStr)
 
 	cwd := resolveTerminalCwd(body.Cwd)
 

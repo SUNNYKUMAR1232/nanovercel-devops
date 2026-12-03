@@ -411,6 +411,8 @@ func syncCaddyfile(projects []Project) error {
 		sb.WriteString("\t\tX-Frame-Options \"SAMEORIGIN\"\n")
 		sb.WriteString("\t\tReferrer-Policy \"strict-origin-when-cross-origin\"\n")
 		sb.WriteString("\t\tPermissions-Policy \"camera=(), microphone=(), geolocation=()\"\n")
+		sb.WriteString("\t\tCross-Origin-Opener-Policy \"same-origin\"\n")
+		sb.WriteString("\t\tContent-Security-Policy \"frame-ancestors 'self'\"\n")
 		sb.WriteString("\t\t-Server\n")
 		sb.WriteString("\t}\n")
 		sb.WriteString("}\n\n")

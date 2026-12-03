@@ -47,6 +47,8 @@ var secEngine = struct {
 	mu           sync.Mutex
 	buckets      map[string]*ipBucket
 	loginFails   map[string]*loginTracker
+	abuseHits    map[string]int
+	autoBans     map[string]time.Time
 	events       []SecurityEvent
 	totalAllowed uint64
 	totalBlocked uint64
@@ -54,6 +56,8 @@ var secEngine = struct {
 }{
 	buckets:     make(map[string]*ipBucket),
 	loginFails:  make(map[string]*loginTracker),
+	abuseHits:   make(map[string]int),
+	autoBans:    make(map[string]time.Time),
 	events:      make([]SecurityEvent, 0, 40),
 	lastCleanup: time.Now(),
 }
@@ -204,7 +208,17 @@ func allowRateLimit(ip string, cfg SecurityConfig) (allowed bool, remaining int,
 				delete(secEngine.loginFails, k)
 			}
 		}
+		for k, exp := range secEngine.autoBans {
+			if now.After(exp) {
+				delete(secEngine.autoBans, k)
+				delete(secEngine.abuseHits, k)
+			}
+		}
 		secEngine.lastCleanup = now
+	}
+
+	if exp, banned := secEngine.autoBans[ip]; banned && now.Before(exp) {
+		return false, 0, int(exp.Sub(now).Seconds()) + 1
 	}
 
 	b, ok := secEngine.buckets[ip]
@@ -225,6 +239,10 @@ func allowRateLimit(ip string, cfg SecurityConfig) (allowed bool, remaining int,
 		ra := int(need) + 1
 		if ra < 1 {
 			ra = 1
+		}
+		secEngine.abuseHits[ip]++
+		if secEngine.abuseHits[ip] >= 6 {
+			secEngine.autoBans[ip] = now.Add(30 * time.Minute)
 		}
 		return false, 0, ra
 	}
@@ -293,6 +311,9 @@ func withSecurityMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'")
 		}
 
 		ip := extractClientIP(r, cfg.TrustCloudflare)
@@ -300,6 +321,23 @@ func withSecurityMiddleware(next http.Handler) http.Handler {
 			recordSecurityEvent(ip, r.URL.Path, "ip_blocklist")
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Access denied by NanoVercel IP blocklist"})
 			return
+		}
+
+		// CSRF Origin guard for state-changing cookie-authenticated browser requests.
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete) &&
+			!strings.HasPrefix(r.URL.Path, "/api/webhook/") {
+			if orig := strings.TrimSpace(r.Header.Get("Origin")); orig != "" {
+				origHost := strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(orig), "https://"), "http://")
+				if idx := strings.IndexAny(origHost, "/"); idx != -1 {
+					origHost = origHost[:idx]
+				}
+				if origHost != "" && !strings.EqualFold(origHost, r.Host) {
+					recordSecurityEvent(ip, r.URL.Path, "csrf_origin_mismatch")
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": "Cross-origin request blocked"})
+					return
+				}
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 		}
 
 		// Rate limit API and webhook paths; never throttle static UI assets or SSE log streams.
@@ -443,6 +481,8 @@ func handleSecurityBlock(w http.ResponseWriter, r *http.Request) {
 	if body.Action == "clear_lockouts" {
 		secEngine.mu.Lock()
 		secEngine.loginFails = make(map[string]*loginTracker)
+		secEngine.autoBans = make(map[string]time.Time)
+		secEngine.abuseHits = make(map[string]int)
 		secEngine.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "security": getSecuritySnapshot()})
 		return
