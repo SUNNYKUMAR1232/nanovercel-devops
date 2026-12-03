@@ -50,13 +50,14 @@ func readGroqAPIKey() string {
 }
 
 type AIAction struct {
-	Action    string `json:"action"`
-	ProjectID string `json:"projectId"`
-	RepoURL   string `json:"repoUrl,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Stack     string `json:"stack,omitempty"`
-	Port      int    `json:"port,omitempty"`
-	Label     string `json:"label"`
+	Action    string            `json:"action"`
+	ProjectID string            `json:"projectId"`
+	RepoURL   string            `json:"repoUrl,omitempty"`
+	Name      string            `json:"name,omitempty"`
+	Stack     string            `json:"stack,omitempty"`
+	Port      int               `json:"port,omitempty"`
+	EnvVars   map[string]string `json:"envVars,omitempty"`
+	Label     string            `json:"label"`
 }
 
 func buildNanoVercelContextSummary() string {
@@ -194,7 +195,7 @@ Always respond in valid JSON with this exact schema:
 {
   "answer": "Concise, actionable answer.",
   "actions": [
-    {"action": "restart_project|deploy_project|create_and_deploy_project|fix_git_safe_dir|sync_caddy|cleanup_storage|sync_autodns|clear_lockouts", "projectId": "optional-id", "repoUrl": "for create_and_deploy_project", "name": "optional-name", "stack": "nextjs|node|python|go|frontend-static", "label": "Short button label"}
+    {"action": "restart_project|deploy_project|create_and_deploy_project|set_env_and_deploy|fix_git_safe_dir|sync_caddy|cleanup_storage|sync_autodns|clear_lockouts", "projectId": "optional-id", "repoUrl": "for create_and_deploy_project", "name": "optional-name", "stack": "nextjs|node|python|go|frontend-static", "envVars": {"KEY": "VALUE"}, "label": "Short button label"}
   ]
 }
 If the user asks to deploy a GitHub repo URL that is not yet in Projects, include a "create_and_deploy_project" action.`
@@ -387,6 +388,40 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		secEngine.loginFails = make(map[string]*loginTracker)
 		secEngine.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Cleared login lockouts"})
+
+	case "set_env_and_deploy":
+		mu.Lock()
+		idx := -1
+		for i, p := range appState.Projects {
+			if p.ID == body.ProjectID {
+				idx = i
+				break
+			}
+		}
+		if idx == -1 {
+			mu.Unlock()
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
+			return
+		}
+		if appState.Projects[idx].EnvVars == nil {
+			appState.Projects[idx].EnvVars = map[string]string{}
+		}
+		for k, v := range body.EnvVars {
+			appState.Projects[idx].EnvVars[k] = v
+		}
+		_ = saveStateLocked()
+		mu.Unlock()
+		rec, err := startAsyncDeploy(body.ProjectID, "ai-env-fix", "")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"deploymentId": rec.ID,
+			"projectId":    body.ProjectID,
+			"message":      fmt.Sprintf("Updated env vars on %s & started deploy %s", body.ProjectID, rec.ID),
+		})
 
 	case "fix_git_safe_dir":
 		if out, err := exec.Command("git", "config", "--system", "--add", "safe.directory", "*").CombinedOutput(); err != nil {
