@@ -158,13 +158,72 @@ func handleAIConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type ChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+var validAIActions = map[string]bool{
+	"restart_project":           true,
+	"deploy_project":            true,
+	"create_and_deploy_project": true,
+	"set_env_and_deploy":        true,
+	"fix_git_safe_dir":          true,
+	"sync_caddy":                true,
+	"cleanup_storage":           true,
+	"sync_autodns":              true,
+	"clear_lockouts":            true,
+}
+
+func sanitizeAIActions(actions []AIAction) []AIAction {
+	if len(actions) == 0 {
+		return []AIAction{}
+	}
+	out := make([]AIAction, 0, len(actions))
+	for _, a := range actions {
+		act := strings.TrimSpace(a.Action)
+		if !validAIActions[act] {
+			continue
+		}
+		a.Action = act
+		if strings.TrimSpace(a.Label) == "" {
+			a.Label = strings.ReplaceAll(act, "_", " ")
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+func extractChatJSON(content string) (string, []AIAction) {
+	trimmed := strings.TrimSpace(content)
+	if strings.HasPrefix(trimmed, "```") {
+		if idx := strings.Index(trimmed, "\n"); idx != -1 {
+			trimmed = trimmed[idx+1:]
+		}
+		if end := strings.LastIndex(trimmed, "```"); end != -1 {
+			trimmed = trimmed[:end]
+		}
+		trimmed = strings.TrimSpace(trimmed)
+	}
+	var parsed struct {
+		Answer  string     `json:"answer"`
+		Actions []AIAction `json:"actions"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return content, []AIAction{}
+	}
+	return parsed.Answer, sanitizeAIActions(parsed.Actions)
+}
+
 func handleAIChat(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var body struct {
-		Prompt string `json:"prompt"`
+		Prompt  string        `json:"prompt"`
+		History []ChatMessage `json:"history,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Prompt) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Prompt is required"})
@@ -201,6 +260,20 @@ Always respond in valid JSON with this exact schema:
 If the user asks to deploy a GitHub repo URL that is not yet in Projects, include a "create_and_deploy_project" action.`
 
 	ctxSummary := buildNanoVercelContextSummary()
+	ragDocs := RetrieveRelevantDocs(body.Prompt, 3)
+	ragContext, ragSources := formatRAGContext(ragDocs)
+	userContent := "LIVE SERVER STATE:\n" + ctxSummary
+	if ragContext != "" {
+		userContent += "\n" + ragContext
+	}
+	userContent += "\nUSER QUESTION:\n" + body.Prompt
+
+	// Trim history to last 6 messages for token efficiency
+	hist := body.History
+	if len(hist) > 6 {
+		hist = hist[len(hist)-6:]
+	}
+
 	endpoint := "https://api.groq.com/openai/v1/chat/completions"
 	if provider == "openai" {
 		endpoint = "https://api.openai.com/v1/chat/completions"
@@ -211,13 +284,20 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 	client := &http.Client{Timeout: 25 * time.Second}
 
 	if provider == "anthropic" {
+		antMsgs := make([]map[string]string, 0, len(hist)+1)
+		for _, h := range hist {
+			role := strings.ToLower(strings.TrimSpace(h.Role))
+			if (role == "user" || role == "assistant") && strings.TrimSpace(h.Content) != "" {
+				antMsgs = append(antMsgs, map[string]string{"role": role, "content": h.Content})
+			}
+		}
+		antMsgs = append(antMsgs, map[string]string{"role": "user", "content": userContent})
+
 		reqPayload := map[string]any{
 			"model":      model,
 			"max_tokens": 1024,
 			"system":     sysPrompt,
-			"messages": []map[string]string{
-				{"role": "user", "content": "LIVE SERVER STATE:\n" + ctxSummary + "\nUSER QUESTION:\n" + body.Prompt},
-			},
+			"messages":   antMsgs,
 		}
 		b, _ := json.Marshal(reqPayload)
 		req, _ := http.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(b))
@@ -245,18 +325,26 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Invalid Anthropic response"})
 			return
 		}
-		content := strings.TrimSpace(antResp.Content[0].Text)
-		var parsed struct {
-			Answer  string     `json:"answer"`
-			Actions []AIAction `json:"actions"`
-		}
-		if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-			parsed.Answer = content
-			parsed.Actions = []AIAction{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"answer": parsed.Answer, "actions": parsed.Actions, "model": provider + "/" + model})
+		answer, actions := extractChatJSON(antResp.Content[0].Text)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"answer":     answer,
+			"actions":    actions,
+			"model":      provider + "/" + model,
+			"ragSources": ragSources,
+			"latencyMs":  time.Since(start).Milliseconds(),
+		})
 		return
 	}
+
+	msgs := make([]map[string]string, 0, len(hist)+2)
+	msgs = append(msgs, map[string]string{"role": "system", "content": sysPrompt})
+	for _, h := range hist {
+		role := strings.ToLower(strings.TrimSpace(h.Role))
+		if (role == "user" || role == "assistant") && strings.TrimSpace(h.Content) != "" {
+			msgs = append(msgs, map[string]string{"role": role, "content": h.Content})
+		}
+	}
+	msgs = append(msgs, map[string]string{"role": "user", "content": userContent})
 
 	reqPayload := map[string]any{
 		"model":       model,
@@ -264,10 +352,7 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 		"response_format": map[string]string{
 			"type": "json_object",
 		},
-		"messages": []map[string]string{
-			{"role": "system", "content": sysPrompt},
-			{"role": "user", "content": "LIVE SERVER STATE:\n" + ctxSummary + "\nUSER QUESTION:\n" + body.Prompt},
-		},
+		"messages": msgs,
 	}
 
 	b, _ := json.Marshal(reqPayload)
@@ -299,19 +384,13 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 		return
 	}
 
-	content := strings.TrimSpace(groqResp.Choices[0].Message.Content)
-	var parsed struct {
-		Answer  string     `json:"answer"`
-		Actions []AIAction `json:"actions"`
-	}
-	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-		parsed.Answer = content
-		parsed.Actions = []AIAction{}
-	}
+	answer, actions := extractChatJSON(groqResp.Choices[0].Message.Content)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"answer":  parsed.Answer,
-		"actions": parsed.Actions,
-		"model":   model,
+		"answer":     answer,
+		"actions":    actions,
+		"model":      model,
+		"ragSources": ragSources,
+		"latencyMs":  time.Since(start).Milliseconds(),
 	})
 }
 
