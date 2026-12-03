@@ -4,16 +4,21 @@ A single-binary Go (`<15 MB` RAM) Vercel-like DevOps Host Engine built specifica
 
 ---
 
-## Architecture
+## Project Structure & Architecture
 
-| File | Responsibility |
+- **`backend/`** — Go backend (`go.mod`, `main.go`, `deployer.go`, `metrics.go`, `postgres_ops.go`, `security.go`, `domains.go`, `dns_auto.go`, `github_auto.go`, `groq_ai.go`, `rag.go`, `terminal.go`, `tunnel.go`, `types.go`)
+- **`frontend/`** — React + TypeScript + Vite + Ant Design (`antd`) dashboard
+- **`setup.sh`** — One-command setup for Linux / macOS
+- **`setup.ps1`** — One-command setup for Windows (PowerShell)
+
+| Component | Responsibility |
 | :--- | :--- |
-| [main.go](main.go) | HTTP router, HMAC cookie auth, SSE log streaming, backup/cleanup endpoints, GitHub webhook receiver |
-| [types.go](types.go) | Project, Deployment, Incident, Backup, and Telemetry structs |
-| [metrics.go](metrics.go) | `/proc` telemetry, 60-sample history ring buffer, HTTP latency probe, 15s auto-heal watchdog & daily storage cleanup |
-| [deployer.go](deployer.go) | Git clone/pull/rollback, `.env` sync, `systemd` unit generation, Caddy reverse proxy & SSL reload, post-deploy cache pruning |
-| [postgres_ops.go](postgres_ops.go) | PostgreSQL database inspection and gzipped `pg_dump` snapshot engine (10-backup retention) |
-| [web/index.html](web/index.html) | Embedded dark-mode DevOps dashboard with SVG sparklines, SSE live log viewer, rollback controls, domain editor, and stack presets |
+| [backend/main.go](backend/main.go) | HTTP router, HMAC cookie auth, SSE log streaming, backup/cleanup endpoints, GitHub webhook receiver |
+| [backend/types.go](backend/types.go) | Project, Deployment, Incident, Backup, and Telemetry structs |
+| [backend/metrics.go](backend/metrics.go) | `/proc` telemetry, 60-sample history ring buffer, HTTP latency probe, 15s auto-heal watchdog & daily storage cleanup |
+| [backend/deployer.go](backend/deployer.go) | Git clone/pull/rollback, `.env` sync, `systemd` unit generation, Caddy reverse proxy & SSL reload, post-deploy cache pruning |
+| [backend/postgres_ops.go](backend/postgres_ops.go) | PostgreSQL database inspection and gzipped `pg_dump` snapshot engine (10-backup retention) |
+| [frontend/src/App.tsx](frontend/src/App.tsx) | React + Ant Design DevOps dashboard (Overview, Projects, Domains, AI Assistant, Security) |
 
 ---
 
@@ -72,10 +77,37 @@ Paste this into **any coding agent** (Antigravity, Claude Code, Cursor, Codex):
 
 ---
 
+## One-Command Local Setup (Any Machine)
+
+### Linux / macOS
+```bash
+chmod +x setup.sh && ./setup.sh
+```
+Then run:
+```bash
+./nanovercel
+```
+
+### Windows (PowerShell)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+Then run:
+```powershell
+.\nanovercel.exe
+```
+
+### Development Mode
+- **Backend:** `cd backend && go run .`
+- **Frontend (React + Ant Design):** `cd frontend && npm run dev`
+
+---
+
 ## Build & Run
 
 ```bash
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o nanovercel-linux .
+cd backend
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o ../nanovercel-linux .
 ```
 
 Environment variables (`/etc/systemd/system/nanovercel.service`):
