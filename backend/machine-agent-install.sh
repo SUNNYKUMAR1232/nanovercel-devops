@@ -108,6 +108,17 @@ UNIT
 chown root:root /etc/systemd/system/nanovercel-machine-agent.service
 chmod 644 /etc/systemd/system/nanovercel-machine-agent.service
 
+if ! command -v caddy >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq && apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl >/dev/null 2>&1 || true
+    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg 2>/dev/null || true
+    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null 2>&1 || true
+    apt-get update -qq && apt-get install -y -qq caddy >/dev/null 2>&1 || true
+  fi
+fi
+mkdir -p /etc/caddy
+systemctl enable --now caddy >/dev/null 2>&1 || true
+
 systemctl daemon-reload
 systemctl enable nanovercel-machine-agent.service
 systemctl restart nanovercel-machine-agent.service
