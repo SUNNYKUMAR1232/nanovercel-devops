@@ -156,15 +156,15 @@
 
         <div class="flex items-center gap-2 shrink-0">
           <button type="button" onclick="openAIModal()" class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-300 border-emerald-500/25">
-            <span>⚡ Groq AI</span>
+            <span>⚡</span><span class="hidden md:inline">AI</span>
           </button>
-          <button type="button" onclick="openGitHubModal()" class="btn-secondary hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium">
-            <span>Connect GitHub</span>
+          <button type="button" onclick="openGitHubModal()" class="btn-secondary hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium">
+            <span>GitHub</span>
           </button>
-          <button type="button" onclick="openHostModal()" class="btn-secondary hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#a78bfa]">
-            <span>Connect Domain</span>
+          <button type="button" onclick="openHostModal()" class="btn-secondary hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#a78bfa]">
+            <span>Domains</span>
           </button>
-          <button type="button" onclick="openAgentModal()" class="btn-secondary hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium">
+          <button type="button" onclick="openAgentModal()" class="btn-secondary hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium">
             <span>Agent Setup</span>
           </button>
           <button type="button" onclick="openNewProjectModal()" class="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium">
@@ -1087,7 +1087,7 @@
             <div class="h-8 w-8 rounded-xl bg-gradient-to-br from-[#7c3aed] to-emerald-500 flex items-center justify-center text-white text-sm shrink-0">⚡</div>
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <h3 class="text-sm font-semibold text-white truncate">NanoVercel AI Assistant</h3>
+                <h3 class="text-sm font-semibold text-white">NanoVercel AI</h3>
                 <span id="ai-key-pill" class="hidden px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">Connected</span>
               </div>
               <p id="ai-active-badge" class="text-[11px] font-mono text-zinc-400 truncate">Not configured yet</p>
