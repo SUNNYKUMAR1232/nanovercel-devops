@@ -105,12 +105,25 @@ type TenantUser struct {
 	CreatedAt    string `json:"createdAt"`
 }
 
+type Machine struct {
+	ID         string `json:"id"`
+	TenantID   string `json:"tenantId"`
+	Name       string `json:"name"`
+	Provider   string `json:"provider"` // local | aws | oracle | vps
+	PublicIP   string `json:"publicIp,omitempty"`
+	AgentToken string `json:"agentToken,omitempty"`
+	Status     string `json:"status"` // pending | connected
+	LastSeen   string `json:"lastSeen,omitempty"`
+	CreatedAt  string `json:"createdAt"`
+}
+
 type State struct {
 	Projects      []Project          `json:"projects"`
 	Deployments   []DeploymentRecord `json:"deployments"`
 	Incidents     []IncidentRecord   `json:"incidents"`
 	Tenants       []Tenant           `json:"tenants,omitempty"`
 	Users         []TenantUser       `json:"users,omitempty"`
+	Machines      []Machine          `json:"machines,omitempty"`
 	MainDomain    string             `json:"mainDomain,omitempty"`
 	MainDomainSSL bool               `json:"mainDomainSsl,omitempty"`
 	Security      SecurityConfig     `json:"security"`

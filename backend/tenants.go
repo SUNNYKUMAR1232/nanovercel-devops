@@ -253,3 +253,141 @@ func handleTenantMembers(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+
+func machineInstallCommand(m Machine, host string) string {
+	base := "https://yupy.run.place"
+	if strings.TrimSpace(host) != "" {
+		base = "https://" + host
+	}
+	mode := "cloud"
+	if m.Provider == "local" {
+		mode = "local"
+	} else if m.Provider == "oracle" {
+		mode = "oracle"
+	}
+	return fmt.Sprintf("curl -sSL %s/install.sh | sudo bash -s -- --mode=%s --name=%q --token=%s", base, mode, m.Name, m.AgentToken)
+}
+
+func handleMachines(w http.ResponseWriter, r *http.Request) {
+	claims, ok := getRequestClaims(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		mu.RLock()
+		list := make([]map[string]any, 0)
+		for _, m := range appState.Machines {
+			if claims.TenantID == "default" || m.TenantID == claims.TenantID {
+				list = append(list, map[string]any{
+					"id":         m.ID,
+					"tenantId":   m.TenantID,
+					"name":       m.Name,
+					"provider":   m.Provider,
+					"publicIp":   m.PublicIP,
+					"status":     m.Status,
+					"lastSeen":   m.LastSeen,
+					"createdAt":  m.CreatedAt,
+					"installCmd": machineInstallCommand(m, appState.MainDomain),
+				})
+			}
+		}
+		mu.RUnlock()
+		writeJSON(w, http.StatusOK, map[string]any{"machines": list})
+
+	case http.MethodPost:
+		var body struct {
+			Name     string `json:"name"`
+			Provider string `json:"provider"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+			return
+		}
+		prov := strings.ToLower(strings.TrimSpace(body.Provider))
+		if prov != "local" && prov != "aws" && prov != "oracle" && prov != "vps" {
+			prov = "aws"
+		}
+		name := strings.TrimSpace(body.Name)
+		if name == "" {
+			name = prov + "-node"
+		}
+		m := Machine{
+			ID:         "m_" + randomHex(5),
+			TenantID:   claims.TenantID,
+			Name:       name,
+			Provider:   prov,
+			AgentToken: "nv_m_" + randomHex(12),
+			Status:     "pending",
+			CreatedAt:  time.Now().UTC().Format(time.RFC3339),
+		}
+		mu.Lock()
+		appState.Machines = append(appState.Machines, m)
+		md := appState.MainDomain
+		_ = saveStateLocked()
+		mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"ok":         true,
+			"machine":    m,
+			"installCmd": machineInstallCommand(m, md),
+		})
+
+	case http.MethodDelete:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		mu.Lock()
+		filtered := make([]Machine, 0, len(appState.Machines))
+		found := false
+		for _, m := range appState.Machines {
+			if m.ID == id && (claims.TenantID == "default" || m.TenantID == claims.TenantID) {
+				found = true
+				continue
+			}
+			filtered = append(filtered, m)
+		}
+		if found {
+			appState.Machines = filtered
+			_ = saveStateLocked()
+		}
+		mu.Unlock()
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Machine not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Token    string `json:"token"`
+		PublicIP string `json:"publicIp"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Token) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Token required"})
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i := range appState.Machines {
+		if subtle.ConstantTimeCompare([]byte(appState.Machines[i].AgentToken), []byte(strings.TrimSpace(body.Token))) == 1 {
+			appState.Machines[i].Status = "connected"
+			if strings.TrimSpace(body.PublicIP) != "" {
+				appState.Machines[i].PublicIP = strings.TrimSpace(body.PublicIP)
+			}
+			appState.Machines[i].LastSeen = time.Now().UTC().Format(time.RFC3339)
+			_ = saveStateLocked()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "machineId": appState.Machines[i].ID})
+			return
+		}
+	}
+	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid machine token"})
+}

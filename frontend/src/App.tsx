@@ -25,6 +25,7 @@ import {
   SafetyOutlined,
   CodeOutlined,
   GithubOutlined,
+  CloudServerOutlined,
   LogoutOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
@@ -35,6 +36,7 @@ import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
 import { SecurityPage } from './components/SecurityPage';
 import { TerminalPage } from './components/TerminalPage';
+import { ConnectMachineModal } from './components/ConnectMachineModal';
 import { fetchWithCache, getCached, invalidateCache } from './cache';
 import './index.css';
 
@@ -71,6 +73,8 @@ const App: React.FC = () => {
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({});
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [machineModalOpen, setMachineModalOpen] = useState(false);
+  const [isFirstSignup, setIsFirstSignup] = useState(false);
 
   const [ghRepos, setGhRepos] = useState<Array<{ name: string; full_name: string; clone_url: string; default_branch: string; language: string }>>([]);
 
@@ -141,6 +145,10 @@ const App: React.FC = () => {
         setAuthenticated(true);
         setUserEmail(data.user?.email || values.email || 'admin');
         setWorkspaceName(data.workspace || 'Primary Workspace');
+        if (authMode === 'register') {
+          setIsFirstSignup(true);
+          setMachineModalOpen(true);
+        }
         fetchDashboardData(true);
       } else {
         message.error(data.error || 'Authentication failed');
@@ -350,6 +358,15 @@ const App: React.FC = () => {
                   {workspaceName} ({userEmail})
                 </Text>
               )}
+              <Button
+                icon={<CloudServerOutlined />}
+                onClick={() => {
+                  setIsFirstSignup(false);
+                  setMachineModalOpen(true);
+                }}
+              >
+                Connect Machine
+              </Button>
               <Button icon={<ReloadOutlined />} onClick={() => fetchDashboardData(true)} loading={loading}>
                 Refresh
               </Button>
@@ -454,6 +471,12 @@ const App: React.FC = () => {
         >
           {logsLoading ? <Spin /> : <pre className="nv-logs-pre">{logsContent}</pre>}
         </Drawer>
+
+        <ConnectMachineModal
+          open={machineModalOpen}
+          isFirstTime={isFirstSignup}
+          onClose={() => setMachineModalOpen(false)}
+        />
       </Layout>
     </ConfigProvider>
   );
