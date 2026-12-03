@@ -25,6 +25,7 @@ import {
   SafetyOutlined,
   CodeOutlined,
   GithubOutlined,
+  GoogleOutlined,
   CloudServerOutlined,
   LogoutOutlined,
   ReloadOutlined,
@@ -292,6 +293,16 @@ const App: React.FC = () => {
               <Space direction="vertical" style={{ width: '100%' }}>
                 <Button type="primary" htmlType="submit" block size="large">
                   {authMode === 'register' ? 'Create Workspace' : 'Unlock Control Plane'}
+                </Button>
+                <Button
+                  block
+                  size="large"
+                  icon={<GoogleOutlined />}
+                  onClick={() => {
+                    window.location.href = '/api/auth/google';
+                  }}
+                >
+                  {authMode === 'register' ? 'Sign up with Google' : 'Continue with Google'}
                 </Button>
                 <Button
                   block

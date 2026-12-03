@@ -389,6 +389,8 @@ func main() {
 	})
 	mux.HandleFunc("/api/auth/github", handleGitHubOAuthStart)
 	mux.HandleFunc("/api/auth/github/callback", handleGitHubOAuthCallback)
+	mux.HandleFunc("/api/auth/google", handleGoogleOAuthStart)
+	mux.HandleFunc("/api/auth/google/callback", handleGoogleOAuthCallback)
 
 	mux.HandleFunc("/api/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		claims, authed := getRequestClaims(r)

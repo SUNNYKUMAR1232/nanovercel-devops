@@ -115,3 +115,8 @@ Environment variables (`/etc/systemd/system/nanovercel.service`):
 - `NANOVERCEL_PUBLIC_IP` (default `3.107.163.227`)
 - `NANOVERCEL_PASSWORD` (admin dashboard password)
 - `NANOVERCEL_STATE` (default `/var/lib/nanovercel/state.json`)
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (Google sign-up/sign-in)
+
+### Google Sign-Up and Sign-In
+
+Create a Google OAuth 2.0 web client and add `https://<your-domain>/api/auth/google/callback` as an authorized redirect URI. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the NanoVercel systemd service environment, then restart the service. Google sign-in creates a workspace for a new verified email and links to an existing account with the same verified email.

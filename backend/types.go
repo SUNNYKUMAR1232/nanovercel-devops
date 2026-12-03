@@ -102,6 +102,7 @@ type TenantUser struct {
 	TenantID     string `json:"tenantId"`
 	Role         string `json:"role"` // owner | member
 	GitHubLogin  string `json:"githubLogin,omitempty"`
+	GoogleSub    string `json:"googleSub,omitempty"`
 	CreatedAt    string `json:"createdAt"`
 }
 
