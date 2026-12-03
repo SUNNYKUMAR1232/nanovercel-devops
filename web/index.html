@@ -701,6 +701,12 @@
           <button type="button" onclick="closeNewProjectModal()" class="btn-secondary px-2 py-1 rounded-lg text-xs">✕</button>
         </div>
         <form id="new-project-form" class="space-y-3 text-xs">
+          <div id="np-gh-picker-wrap" class="hidden rounded-lg bg-[#0c0c0f] border border-white/[0.08] p-2.5 space-y-1.5">
+            <label for="np-gh-repo-select" class="block text-[11px] font-medium text-[#a78bfa]">Pick from your GitHub Repositories</label>
+            <select id="np-gh-repo-select" onchange="onPickGitHubRepo(this.value)" class="input-field w-full rounded-lg px-2.5 py-1.5 text-xs font-mono">
+              <option value="">Loading repositories...</option>
+            </select>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label for="np-role" class="block text-zinc-400 mb-1">Service Role</label>
@@ -2830,8 +2836,43 @@
       document.getElementById('np-start').value = d.start;
     }
 
+    let cachedGHRepos = [];
+    async function loadGitHubReposForNewApp() {
+      const wrap = document.getElementById('np-gh-picker-wrap');
+      const sel = document.getElementById('np-gh-repo-select');
+      if (!(stateCache.github && stateCache.github.tokenSet)) {
+        wrap.classList.add('hidden');
+        return;
+      }
+      wrap.classList.remove('hidden');
+      try {
+        const res = await api('/api/github/repos');
+        cachedGHRepos = res.repos || [];
+        sel.innerHTML = `<option value="">-- Select a GitHub repo (${cachedGHRepos.length}) --</option>` +
+          cachedGHRepos.map((r, i) => `<option value="${i}">${esc(r.full_name)} ${r.private ? '🔒' : ''} (${esc(r.language || 'repo')})</option>`).join('');
+      } catch (_) {
+        sel.innerHTML = '<option value="">Could not load GitHub repos</option>';
+      }
+    }
+
+    function onPickGitHubRepo(idxStr) {
+      if (idxStr === '') return;
+      const r = cachedGHRepos[Number(idxStr)];
+      if (!r) return;
+      document.getElementById('np-name').value = r.name || '';
+      document.getElementById('np-branch').value = r.default_branch || 'main';
+      const repoInput = document.querySelector('#new-project-form input[name="repoUrl"]');
+      if (repoInput) repoInput.value = r.clone_url || '';
+      const lang = (r.language || '').toLowerCase();
+      if (lang === 'go') document.getElementById('np-stack').value = 'go';
+      else if (lang === 'python') document.getElementById('np-stack').value = 'python';
+      else if (lang === 'typescript' || lang === 'javascript') document.getElementById('np-stack').value = 'nextjs-standalone';
+      onNewStackChange();
+    }
+
     function openNewProjectModal() {
       document.getElementById('new-project-form').reset();
+      loadGitHubReposForNewApp();
       document.getElementById('np-role').value = 'fullstack';
       document.getElementById('np-stack').value = 'nextjs-standalone';
       document.getElementById('np-port').value = '3001';

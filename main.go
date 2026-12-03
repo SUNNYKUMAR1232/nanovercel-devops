@@ -1169,6 +1169,7 @@ func main() {
 	mux.HandleFunc("/api/ai/chat", requireAuth(handleAIChat))
 	mux.HandleFunc("/api/ai/autofix", requireAuth(handleAIAutoFix))
 	mux.HandleFunc("/api/github/config", requireAuth(handleGitHubConfig))
+	mux.HandleFunc("/api/github/repos", requireAuth(handleGitHubRepos))
 	mux.HandleFunc("/api/security", requireAuth(handleSecurityConfig))
 	mux.HandleFunc("/api/security/block", requireAuth(handleSecurityBlock))
 	mux.HandleFunc("/api/security/cloudflare", requireAuth(handleSecurityCloudflare))

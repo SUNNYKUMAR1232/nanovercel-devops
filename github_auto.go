@@ -266,3 +266,45 @@ func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	})
 	http.Redirect(w, r, "/", http.StatusFound)
 }
+
+
+func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	tok := readGitHubToken()
+	if tok == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "GitHub not connected yet. Sign in with GitHub or add your token in Connect GitHub."})
+		return
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	client := &http.Client{Timeout: 12 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "GitHub API failed: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode >= 300 {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("GitHub API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))})
+		return
+	}
+	var ghRepos []struct {
+		Name          string `json:"name"`
+		FullName      string `json:"full_name"`
+		CloneURL      string `json:"clone_url"`
+		DefaultBranch string `json:"default_branch"`
+		Private       bool   `json:"private"`
+		Language      string `json:"language"`
+		UpdatedAt     string `json:"updated_at"`
+	}
+	if err := json.Unmarshal(raw, &ghRepos); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Invalid GitHub repos response"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repos": ghRepos})
+}
