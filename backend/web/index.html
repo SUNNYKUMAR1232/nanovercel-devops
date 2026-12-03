@@ -1869,8 +1869,6 @@
                   </a>
                   <button type="button" data-action="copy-url" data-id="${esc(p.id)}"
                     class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Copy URL</button>
-                  <button type="button" onclick="copyWebhookUrl('${esc(p.id)}')"
-                    class="w-full text-left px-3 py-1.5 text-[#a78bfa] hover:bg-white/[0.06]">Copy GitHub Webhook</button>
                   ${!isStaticRuntime ? `
                     <button type="button" data-action="restart" data-id="${esc(p.id)}"
                       class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-white/[0.06]">Restart Service</button>
@@ -2041,7 +2039,7 @@
               </div>
             </button>
             <div class="flex items-center gap-2 shrink-0">
-              ${d.commit && !isBuilding ? `
+              ${d.commit && d.status === 'ready' ? `
                 <button type="button" data-dep-action="rollback" data-project-id="${esc(d.projectId)}" data-commit="${esc(d.commit)}"
                   class="btn-secondary px-2 py-1 rounded-md text-[10px] font-medium">Rollback</button>` : ''}
               <span class="px-2 py-0.5 rounded-full text-[10px] font-medium border ${badgeCls}">${esc(d.status)}</span>
@@ -3907,7 +3905,7 @@ curl -fsSL https://raw.githubusercontent.com/SUNNYKUMAR1232/nanovercel-devops/ma
               if (ev.type === 'out') appendTerminalLine(ev.text.replace(/\n$/, ''), 'text-zinc-200');
               else if (ev.type === 'err') appendTerminalLine(ev.text.replace(/\n$/, ''), 'text-rose-300');
               else if (ev.type === 'cwd' && ev.cwd) updateTerminalPrompt(ev.cwd);
-              else if (ev.type === 'exit' && ev.code !== 0) {
+              else if (ev.type === 'exit' && typeof ev.code === 'number' && ev.code !== 0) {
                 appendTerminalLine(`[exit ${ev.code}]`, 'text-amber-400 text-[11px]');
               }
             } catch {}

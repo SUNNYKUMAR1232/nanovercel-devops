@@ -321,9 +321,16 @@ func startGitHubBranchPoller() {
 			mu.RLock()
 			projs := append([]Project(nil), appState.Projects...)
 			building := map[string]bool{}
+			recentAttempt := map[string]bool{}
+			cutoff := time.Now().Add(-10 * time.Minute)
 			for _, d := range appState.Deployments {
 				if d.Status == "building" {
 					building[d.ProjectID] = true
+				}
+				if d.Trigger == "auto-main-sync" {
+					if t, err := time.Parse(time.RFC3339, d.StartedAt); err == nil && t.After(cutoff) {
+						recentAttempt[d.ProjectID] = true
+					}
 				}
 			}
 			mu.RUnlock()
@@ -331,7 +338,7 @@ func startGitHubBranchPoller() {
 				if strings.TrimSpace(p.RepoURL) == "" || strings.TrimSpace(p.LastCommit) == "" {
 					continue
 				}
-				if p.LastStatus == "building" || building[p.ID] {
+				if p.LastStatus == "building" || building[p.ID] || recentAttempt[p.ID] {
 					continue
 				}
 				branch := strings.TrimSpace(p.Branch)
