@@ -123,7 +123,7 @@ Create a Google OAuth 2.0 web client and add `https://<your-domain>/api/auth/goo
 
 ### Admin Secret Manager
 
-The global super-admin can manage project environment variables, file-backed GitHub/Groq/Cloudflare/DNS credentials, and machine-agent tokens from **Secret Manager**. Existing values are never returned; project and integration values can be replaced or deleted, while machine tokens can be rotated and are shown only once. Secrets managed through host or systemd environment variables remain read-only and must be changed on the server. Rotating a machine token invalidates its previous token; NanoVercel currently does not provide a safe machine-agent installer.
+The global super-admin can manage file-backed GitHub/Groq/Cloudflare/DNS credentials and machine-agent tokens from **Secret Manager**. Project environment secrets are excluded and remain managed through project settings. Existing integration values are never returned and can be replaced or deleted, while machine tokens can be rotated and are shown only once. Secrets managed through host or systemd environment variables remain read-only and must be changed on the server. Rotating a machine token invalidates its previous token; NanoVercel currently does not provide a safe machine-agent installer.
 
 ### Shared Demo Account
 

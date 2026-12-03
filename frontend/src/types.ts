@@ -103,14 +103,6 @@ export interface AdminMatrixPayload {
   incidents?: IncidentRecord[];
 }
 
-export interface AdminSecretProject {
-  id: string;
-  name: string;
-  tenantId: string;
-  workspaceName: string;
-  keys: string[];
-}
-
 export interface AdminSecretIntegration {
   id: string;
   label: string;
@@ -129,7 +121,6 @@ export interface AdminSecretMachine {
 }
 
 export interface AdminSecretsPayload {
-  projects: AdminSecretProject[];
   integrations: AdminSecretIntegration[];
   machines: AdminSecretMachine[];
 }

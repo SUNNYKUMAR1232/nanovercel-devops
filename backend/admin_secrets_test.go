@@ -74,8 +74,13 @@ func TestAdminSecretCatalogMasksStoredValuesAndRequiresSuperAdmin(t *testing.T) 
 			t.Fatalf("catalog leaked stored value %q: %s", secret, body)
 		}
 	}
-	if !strings.Contains(body, "DATABASE_URL") || !strings.Contains(body, `"configured":true`) {
-		t.Fatalf("catalog omitted secret metadata: %s", body)
+	for _, excluded := range []string{"DATABASE_URL", "project-1", "Project One", `"projects"`} {
+		if strings.Contains(body, excluded) {
+			t.Fatalf("catalog included excluded project data %q: %s", excluded, body)
+		}
+	}
+	if !strings.Contains(body, `"integrations"`) || !strings.Contains(body, `"machines"`) || !strings.Contains(body, `"configured":true`) {
+		t.Fatalf("catalog omitted platform secret metadata: %s", body)
 	}
 
 	tenantRecorder := httptest.NewRecorder()
@@ -88,50 +93,6 @@ func TestAdminSecretCatalogMasksStoredValuesAndRequiresSuperAdmin(t *testing.T) 
 	handler.ServeHTTP(unauthenticatedRecorder, adminSecretRequest(http.MethodGet, "/api/admin/secrets", ""))
 	if unauthenticatedRecorder.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated catalog status = %d, want %d", unauthenticatedRecorder.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestAdminProjectSecretUpdateAndDelete(t *testing.T) {
-	workDir := t.TempDir()
-	setAdminSecretsTestState(t, State{Projects: []Project{{
-		ID: "project-1", Name: "Project One", AppDir: workDir, ServiceName: "nv-secret-test",
-		EnvVars: map[string]string{"OLD_SECRET": "old-value"},
-	}}}, filepath.Join(t.TempDir(), "state.json"))
-
-	value := "literal'$(touch /tmp/not-run)\n$HOME"
-	status, err := mutateProjectEnvironment("project-1", "NEW_SECRET", &value)
-	if err != nil || status != http.StatusOK {
-		t.Fatalf("replace project secret = (%d, %v), want success", status, err)
-	}
-	envBytes, err := os.ReadFile(filepath.Join(workDir, ".env"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(envBytes), "project-secret-value") || !strings.Contains(string(envBytes), "$HOME") {
-		t.Fatalf("unexpected systemd environment file: %q", envBytes)
-	}
-	shellBytes, err := os.ReadFile(filepath.Join(workDir, ".env.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantShell := "NEW_SECRET='literal'\\''$(touch /tmp/not-run)\n$HOME'\n"
-	if !strings.Contains(string(shellBytes), wantShell) {
-		t.Fatalf("shell environment file did not quote the secret safely: %q", shellBytes)
-	}
-
-	status, err = mutateProjectEnvironment("project-1", "NEW_SECRET", nil)
-	if err != nil || status != http.StatusOK {
-		t.Fatalf("delete project secret = (%d, %v), want success", status, err)
-	}
-	status, err = mutateProjectEnvironment("project-1", "OLD_SECRET", nil)
-	if err != nil || status != http.StatusOK {
-		t.Fatalf("delete final project secret = (%d, %v), want success", status, err)
-	}
-	if _, err := os.Stat(filepath.Join(workDir, ".env")); !os.IsNotExist(err) {
-		t.Fatalf("expected project .env to be removed, stat error = %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(workDir, ".env.sh")); !os.IsNotExist(err) {
-		t.Fatalf("expected project .env.sh to be removed, stat error = %v", err)
 	}
 }
 

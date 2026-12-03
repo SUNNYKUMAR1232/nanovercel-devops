@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -18,14 +17,6 @@ import (
 )
 
 var environmentKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-type adminSecretProject struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	TenantID      string   `json:"tenantId"`
-	WorkspaceName string   `json:"workspaceName"`
-	Keys          []string `json:"keys"`
-}
 
 type adminSecretIntegration struct {
 	ID                string `json:"id"`
@@ -129,7 +120,6 @@ func handleAdminSecretCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mu.RLock()
-	projects := append([]Project(nil), appState.Projects...)
 	machines := append([]Machine(nil), appState.Machines...)
 	tenants := append([]Tenant(nil), appState.Tenants...)
 	mu.RUnlock()
@@ -147,32 +137,6 @@ func handleAdminSecretCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 		return tenantID
 	}
-
-	projectRows := make([]adminSecretProject, 0, len(projects))
-	for _, project := range projects {
-		tenantID := project.TenantID
-		if tenantID == "" {
-			tenantID = "default"
-		}
-		keys := make([]string, 0, len(project.EnvVars))
-		for key := range project.EnvVars {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		projectRows = append(projectRows, adminSecretProject{
-			ID:            project.ID,
-			Name:          project.Name,
-			TenantID:      tenantID,
-			WorkspaceName: workspaceName(tenantID),
-			Keys:          keys,
-		})
-	}
-	sort.Slice(projectRows, func(i, j int) bool {
-		if projectRows[i].WorkspaceName == projectRows[j].WorkspaceName {
-			return projectRows[i].Name < projectRows[j].Name
-		}
-		return projectRows[i].WorkspaceName < projectRows[j].WorkspaceName
-	})
 
 	machineRows := make([]adminSecretMachine, 0, len(machines))
 	for _, machine := range machines {
@@ -209,7 +173,6 @@ func handleAdminSecretCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"projects":     projectRows,
 		"integrations": integrations,
 		"machines":     machineRows,
 	})
@@ -228,101 +191,6 @@ func cloneEnvironmentVariables(source map[string]string) map[string]string {
 		cloned[key] = value
 	}
 	return cloned
-}
-
-func mutateProjectEnvironment(projectID, key string, value *string) (int, error) {
-	if projectID == "" || !validEnvironmentVariableKey(key) {
-		return http.StatusBadRequest, errors.New("Project and valid environment variable key are required")
-	}
-
-	mu.Lock()
-	projectIndex := -1
-	for i := range appState.Projects {
-		if appState.Projects[i].ID == projectID {
-			projectIndex = i
-			break
-		}
-	}
-	if projectIndex == -1 {
-		mu.Unlock()
-		return http.StatusNotFound, errors.New("Project not found")
-	}
-
-	original := appState.Projects[projectIndex]
-	original.EnvVars = cloneEnvironmentVariables(original.EnvVars)
-	updated := original
-	updated.EnvVars = cloneEnvironmentVariables(original.EnvVars)
-	if value == nil {
-		if _, exists := updated.EnvVars[key]; !exists {
-			mu.Unlock()
-			return http.StatusNotFound, errors.New("Secret not found")
-		}
-		delete(updated.EnvVars, key)
-	} else {
-		updated.EnvVars[key] = *value
-	}
-	appState.Projects[projectIndex] = updated
-	if err := saveStateLocked(); err != nil {
-		appState.Projects[projectIndex] = original
-		mu.Unlock()
-		return http.StatusInternalServerError, fmt.Errorf("Could not save project secret: %w", err)
-	}
-	if err := writeEnvFile(updated); err != nil {
-		appState.Projects[projectIndex] = original
-		stateErr := saveStateLocked()
-		envErr := writeEnvFile(original)
-		mu.Unlock()
-		if stateErr != nil {
-			log.Printf("admin secret rollback could not restore state for project %s: %v", projectID, stateErr)
-		}
-		if envErr != nil {
-			log.Printf("admin secret rollback could not restore env file for project %s: %v", projectID, envErr)
-		}
-		return http.StatusInternalServerError, fmt.Errorf("Could not write project environment file: %w", err)
-	}
-	mu.Unlock()
-
-	unitPath := filepath.Join("/etc/systemd/system", updated.ServiceName+".service")
-	if _, err := os.Stat(unitPath); err == nil {
-		if err := exec.Command("systemctl", "restart", updated.ServiceName).Run(); err != nil {
-			return http.StatusInternalServerError, fmt.Errorf("Project secret was saved, but its service could not be restarted: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		return http.StatusInternalServerError, fmt.Errorf("Project secret was saved, but its service status could not be checked: %w", err)
-	}
-	return http.StatusOK, nil
-}
-
-func handleAdminProjectSecret(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ProjectID string `json:"projectId"`
-		Key       string `json:"key"`
-		Value     string `json:"value"`
-	}
-	if r.Method != http.MethodPut && r.Method != http.MethodDelete {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if !decodeAdminSecretJSON(w, r, &body) {
-		return
-	}
-	body.ProjectID = strings.TrimSpace(body.ProjectID)
-	body.Key = strings.TrimSpace(body.Key)
-
-	var value *string
-	if r.Method == http.MethodPut {
-		if body.Value == "" || len(body.Value) > 32<<10 || strings.ContainsRune(body.Value, 0) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Secret value must be non-empty, under 32 KiB, and contain no NUL bytes"})
-			return
-		}
-		value = &body.Value
-	}
-	status, err := mutateProjectEnvironment(body.ProjectID, body.Key, value)
-	if err != nil {
-		writeJSON(w, status, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func readSecretFileSnapshot(path string) ([]byte, bool, error) {

@@ -5,7 +5,6 @@ import {
   Card,
   Col,
   Empty,
-  Form,
   Input,
   Modal,
   Popconfirm,
@@ -19,8 +18,6 @@ import {
 import {
   CopyOutlined,
   DeleteOutlined,
-  KeyOutlined,
-  PlusOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SyncOutlined,
@@ -28,7 +25,6 @@ import {
 import type {
   AdminSecretIntegration,
   AdminSecretMachine,
-  AdminSecretProject,
   AdminSecretsPayload,
 } from '../types';
 
@@ -49,12 +45,9 @@ export const SecretManagerPage: React.FC = () => {
   const [catalog, setCatalog] = useState<AdminSecretsPayload | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState('');
-  const [projectValues, setProjectValues] = useState<Record<string, string>>({});
   const [integrationValues, setIntegrationValues] = useState<Record<string, string>>({});
-  const [addingProject, setAddingProject] = useState<AdminSecretProject | null>(null);
   const [oneTimeToken, setOneTimeToken] = useState('');
   const [oneTimeMachineName, setOneTimeMachineName] = useState('');
-  const [form] = Form.useForm<{ key: string; value: string }>();
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -85,52 +78,6 @@ export const SecretManagerPage: React.FC = () => {
       active = false;
     };
   }, []);
-
-  const saveProjectSecret = async (projectId: string, key: string, value: string): Promise<boolean> => {
-    const requestId = `project:${projectId}:${key}`;
-    setBusy(requestId);
-    try {
-      const response = await fetch('/api/admin/secrets/project-env', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, key, value }),
-      });
-      if (!response.ok) throw await errorFromResponse(response, 'Could not save project secret');
-      message.success(`${key} saved`);
-      setProjectValues((current) => ({ ...current, [requestId]: '' }));
-      await loadCatalog();
-      return true;
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Could not save project secret');
-      return false;
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const deleteProjectSecret = async (projectId: string, key: string) => {
-    const requestId = `project:${projectId}:${key}`;
-    setBusy(requestId);
-    try {
-      const response = await fetch('/api/admin/secrets/project-env', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, key }),
-      });
-      if (!response.ok) throw await errorFromResponse(response, 'Could not delete project secret');
-      message.success(`${key} deleted`);
-      setProjectValues((current) => {
-        const next = { ...current };
-        delete next[requestId];
-        return next;
-      });
-      await loadCatalog();
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : 'Could not delete project secret');
-    } finally {
-      setBusy('');
-    }
-  };
 
   const saveIntegrationSecret = async (integration: AdminSecretIntegration) => {
     const value = integrationValues[integration.id] || '';
@@ -171,15 +118,6 @@ export const SecretManagerPage: React.FC = () => {
       message.error(error instanceof Error ? error.message : 'Could not delete integration secret');
     } finally {
       setBusy('');
-    }
-  };
-
-  const addProjectSecret = async (values: { key: string; value: string }) => {
-    if (!addingProject) return;
-    const saved = await saveProjectSecret(addingProject.id, values.key, values.value);
-    if (saved) {
-      setAddingProject(null);
-      form.resetFields();
     }
   };
 
@@ -232,7 +170,6 @@ export const SecretManagerPage: React.FC = () => {
     return <Spin size="large" />;
   }
 
-  const projects = catalog?.projects || [];
   const integrations = catalog?.integrations || [];
   const machines = catalog?.machines || [];
 
@@ -242,100 +179,13 @@ export const SecretManagerPage: React.FC = () => {
         type="warning"
         showIcon
         message="Existing secret values are never returned or displayed."
-        description="Replace or delete stored values here. Host/systemd environment secrets are managed on the server and are intentionally not editable in this dashboard."
-      />
-
-      <Card
-        title={
-          <Space>
-            <KeyOutlined style={{ color: '#a78bfa' }} />
-            <span>Project Environment Secrets</span>
-            <Tag>{projects.reduce((count, project) => count + project.keys.length, 0)}</Tag>
-          </Space>
-        }
-        extra={
+        description="Project environment secrets are managed in project settings and are not listed here. Replace or delete platform integration values here; host/systemd environment secrets must be changed on the server."
+        action={
           <Button icon={<ReloadOutlined />} onClick={() => void loadCatalog()}>
             Refresh
           </Button>
         }
-      >
-        {projects.length === 0 ? (
-          <Empty description="No projects found" />
-        ) : (
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            {projects.map((project) => (
-              <Card
-                key={project.id}
-                size="small"
-                title={
-                  <Space wrap>
-                    <Text strong>{project.name}</Text>
-                    <Text type="secondary">{project.id}</Text>
-                    <Tag color="purple">{project.workspaceName}</Tag>
-                  </Space>
-                }
-              >
-                {project.keys.length === 0 ? (
-                  <Text type="secondary">No environment secrets stored.</Text>
-                ) : (
-                  <Space direction="vertical" style={{ width: '100%' }}>
-                    {project.keys.map((key) => {
-                      const requestId = `project:${project.id}:${key}`;
-                      return (
-                        <Row key={key} gutter={[8, 8]} align="middle">
-                          <Col xs={24} md={6}>
-                            <Text code>{key}</Text>
-                          </Col>
-                          <Col xs={24} md={12}>
-                            <Input.Password
-                              autoComplete="new-password"
-                              placeholder="Stored value is hidden; enter a replacement"
-                              value={projectValues[requestId] || ''}
-                              onChange={(event) =>
-                                setProjectValues((current) => ({ ...current, [requestId]: event.target.value }))
-                              }
-                            />
-                          </Col>
-                          <Col xs={24} md={6}>
-                            <Space>
-                              <Button
-                                type="primary"
-                                disabled={!projectValues[requestId]}
-                                loading={busy === requestId}
-                                onClick={() => void saveProjectSecret(project.id, key, projectValues[requestId])}
-                              >
-                                Replace
-                              </Button>
-                              <Popconfirm
-                                title={`Delete ${key}?`}
-                                description="The variable will be removed and the project service restarted."
-                                onConfirm={() => void deleteProjectSecret(project.id, key)}
-                              >
-                                <Button danger icon={<DeleteOutlined />} loading={busy === requestId} />
-                              </Popconfirm>
-                            </Space>
-                          </Col>
-                        </Row>
-                      );
-                    })}
-                  </Space>
-                )}
-                <Button
-                  type="dashed"
-                  icon={<PlusOutlined />}
-                  style={{ marginTop: 12 }}
-                  onClick={() => {
-                    form.resetFields();
-                    setAddingProject(project);
-                  }}
-                >
-                  Add secret
-                </Button>
-              </Card>
-            ))}
-          </Space>
-        )}
-      </Card>
+      />
 
       <Card
         title={
@@ -483,38 +333,6 @@ export const SecretManagerPage: React.FC = () => {
         />
       </Modal>
 
-      <Modal
-        title={`Add secret to ${addingProject?.name || 'project'}`}
-        open={Boolean(addingProject)}
-        onCancel={() => {
-          setAddingProject(null);
-          form.resetFields();
-        }}
-        onOk={() => form.submit()}
-        confirmLoading={Boolean(busy)}
-      >
-        <Form form={form} layout="vertical" onFinish={addProjectSecret}>
-          <Form.Item
-            name="key"
-            label="Environment variable name"
-            rules={[
-              { required: true, message: 'Enter a variable name' },
-              { pattern: /^[A-Za-z_][A-Za-z0-9_]*$/, message: 'Use letters, digits, and underscores; do not start with a digit' },
-              {
-                validator: (_, value: string | undefined) =>
-                  value && addingProject?.keys.includes(value.trim())
-                    ? Promise.reject(new Error('This variable already exists; replace it in the list instead'))
-                    : Promise.resolve(),
-              },
-            ]}
-          >
-            <Input placeholder="DATABASE_URL" autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="value" label="Value" rules={[{ required: true, message: 'Enter a secret value' }]}>
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-        </Form>
-      </Modal>
     </Space>
   );
 };

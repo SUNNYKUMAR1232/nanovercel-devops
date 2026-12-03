@@ -383,7 +383,6 @@ func main() {
 	mux.HandleFunc("/api/machines/heartbeat", handleMachineHeartbeat)
 	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
 	mux.HandleFunc("/api/admin/secrets", requireSuperAdmin(handleAdminSecretCatalog))
-	mux.HandleFunc("/api/admin/secrets/project-env", requireSuperAdmin(handleAdminProjectSecret))
 	mux.HandleFunc("/api/admin/secrets/integration", requireSuperAdmin(handleAdminIntegrationSecret))
 	mux.HandleFunc("/api/admin/secrets/machine/rotate", requireSuperAdmin(handleAdminMachineSecretRotate))
 	mux.HandleFunc("/api/admin/demo-account", requireSuperAdmin(handleAdminDemoAccount))
