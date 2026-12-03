@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, Row, Col, Statistic, Progress, Space, Button, Typography, Tag, Badge, Tooltip } from 'antd';
+import { Card, Row, Col, Statistic, Progress, Space, Button, Typography, Tag, Badge, Tooltip, Modal, Form, Input, Select, Popconfirm, message } from 'antd';
 import {
   PlusOutlined,
   ProjectOutlined,
@@ -12,6 +12,8 @@ import {
   LineChartOutlined,
   AppstoreOutlined,
   TeamOutlined,
+  SettingOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import type { AdminMatrixPayload, MachineRecord, MetricSample, MetricsPayload, Project } from '../types';
 
@@ -22,6 +24,7 @@ interface OverviewPageProps {
   machines: MachineRecord[];
   metricsPayload: MetricsPayload;
   adminMatrix?: AdminMatrixPayload | null;
+  onRefresh?: () => void;
   onNavigate: (key: string) => void;
   onOpenCreate: () => void;
   onOpenConnectMachine: () => void;
@@ -165,11 +168,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   machines,
   metricsPayload,
   adminMatrix,
+  onRefresh,
   onNavigate,
   onOpenCreate,
   onOpenConnectMachine,
 }) => {
   const [selectedNode, setSelectedNode] = useState<string>('all');
+  const [editingMachine, setEditingMachine] = useState<MachineRecord | null>(null);
+  const [savingMachine, setSavingMachine] = useState(false);
+  const [machineForm] = Form.useForm();
   const m = metricsPayload.metrics || {};
   const history = metricsPayload.history || [];
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
@@ -412,14 +419,32 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     )}
                     <Text strong>{mc.name}</Text>
                   </Space>
-                  <Badge
-                    status={mc.status === 'connected' ? 'success' : 'processing'}
-                    text={
-                      <Text style={{ fontSize: 12, color: mc.status === 'connected' ? '#34d399' : '#fbbf24' }}>
-                        {mc.status === 'connected' ? 'Connected' : 'Pending Agent'}
-                      </Text>
-                    }
-                  />
+                  <Space size={6}>
+                    <Badge
+                      status={mc.status === 'connected' ? 'success' : 'processing'}
+                      text={
+                        <Text style={{ fontSize: 12, color: mc.status === 'connected' ? '#34d399' : '#fbbf24' }}>
+                          {mc.status === 'connected' ? 'Connected' : 'Pending Agent'}
+                        </Text>
+                      }
+                    />
+                    <Tooltip title="Machine Settings & Manual Config">
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<SettingOutlined />}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingMachine(mc);
+                          machineForm.setFieldsValue({
+                            name: mc.name,
+                            provider: mc.provider || 'aws',
+                            ipOverride: mc.publicIp || '',
+                          });
+                        }}
+                      />
+                    </Tooltip>
+                  </Space>
                 </div>
                 <Space size={6} wrap style={{ marginBottom: 8 }}>
                   <Tag>{providerLabel(mc.provider)}</Tag>
@@ -533,6 +558,100 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </Row>
         </Card>
       )}
+      <Modal
+        title={editingMachine ? `Machine Settings — ${editingMachine.name}` : 'Machine Settings'}
+        open={Boolean(editingMachine)}
+        onCancel={() => setEditingMachine(null)}
+        footer={[
+          editingMachine && (
+            <Popconfirm
+              key="delete"
+              title={`Remove ${editingMachine.name}?`}
+              description="Projects on this machine will lose their node assignment."
+              okText="Remove"
+              okButtonProps={{ danger: true }}
+              onConfirm={async () => {
+                try {
+                  const res = await fetch(`/api/machines?id=${encodeURIComponent(editingMachine.id)}`, { method: 'DELETE' });
+                  if (res.ok) {
+                    message.success('Machine removed');
+                    setEditingMachine(null);
+                    onRefresh?.();
+                  } else {
+                    message.error('Failed to remove machine');
+                  }
+                } catch {
+                  message.error('Failed to remove machine');
+                }
+              }}
+            >
+              <Button danger icon={<DeleteOutlined />} style={{ float: 'left' }}>
+                Remove
+              </Button>
+            </Popconfirm>
+          ),
+          <Button key="cancel" onClick={() => setEditingMachine(null)}>
+            Cancel
+          </Button>,
+          <Button
+            key="save"
+            type="primary"
+            loading={savingMachine}
+            onClick={() => machineForm.submit()}
+          >
+            Save Config
+          </Button>,
+        ]}
+      >
+        <Form
+          form={machineForm}
+          layout="vertical"
+          onFinish={async (values) => {
+            if (!editingMachine) return;
+            setSavingMachine(true);
+            try {
+              const res = await fetch(`/api/machines?id=${encodeURIComponent(editingMachine.id)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(values),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (res.ok) {
+                message.success('Machine configuration updated');
+                setEditingMachine(null);
+                onRefresh?.();
+              } else {
+                message.error(data.error || 'Failed to update machine');
+              }
+            } catch {
+              message.error('Failed to update machine');
+            } finally {
+              setSavingMachine(false);
+            }
+          }}
+        >
+          <Form.Item name="name" label="Machine Name" rules={[{ required: true, message: 'Name is required' }]}>
+            <Input placeholder="oci-prod-1" />
+          </Form.Item>
+          <Form.Item name="provider" label="Provider">
+            <Select
+              options={[
+                { value: 'local', label: 'Local Laptop' },
+                { value: 'aws', label: 'AWS EC2 / Lightsail' },
+                { value: 'oracle', label: 'Oracle Cloud (OCI)' },
+                { value: 'vps', label: 'Any VPS / Bare Metal' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            name="ipOverride"
+            label="Manual Public IP Override (for Domain / DNS routing)"
+            extra="Leave blank to use the auto-detected IP from agent heartbeats."
+          >
+            <Input placeholder="e.g. 130.210.57.178" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </Space>
   );
 };

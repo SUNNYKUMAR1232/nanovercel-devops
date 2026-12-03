@@ -562,6 +562,7 @@ const App: React.FC = () => {
                   machines={machines}
                   metricsPayload={metricsPayload}
                   adminMatrix={adminMatrix}
+                  onRefresh={() => fetchDashboardData(true)}
                   onNavigate={setActiveKey}
                   onOpenCreate={openCreateModal}
                   onOpenConnectMachine={() => {
@@ -623,7 +624,7 @@ const App: React.FC = () => {
           onOk={() => createForm.submit()}
           okText="Create Project"
         >
-          <Form form={createForm} layout="vertical" onFinish={handleCreateProject} initialValues={{ branch: 'main', stack: 'nextjs-standalone', autoDeploy: true, envVars: [] }}>
+          <Form form={createForm} layout="vertical" onFinish={handleCreateProject} initialValues={{ branch: 'main', stack: 'nextjs-standalone', machineId: '', autoDeploy: true, envVars: [] }}>
             {ghRepos.length > 0 && (
               <Form.Item label="Pick from your GitHub Repositories">
                 <Select
@@ -663,6 +664,17 @@ const App: React.FC = () => {
             </Form.Item>
             <Form.Item name="branch" label="Branch">
               <Input />
+            </Form.Item>
+            <Form.Item name="machineId" label="Target Machine (auto-configures domain &amp; Caddy)">
+              <Select
+                options={[
+                  { value: '', label: 'Primary Control Plane (Default)' },
+                  ...machines.map((mc) => ({
+                    value: mc.id,
+                    label: `${mc.name} (${mc.provider}${mc.publicIp ? ` · ${mc.publicIp}` : ''}) [${mc.status}]`,
+                  })),
+                ]}
+              />
             </Form.Item>
             <Form.Item name="host" label="Custom Domain (optional)">
               <Input placeholder="Leave blank for <project>.yupy.run.place" />
