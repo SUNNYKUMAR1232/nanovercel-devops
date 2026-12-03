@@ -283,7 +283,7 @@ func machineInstallCommand(m Machine, host string) string {
 	for i, arg := range args {
 		quotedArgs[i] = shellQuote(arg)
 	}
-	return fmt.Sprintf("tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -4fsSL %s -o \"$tmp\" && sudo bash \"$tmp\" %s", scriptURL, strings.Join(quotedArgs, " "))
+	return fmt.Sprintf("tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -4fsSL --tlsv1.2 --tls-max 1.2 %s -o \"$tmp\" && sudo bash \"$tmp\" %s", scriptURL, strings.Join(quotedArgs, " "))
 }
 
 func shellQuote(value string) string {

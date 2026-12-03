@@ -93,7 +93,7 @@ while true; do
     payload="$(printf '{"token":"%s"}' "$NANOVERCEL_AGENT_TOKEN")"
   fi
 
-  if ! printf '%s' "$payload" | curl -4fsS --connect-timeout 5 --max-time 10 \
+  if ! printf '%s' "$payload" | curl -4fsS --tlsv1.2 --tls-max 1.2 --connect-timeout 5 --max-time 10 \
     -H 'Content-Type: application/json' \
     --data-binary @- \
     "${NANOVERCEL_AGENT_SERVER}/api/machines/heartbeat" >/dev/null; then

@@ -16,6 +16,7 @@ func TestMachineInstallCommandUsesDedicatedAgentInstaller(t *testing.T) {
 	for _, expected := range []string{
 		"https://control.example/machine-agent.sh",
 		"curl -4fsSL",
+		"--tlsv1.2 --tls-max 1.2",
 		"--mode=oracle",
 		shellQuote("--name=" + machine.Name),
 		shellQuote("--token=" + machine.AgentToken),
