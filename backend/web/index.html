@@ -590,18 +590,18 @@
             <button type="button" onclick="runTerminalPreset('ps aux --sort=-%mem | head -n 12')" class="btn-secondary px-2 py-0.5 rounded-md font-mono text-[10.5px]">Top Memory</button>
           </div>
 
-          <!-- Output Stream Viewport -->
-          <div id="term-output" class="p-4 bg-[#050507] h-[540px] overflow-y-auto font-mono text-[12.5px] leading-relaxed text-zinc-100 space-y-1 tabular-nums selection:bg-[#7c3aed]/40">
-            <div class="text-emerald-400/90">Last login: EC2 Ubuntu Shell ready · Type any command (`cd`, `ls`, `git`, `psql`, `docker`), ↑/↓ history, Ctrl+C to abort.</div>
+          <!-- Unified Interactive Terminal Viewport (click anywhere to type) -->
+          <div id="term-surface" onclick="document.getElementById('term-input').focus()" class="p-4 bg-[#07080c] h-[540px] overflow-y-auto font-mono text-[12.5px] leading-relaxed text-zinc-100 cursor-text flex flex-col justify-between gap-2 selection:bg-[#7c3aed]/40">
+            <div id="term-output" class="space-y-1 tabular-nums">
+              <div class="text-zinc-500">ubuntu@ec2 bash session ready · ↑/↓ history · Ctrl+C to abort</div>
+            </div>
+            <form id="term-form" class="flex items-center gap-2 pt-1">
+              <span id="term-prompt-label" class="font-mono text-[12.5px] font-semibold text-emerald-400 shrink-0">ubuntu@ec2:~$</span>
+              <input id="term-input" type="text" autocomplete="off" spellcheck="false" aria-label="Terminal command input"
+                class="flex-1 bg-transparent font-mono text-[12.5px] text-white focus:outline-none caret-emerald-400" />
+              <button type="submit" id="term-run-btn" class="hidden" aria-hidden="true">Run</button>
+            </form>
           </div>
-
-          <!-- Interactive Command Prompt -->
-          <form id="term-form" class="px-4 py-3 border-t border-white/[0.08] bg-[#0a0a0d] flex items-center gap-2">
-            <span id="term-prompt-label" class="font-mono text-xs font-semibold text-emerald-400 shrink-0">ubuntu@ec2:~$</span>
-            <input id="term-input" type="text" autocomplete="off" spellcheck="false" placeholder="Type a command and press Enter..."
-              class="flex-1 bg-transparent font-mono text-xs text-white placeholder-zinc-600 focus:outline-none caret-emerald-400" />
-            <button type="submit" id="term-run-btn" class="btn-primary px-3 py-1 rounded-lg text-xs font-medium shrink-0">Run ↵</button>
-          </form>
         </div>
       </section>
 
