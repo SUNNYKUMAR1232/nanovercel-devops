@@ -155,6 +155,9 @@
           <button type="button" onclick="openAIModal()" class="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-300 border-emerald-500/25">
             <span>⚡ Groq AI</span>
           </button>
+          <button type="button" onclick="openGitHubModal()" class="btn-secondary hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium">
+            <span>Connect GitHub</span>
+          </button>
           <button type="button" onclick="openHostModal()" class="btn-secondary hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#a78bfa]">
             <span>Connect Domain</span>
           </button>
@@ -1125,6 +1128,41 @@
       </div>
   </div>
 
+  <!-- CONNECT GITHUB & CI PIPELINE MODAL -->
+  <div id="github-modal" class="hidden fixed inset-0 z-50 bg-black/75" onclick="handleBackdropClick(event, 'github-modal', closeGitHubModal)">
+    <div class="min-h-full flex items-center justify-center p-4" data-backdrop>
+      <div class="card rounded-xl w-full max-w-md p-6 space-y-4 shadow-2xl border-white/[0.12]">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <span>Connect GitHub &amp; CI Pipeline</span>
+              <span id="gh-token-pill" class="hidden px-2 py-0.5 rounded text-[10px] bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">Connected</span>
+            </h3>
+            <p class="text-[11px] text-zinc-400">Auto-register main-branch webhooks on all your repos</p>
+          </div>
+          <button type="button" onclick="closeGitHubModal()" class="btn-secondary px-2 py-1 rounded-lg text-xs">✕</button>
+        </div>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block text-zinc-400 mb-1">GitHub Personal Access Token (<code class="text-zinc-300">repo</code> / <code class="text-zinc-300">admin:repo_hook</code>)</label>
+            <input id="gh-token-input" type="password" placeholder="ghp_... or github_pat_..." class="input-field w-full rounded-lg px-3.5 py-2 text-xs font-mono" />
+          </div>
+          <label class="flex items-center gap-2 text-zinc-300 cursor-pointer">
+            <input id="gh-auto-webhook" type="checkbox" checked class="accent-[#7c3aed]" />
+            <span>Auto-connect webhook whenever a new project is added</span>
+          </label>
+          <div id="gh-sync-status" class="text-[11px] font-mono text-zinc-400"></div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeGitHubModal()" class="btn-secondary px-4 py-2 rounded-lg text-xs font-medium">Cancel</button>
+          <button type="button" onclick="saveGitHubModal()" class="btn-primary px-4 py-2 rounded-lg text-xs font-medium">Save &amp; Sync All Repos</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- TUNNEL MODAL -->
   <div id="tunnel-modal" class="hidden fixed inset-0 z-50 bg-black/75" onclick="handleBackdropClick(event, 'tunnel-modal', closeTunnelModal)">
     <div class="min-h-full flex items-center justify-center p-4" data-backdrop>
@@ -1406,7 +1444,7 @@
 
     /* ---------------- Non-Destructive Polling Guard ---------------- */
     function isAnyModalOpen() {
-      return ['confirm-modal', 'new-modal', 'edit-modal', 'env-modal', 'host-modal', 'tunnel-modal', 'agent-modal', 'cmdk-modal', 'ai-modal']
+      return ['confirm-modal', 'new-modal', 'edit-modal', 'env-modal', 'host-modal', 'tunnel-modal', 'agent-modal', 'cmdk-modal', 'ai-modal', 'github-modal']
         .some(id => !document.getElementById(id).classList.contains('hidden'));
     }
 
@@ -3057,6 +3095,42 @@
           if (cur && res.models.includes(cur)) sel.value = cur;
         }
       } catch (_) {}
+    }
+
+    function openGitHubModal() {
+      const gh = stateCache.github || {};
+      document.getElementById('gh-token-pill').classList.toggle('hidden', !gh.tokenSet);
+      document.getElementById('gh-auto-webhook').checked = gh.autoWebhook !== false;
+      document.getElementById('gh-token-input').value = '';
+      document.getElementById('gh-sync-status').textContent = gh.tokenSet ? 'GitHub token stored. Click Save & Sync to register webhooks on all repos.' : '';
+      document.getElementById('github-modal').classList.remove('hidden');
+    }
+
+    function closeGitHubModal() {
+      document.getElementById('github-modal').classList.add('hidden');
+    }
+
+    async function saveGitHubModal() {
+      const token = document.getElementById('gh-token-input').value.trim();
+      const autoWebhook = document.getElementById('gh-auto-webhook').checked;
+      const st = document.getElementById('gh-sync-status');
+      st.textContent = 'Syncing webhooks with GitHub...';
+      try {
+        const res = await api('/api/github/config', {
+          method: 'POST',
+          body: JSON.stringify({ token, autoWebhook, syncAll: true })
+        });
+        if (res.github) {
+          stateCache.github = res.github;
+          document.getElementById('gh-token-pill').classList.toggle('hidden', !res.github.tokenSet);
+        }
+        const errs = (res.errors || []).join('; ');
+        st.textContent = errs ? `Synced ${res.synced || 0} repos (errors: ${errs})` : `Synced webhooks on ${res.synced || 0} repos!`;
+        toast(`GitHub CI synced (${res.synced || 0} repos)`, 'ok');
+      } catch (e) {
+        st.textContent = e.message;
+        toast(e.message, 'error');
+      }
     }
 
     /* AI DevOps Chatbot */
