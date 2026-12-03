@@ -26,12 +26,45 @@ export interface SystemMetrics {
   diskUsed?: string;
   diskTotal?: string;
   cpuLoad1?: number;
+  load1m?: number;
   uptime?: string;
+  postgresUp?: boolean;
+  caddyUp?: boolean;
+}
+
+export interface MetricSample {
+  t: string;
+  mem: number;
+  load: number;
+}
+
+export interface DeploymentRecord {
+  id: string;
+  projectId: string;
+  status: string;
+  stage?: string;
+  startedAt: string;
+  finishedAt?: string;
+  commit?: string;
+  trigger?: string;
+}
+
+export interface MachineRecord {
+  id: string;
+  tenantId: string;
+  name: string;
+  provider: string;
+  publicIp?: string;
+  status: string;
+  lastSeen?: string;
+  createdAt: string;
 }
 
 export interface MetricsPayload {
   metrics?: SystemMetrics;
+  history?: MetricSample[];
   projects?: Project[];
+  deployments?: DeploymentRecord[];
   mainDomain?: string;
   mainDomainSsl?: boolean;
   dnsAuto?: { enabled?: boolean; provider?: string; tokenSet?: boolean; lastSyncStatus?: string };

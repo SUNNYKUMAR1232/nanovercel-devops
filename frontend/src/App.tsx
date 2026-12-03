@@ -29,7 +29,7 @@ import {
   LogoutOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
-import type { MetricsPayload, Project } from './types';
+import type { MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { DomainsPage } from './components/DomainsPage';
@@ -37,6 +37,7 @@ import { AiAssistantPage } from './components/AiAssistantPage';
 import { SecurityPage } from './components/SecurityPage';
 import { TerminalPage } from './components/TerminalPage';
 import { ConnectMachineModal } from './components/ConnectMachineModal';
+import { FloatingAiChat } from './components/FloatingAiChat';
 import { fetchWithCache, getCached, invalidateCache } from './cache';
 import './index.css';
 
@@ -70,6 +71,7 @@ const App: React.FC = () => {
   const [userEmail, setUserEmail] = useState('');
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
+  const [machines, setMachines] = useState<MachineRecord[]>([]);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({});
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -117,9 +119,13 @@ const App: React.FC = () => {
       setLoading(true);
     }
     try {
-      const m = await fetchWithCache<MetricsPayload>('metrics', '/api/metrics', force ? 0 : 10000);
+      const [m, machRes] = await Promise.all([
+        fetchWithCache<MetricsPayload>('metrics', '/api/metrics', force ? 0 : 10000),
+        fetch('/api/machines').then((r) => (r.ok ? r.json() : { machines: [] })).catch(() => ({ machines: [] })),
+      ]);
       setMetricsPayload(m);
       setProjects(m.projects || []);
+      setMachines(Array.isArray(machRes.machines) ? machRes.machines : []);
     } catch {
       if (!cachedMet) message.error('Failed to load dashboard data');
     } finally {
@@ -164,12 +170,12 @@ const App: React.FC = () => {
     setAuthenticated(false);
   };
 
-  const handleProjectAction = async (projectId: string, action: string) => {
+  const handleProjectAction = async (projectId: string, action: string, commit?: string) => {
     try {
       const res = await fetch('/api/projects/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, action }),
+        body: JSON.stringify({ projectId, action, ...(commit ? { commit } : {}) }),
       });
       if (res.ok) {
         message.success(`Action "${action}" triggered`);
@@ -381,14 +387,20 @@ const App: React.FC = () => {
               {activeKey === 'overview' && (
                 <OverviewPage
                   projects={projects}
+                  machines={machines}
                   metricsPayload={metricsPayload}
                   onNavigate={setActiveKey}
                   onOpenCreate={openCreateModal}
+                  onOpenConnectMachine={() => {
+                    setIsFirstSignup(false);
+                    setMachineModalOpen(true);
+                  }}
                 />
               )}
               {activeKey === 'projects' && (
                 <ProjectsPage
                   projects={projects}
+                  deployments={metricsPayload.deployments || []}
                   loading={loading}
                   onOpenCreate={openCreateModal}
                   onAction={handleProjectAction}
@@ -475,7 +487,16 @@ const App: React.FC = () => {
         <ConnectMachineModal
           open={machineModalOpen}
           isFirstTime={isFirstSignup}
-          onClose={() => setMachineModalOpen(false)}
+          onClose={() => {
+            setMachineModalOpen(false);
+            fetchDashboardData(true);
+          }}
+        />
+
+        <FloatingAiChat
+          metricsPayload={metricsPayload}
+          onRefresh={() => fetchDashboardData(true)}
+          onOpenFullPage={() => setActiveKey('ai')}
         />
       </Layout>
     </ConfigProvider>

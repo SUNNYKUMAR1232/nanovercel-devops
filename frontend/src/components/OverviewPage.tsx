@@ -1,15 +1,28 @@
 import React from 'react';
-import { Card, Row, Col, Statistic, Progress, Space, Button, Typography } from 'antd';
-import { PlusOutlined, ProjectOutlined, RobotOutlined, CheckCircleOutlined, CodeOutlined } from '@ant-design/icons';
-import type { MetricsPayload, Project } from '../types';
+import { Card, Row, Col, Statistic, Progress, Space, Button, Typography, Tag, Badge, Tooltip } from 'antd';
+import {
+  PlusOutlined,
+  ProjectOutlined,
+  RobotOutlined,
+  CheckCircleOutlined,
+  CodeOutlined,
+  CloudServerOutlined,
+  LaptopOutlined,
+  HddOutlined,
+  LineChartOutlined,
+  AppstoreOutlined,
+} from '@ant-design/icons';
+import type { MachineRecord, MetricSample, MetricsPayload, Project } from '../types';
 
 const { Text, Title } = Typography;
 
 interface OverviewPageProps {
   projects: Project[];
+  machines: MachineRecord[];
   metricsPayload: MetricsPayload;
   onNavigate: (key: string) => void;
   onOpenCreate: () => void;
+  onOpenConnectMachine: () => void;
 }
 
 const getStrokeColor = (val: number) => {
@@ -18,17 +31,149 @@ const getStrokeColor = (val: number) => {
   return '#52c41a';
 };
 
+const providerLabel = (p: string) => {
+  switch (p) {
+    case 'local':
+      return 'Local Laptop';
+    case 'aws':
+      return 'AWS EC2';
+    case 'oracle':
+      return 'Oracle Cloud';
+    default:
+      return 'VPS / Metal';
+  }
+};
+
+interface SparkChartProps {
+  title: string;
+  samples: MetricSample[];
+  valueKey: 'mem' | 'load';
+  unit: string;
+  color: string;
+  maxValue?: number;
+  currentValue: string;
+  subtitle: string;
+}
+
+const TelemetryAreaChart: React.FC<SparkChartProps> = ({
+  title,
+  samples,
+  valueKey,
+  unit,
+  color,
+  maxValue,
+  currentValue,
+  subtitle,
+}) => {
+  const data = samples.length >= 2
+    ? samples
+    : [
+        { t: '--', mem: 0, load: 0 },
+        { t: 'now', mem: 0, load: 0 },
+      ];
+  const values = data.map((d) => (valueKey === 'mem' ? d.mem : d.load));
+  const peak = Math.max(...values, maxValue ? maxValue * 0.25 : 0.1);
+  const ceiling = maxValue ?? Math.max(1, Math.ceil(peak * 1.25 * 10) / 10);
+
+  const w = 440;
+  const h = 130;
+  const padX = 8;
+  const padY = 12;
+  const innerW = w - padX * 2;
+  const innerH = h - padY * 2;
+
+  const pts = values.map((v, i) => {
+    const x = padX + (i / Math.max(1, values.length - 1)) * innerW;
+    const ratio = Math.min(1, Math.max(0, v / ceiling));
+    const y = padY + innerH - ratio * innerH;
+    return { x, y, v, t: data[i]?.t || '' };
+  });
+
+  const linePath = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(h - padY).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(h - padY).toFixed(1)} Z`;
+  const gradId = `grad-${valueKey}`;
+
+  return (
+    <Card
+      size="small"
+      title={
+        <Space>
+          <LineChartOutlined style={{ color }} />
+          <span>{title}</span>
+        </Space>
+      }
+      extra={
+        <Space size={8}>
+          <Text strong style={{ color, fontSize: 15 }}>
+            {currentValue}
+            {unit}
+          </Text>
+        </Space>
+      }
+    >
+      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 130, display: 'block' }}>
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((g) => {
+          const gy = padY + innerH * g;
+          return (
+            <line
+              key={g}
+              x1={padX}
+              y1={gy}
+              x2={w - padX}
+              y2={gy}
+              stroke="rgba(255,255,255,0.07)"
+              strokeDasharray="3 4"
+            />
+          );
+        })}
+        <path d={areaPath} fill={`url(#${gradId})`} />
+        <path d={linePath} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        {pts.length > 0 && (
+          <circle
+            cx={pts[pts.length - 1].x}
+            cy={pts[pts.length - 1].y}
+            r="4"
+            fill={color}
+            stroke="#0b0d14"
+            strokeWidth="2"
+          />
+        )}
+      </svg>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+        <Text type="secondary" style={{ fontSize: 11 }}>
+          {data[0]?.t || '--'} → {data[data.length - 1]?.t || 'now'}
+        </Text>
+        <Text type="secondary" style={{ fontSize: 11 }}>
+          {subtitle} · Peak {Math.max(...values).toFixed(valueKey === 'mem' ? 0 : 2)}
+          {unit}
+        </Text>
+      </div>
+    </Card>
+  );
+};
+
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   projects,
+  machines,
   metricsPayload,
   onNavigate,
   onOpenCreate,
+  onOpenConnectMachine,
 }) => {
   const m = metricsPayload.metrics || {};
+  const history = metricsPayload.history || [];
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
-  const cpu = Math.min(100, Math.round((m.cpuLoad1 ?? 0) * 50));
+  const load1m = m.load1m ?? m.cpuLoad1 ?? 0;
+  const cpu = Math.min(100, Math.round(load1m * 50));
   const mem = Math.round(m.memPercent ?? 0);
   const disk = Math.round(m.diskPctNum ?? 0);
+  const connectedMachines = machines.filter((mc) => mc.status === 'connected').length;
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
@@ -51,6 +196,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <Space wrap>
               <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
                 Deploy Project
+              </Button>
+              <Button icon={<CloudServerOutlined />} onClick={onOpenConnectMachine}>
+                Connect Machine
               </Button>
               <Button icon={<ProjectOutlined />} onClick={() => onNavigate('projects')}>
                 View Projects
@@ -75,7 +223,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card>
-            <Statistic title="CPU Load (1m)" value={m.cpuLoad1 ?? 0} precision={2} />
+            <Statistic title="CPU Load (1m)" value={load1m} precision={2} />
             <Progress percent={cpu} strokeColor={getStrokeColor(cpu)} showInfo={false} />
           </Card>
         </Col>
@@ -94,6 +242,158 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </Card>
         </Col>
       </Row>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <TelemetryAreaChart
+            title="Memory Utilization Trend"
+            samples={history}
+            valueKey="mem"
+            unit="%"
+            color="#a78bfa"
+            maxValue={100}
+            currentValue={String(mem)}
+            subtitle={`${m.memUsedMB ?? 0} / ${m.memTotalMB ?? 0} MiB`}
+          />
+        </Col>
+        <Col xs={24} lg={12}>
+          <TelemetryAreaChart
+            title="CPU Load (1m) Telemetry"
+            samples={history}
+            valueKey="load"
+            unit=""
+            color="#34d399"
+            currentValue={load1m.toFixed(2)}
+            subtitle={`${history.length} samples`}
+          />
+        </Col>
+      </Row>
+
+      <Card
+        title={
+          <Space>
+            <CloudServerOutlined style={{ color: '#a78bfa' }} />
+            <span>Machine Fleet &amp; Node Matrix</span>
+            <Tag color="purple">{1 + machines.length} Nodes</Tag>
+            <Tag color="green">{1 + connectedMachines} Online</Tag>
+          </Space>
+        }
+        extra={
+          <Button size="small" type="primary" icon={<PlusOutlined />} onClick={onOpenConnectMachine}>
+            Add Machine
+          </Button>
+        }
+      >
+        <Row gutter={[14, 14]}>
+          <Col xs={24} md={12} xl={8}>
+            <div className="nv-matrix-tile">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <Space>
+                  <HddOutlined style={{ color: '#34d399', fontSize: 16 }} />
+                  <Text strong>{m.hostname || 'Primary EC2 Host'}</Text>
+                </Space>
+                <Badge status="success" text={<Text style={{ color: '#34d399', fontSize: 12 }}>Control Plane</Text>} />
+              </div>
+              <Space size={6} wrap style={{ marginBottom: 10 }}>
+                <Tag color="blue">Primary Host</Tag>
+                <Tag color={m.caddyUp !== false ? 'green' : 'red'}>Caddy</Tag>
+                <Tag color={m.postgresUp !== false ? 'green' : 'red'}>PostgreSQL</Tag>
+              </Space>
+              <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                  <Text type="secondary">CPU Load</Text>
+                  <Text>{load1m.toFixed(2)}</Text>
+                </div>
+                <Progress percent={cpu} size="small" strokeColor={getStrokeColor(cpu)} showInfo={false} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                  <Text type="secondary">RAM ({m.memUsedMB ?? 0}/{m.memTotalMB ?? 0} MiB)</Text>
+                  <Text>{mem}%</Text>
+                </div>
+                <Progress percent={mem} size="small" strokeColor={getStrokeColor(mem)} showInfo={false} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                  <Text type="secondary">Disk ({m.diskUsed || '--'}/{m.diskTotal || '--'})</Text>
+                  <Text>{disk}%</Text>
+                </div>
+                <Progress percent={disk} size="small" strokeColor={getStrokeColor(disk)} showInfo={false} />
+              </Space>
+            </div>
+          </Col>
+
+          {machines.map((mc) => (
+            <Col xs={24} md={12} xl={8} key={mc.id}>
+              <div className="nv-matrix-tile">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Space>
+                    {mc.provider === 'local' ? (
+                      <LaptopOutlined style={{ color: '#a78bfa', fontSize: 16 }} />
+                    ) : (
+                      <CloudServerOutlined style={{ color: '#60a5fa', fontSize: 16 }} />
+                    )}
+                    <Text strong>{mc.name}</Text>
+                  </Space>
+                  <Badge
+                    status={mc.status === 'connected' ? 'success' : 'processing'}
+                    text={
+                      <Text style={{ fontSize: 12, color: mc.status === 'connected' ? '#34d399' : '#fbbf24' }}>
+                        {mc.status === 'connected' ? 'Connected' : 'Pending Agent'}
+                      </Text>
+                    }
+                  />
+                </div>
+                <Space size={6} wrap style={{ marginBottom: 8 }}>
+                  <Tag>{providerLabel(mc.provider)}</Tag>
+                  {mc.publicIp && <Tag color="geekblue">{mc.publicIp}</Tag>}
+                </Space>
+                <div style={{ fontSize: 12, color: '#9ca3af' }}>
+                  {mc.lastSeen
+                    ? `Last heartbeat: ${new Date(mc.lastSeen).toLocaleString()}`
+                    : 'Run the 1-line install script on this node to stream heartbeats.'}
+                </div>
+              </div>
+            </Col>
+          ))}
+        </Row>
+      </Card>
+
+      {projects.length > 0 && (
+        <Card
+          size="small"
+          title={
+            <Space>
+              <AppstoreOutlined style={{ color: '#34d399' }} />
+              <span>Service Health Matrix</span>
+            </Space>
+          }
+          extra={
+            <Button size="small" type="link" onClick={() => onNavigate('projects')}>
+              Manage &amp; Rollback →
+            </Button>
+          }
+        >
+          <Row gutter={[10, 10]}>
+            {projects.map((p) => {
+              const live = (p.serviceState === 'active' || p.stack === 'frontend-static') && p.httpCode === 200;
+              return (
+                <Col xs={12} sm={8} md={6} lg={4} key={p.id}>
+                  <Tooltip title={`${p.name} (${p.stack || 'node'}) · Port ${p.port || '--'}`}>
+                    <div className="nv-matrix-tile" style={{ padding: '10px 12px', cursor: 'pointer' }} onClick={() => onNavigate('projects')}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text strong ellipsis style={{ maxWidth: '80%', fontSize: 12 }}>
+                          {p.name}
+                        </Text>
+                        <Badge status={live ? 'success' : 'error'} />
+                      </div>
+                      <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
+                        {live ? `200 OK · ${p.latencyMs ?? 0}ms` : p.serviceState || 'down'}
+                      </Text>
+                    </div>
+                  </Tooltip>
+                </Col>
+              );
+            })}
+          </Row>
+        </Card>
+      )}
     </Space>
   );
 };
