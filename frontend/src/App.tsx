@@ -13,10 +13,10 @@ import {
   message,
   ConfigProvider,
   theme,
+  type ThemeConfig,
   Spin,
   Drawer,
   Badge,
-  Grid,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -26,13 +26,10 @@ import {
   SafetyOutlined,
   CodeOutlined,
   GithubOutlined,
-  GoogleOutlined,
   CloudServerOutlined,
   LogoutOutlined,
   ReloadOutlined,
   ClusterOutlined,
-  KeyOutlined,
-  MenuUnfoldOutlined,
 } from '@ant-design/icons';
 import type { AdminMatrixPayload, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
@@ -42,8 +39,6 @@ import { AiAssistantPage } from './components/AiAssistantPage';
 import { SecurityPage } from './components/SecurityPage';
 import { TerminalPage } from './components/TerminalPage';
 import { AdminMatrixPage } from './components/AdminMatrixPage';
-import { SecretManagerPage } from './components/SecretManagerPage';
-import { DemoWorkspacePage } from './components/DemoWorkspacePage';
 import { ConnectMachineModal } from './components/ConnectMachineModal';
 import { FloatingAiChat } from './components/FloatingAiChat';
 import { fetchWithCache, getCached, invalidateCache } from './cache';
@@ -52,18 +47,44 @@ import './index.css';
 const { Header, Sider, Content } = Layout;
 const { Title, Text } = Typography;
 
-const darkTheme = {
+const darkTheme: ThemeConfig = {
   algorithm: theme.darkAlgorithm,
   token: {
-    colorBgBase: '#030711',
-    colorBgContainer: '#080f1d',
-    colorBgElevated: '#0b1528',
-    colorBorder: '#1e3352',
-    colorBorderSecondary: '#152641',
-    colorPrimary: '#3b82f6',
-    colorInfo: '#60a5fa',
-    colorTextBase: '#f1f5f9',
-    borderRadius: 12,
+    // L0 / L1 / L3 Surface Ladder
+    colorBgBase: '#0a0a0f',
+    colorBgContainer: '#11131a',
+    colorBgElevated: '#141720',
+    colorBorder: 'rgba(255, 255, 255, 0.08)',
+    colorBorderSecondary: 'rgba(255, 255, 255, 0.05)',
+
+    // Brand & Radii
+    colorPrimary: '#6366f1',
+    borderRadius: 10,
+    borderRadiusLG: 14,
+  },
+  components: {
+    Layout: {
+      bodyBg: '#0a0a0f',
+      headerBg: 'rgba(17, 19, 26, 0.78)',
+      siderBg: 'rgba(17, 19, 26, 0.78)',
+    },
+    Card: {
+      colorBgContainer: '#11131a',
+      colorBorderSecondary: 'rgba(255, 255, 255, 0.06)',
+    },
+    Modal: {
+      contentBg: 'rgba(20, 23, 32, 0.88)',
+      headerBg: 'transparent',
+    },
+    Drawer: {
+      colorBgElevated: 'rgba(20, 23, 32, 0.88)',
+    },
+    Dropdown: {
+      colorBgElevated: 'rgba(20, 23, 32, 0.88)',
+    },
+    Button: {
+      primaryShadow: '0 4px 16px rgba(99, 102, 241, 0.28)',
+    },
   },
 };
 
@@ -75,7 +96,6 @@ const pageTitles: Record<string, string> = {
   ai: 'AI DevOps Assistant',
   security: 'Security & Rate Limiter',
   admin: 'Admin Monitoring Matrix',
-  secrets: 'Secret Manager',
 };
 
 const App: React.FC = () => {
@@ -84,7 +104,6 @@ const App: React.FC = () => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [workspaceName, setWorkspaceName] = useState('');
   const [userEmail, setUserEmail] = useState('');
-  const [userRole, setUserRole] = useState('');
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
   const [machines, setMachines] = useState<MachineRecord[]>([]);
@@ -93,9 +112,7 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [machineModalOpen, setMachineModalOpen] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isFirstSignup, setIsFirstSignup] = useState(false);
-  const screens = Grid.useBreakpoint();
 
   const [ghRepos, setGhRepos] = useState<Array<{ name: string; full_name: string; clone_url: string; default_branch: string; language: string }>>([]);
 
@@ -114,20 +131,16 @@ const App: React.FC = () => {
         const data = await res.json();
         const isAuthed = Boolean(data.authenticated);
         setAuthenticated(isAuthed);
-        const role = isAuthed ? data.user?.role || '' : '';
-        setUserRole(role);
         if (isAuthed) {
           setWorkspaceName(data.workspaceName || 'Primary Workspace');
           setUserEmail(data.user?.email || 'admin');
-          if (role !== 'demo') fetchDashboardData();
+          fetchDashboardData();
         }
       } else {
         setAuthenticated(false);
-        setUserRole('');
       }
     } catch {
       setAuthenticated(false);
-      setUserRole('');
     } finally {
       setAuthChecked(true);
     }
@@ -174,15 +187,13 @@ const App: React.FC = () => {
       if (res.ok) {
         message.success(authMode === 'register' ? 'Workspace created & signed in' : 'Signed in to NanoVercel');
         setAuthenticated(true);
-        const role = data.user?.role || '';
-        setUserRole(role);
         setUserEmail(data.user?.email || values.email || 'admin');
         setWorkspaceName(data.workspace || 'Primary Workspace');
         if (authMode === 'register') {
           setIsFirstSignup(true);
           setMachineModalOpen(true);
         }
-        if (role !== 'demo') fetchDashboardData(true);
+        fetchDashboardData(true);
       } else {
         message.error(data.error || 'Authentication failed');
       }
@@ -195,9 +206,6 @@ const App: React.FC = () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     invalidateCache();
     setAuthenticated(false);
-    setUserRole('');
-    setWorkspaceName('');
-    setUserEmail('');
   };
 
   const handleProjectAction = async (projectId: string, action: string, commit?: string) => {
@@ -279,7 +287,7 @@ const App: React.FC = () => {
 
   if (!authChecked) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: 'var(--nv-bg-deep)' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#0a0a0f' }}>
         <Spin size="large" />
       </div>
     );
@@ -320,16 +328,6 @@ const App: React.FC = () => {
                 <Button
                   block
                   size="large"
-                  icon={<GoogleOutlined />}
-                  onClick={() => {
-                    window.location.href = '/api/auth/google';
-                  }}
-                >
-                  {authMode === 'register' ? 'Sign up with Google' : 'Continue with Google'}
-                </Button>
-                <Button
-                  block
-                  size="large"
                   icon={<GithubOutlined />}
                   onClick={() => {
                     window.location.href = '/api/auth/github';
@@ -352,120 +350,78 @@ const App: React.FC = () => {
     );
   }
 
-  if (userRole === 'demo') {
-    return (
-      <ConfigProvider theme={darkTheme}>
-        <DemoWorkspacePage email={userEmail} onLogout={() => void handleLogout()} />
-      </ConfigProvider>
-    );
-  }
-
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
-  const isCompact = !screens.lg;
-  const isCompactHeader = !screens.xl;
-  const navigationItems = [
-    { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
-    { key: 'projects', icon: <ProjectOutlined />, label: `Projects (${projects.length})` },
-    { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & DNS' },
-    { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
-    { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
-    { key: 'security', icon: <SafetyOutlined />, label: 'Security' },
-    ...(adminMatrix
-      ? [
-          { key: 'admin', icon: <ClusterOutlined />, label: 'Admin Matrix' },
-          { key: 'secrets', icon: <KeyOutlined />, label: 'Secret Manager' },
-        ]
-      : []),
-  ];
-  const handleNavigation = (key: string) => {
-    setActiveKey(key);
-    setMobileNavOpen(false);
-  };
 
   return (
     <ConfigProvider theme={darkTheme}>
-      <Layout className="nv-app-layout">
-        {screens.lg && (
-          <Sider width={240} className="nv-sider" style={{ borderRight: '1px solid rgba(96, 165, 250, 0.1)' }}>
-            <div style={{ padding: '20px 16px', textAlign: 'center' }}>
-              <img src="/favicon.svg" alt="" width="36" height="36" style={{ display: 'block', margin: '0 auto 8px' }} />
-              <Title level={4} style={{ color: '#fff', margin: 0 }}>NanoVercel</Title>
-              <Text type="secondary" style={{ fontSize: 12 }}>DevOps Host Engine</Text>
-            </div>
-            <Menu
-              theme="dark"
-              mode="inline"
-              selectedKeys={[activeKey]}
-              onClick={(e) => handleNavigation(e.key)}
-              items={navigationItems}
-            />
-          </Sider>
-        )}
+      <Layout style={{ minHeight: '100vh' }}>
+        <Sider className="nv-sider" breakpoint="lg" collapsedWidth="0" style={{ borderRight: '1px solid rgba(255, 255, 255, 0.09)' }}>
+          <div style={{ padding: '20px 16px', textAlign: 'center' }}>
+            <img src="/favicon.svg" alt="" width="36" height="36" style={{ display: 'block', margin: '0 auto 8px' }} />
+            <Title level={4} style={{ color: '#fff', margin: 0 }}>NanoVercel</Title>
+            <Text type="secondary" style={{ fontSize: 12 }}>DevOps Host Engine</Text>
+          </div>
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[activeKey]}
+            onClick={(e) => setActiveKey(e.key)}
+            items={[
+              { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
+              { key: 'projects', icon: <ProjectOutlined />, label: `Projects (${projects.length})` },
+              { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & DNS' },
+              { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
+              { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
+              { key: 'security', icon: <SafetyOutlined />, label: 'Security' },
+              ...(adminMatrix ? [{ key: 'admin', icon: <ClusterOutlined />, label: 'Admin Matrix' }] : []),
+            ]}
+          />
+        </Sider>
 
-        <Layout className="nv-main-layout">
-          <Header className={`nv-header${isCompactHeader ? ' nv-header-compact' : ''}`}>
-            <div className="nv-header-heading">
-              {isCompact && (
-                <Button
-                  className="nv-mobile-menu-button"
-                  type="text"
-                  icon={<MenuUnfoldOutlined />}
-                  aria-label="Open navigation"
-                  onClick={() => setMobileNavOpen(true)}
-                />
+        <Layout>
+          <Header
+            style={{
+              background: '#11131a',
+              borderBottom: '1px solid #1f222d',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: '0 24px',
+            }}
+          >
+            <Space>
+              <Title level={5} style={{ margin: 0, color: '#fff' }}>
+                {pageTitles[activeKey] || 'Dashboard'}
+              </Title>
+              <Badge status="processing" text={`${runningCount} live`} />
+            </Space>
+            <Space>
+              {workspaceName && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {workspaceName} ({userEmail})
+                </Text>
               )}
-              <div className="nv-header-title">
-                <Title level={5} style={{ margin: 0, color: '#fff' }}>
-                  {pageTitles[activeKey] || 'Dashboard'}
-                </Title>
-                <Badge status="processing" text={`${runningCount} live`} />
-              </div>
-            </div>
-            {workspaceName && (
-              <Text
-                className="nv-header-workspace"
-                type="secondary"
-                title={`${workspaceName} (${userEmail})`}
-              >
-                {workspaceName} ({userEmail})
-              </Text>
-            )}
-            <Space className="nv-header-actions" size={8}>
               <Button
-                className="nv-header-action"
+                type="primary"
+                className="nv-btn-gradient"
                 icon={<CloudServerOutlined />}
-                aria-label="Connect Machine"
-                title="Connect Machine"
                 onClick={() => {
                   setIsFirstSignup(false);
                   setMachineModalOpen(true);
                 }}
               >
-                {!isCompactHeader && 'Connect Machine'}
+                Connect Machine
               </Button>
-              <Button
-                className="nv-header-action"
-                icon={<ReloadOutlined />}
-                aria-label="Refresh"
-                title="Refresh"
-                onClick={() => fetchDashboardData(true)}
-                loading={loading}
-              >
-                {!isCompactHeader && 'Refresh'}
+              <Button icon={<ReloadOutlined />} onClick={() => fetchDashboardData(true)} loading={loading}>
+                Refresh
               </Button>
-              <Button
-                className="nv-header-action"
-                icon={<LogoutOutlined />}
-                aria-label="Sign out"
-                title="Sign out"
-                onClick={handleLogout}
-              >
-                {!isCompactHeader && 'Sign out'}
+              <Button icon={<LogoutOutlined />} onClick={handleLogout}>
+                Sign out
               </Button>
             </Space>
           </Header>
 
-          <Content className="nv-content">
+          <Content style={{ padding: 24 }}>
             <div key={activeKey} className="nv-page-container">
               {activeKey === 'overview' && (
                 <OverviewPage
@@ -504,35 +460,9 @@ const App: React.FC = () => {
               {activeKey === 'admin' && adminMatrix && (
                 <AdminMatrixPage matrix={adminMatrix} loading={loading} />
               )}
-              {activeKey === 'secrets' && adminMatrix && <SecretManagerPage />}
             </div>
           </Content>
         </Layout>
-
-        {isCompact && (
-          <Drawer
-            className="nv-mobile-nav"
-            title={
-              <Space>
-                <img src="/favicon.svg" alt="" width="28" height="28" />
-                <span>NanoVercel</span>
-              </Space>
-            }
-            placement="left"
-            size="default"
-            open={mobileNavOpen}
-            onClose={() => setMobileNavOpen(false)}
-            styles={{ body: { padding: 0 } }}
-          >
-            <Menu
-              theme="dark"
-              mode="inline"
-              selectedKeys={[activeKey]}
-              onClick={(e) => handleNavigation(e.key)}
-              items={navigationItems}
-            />
-          </Drawer>
-        )}
 
         <Modal
           title="Deploy New Project"

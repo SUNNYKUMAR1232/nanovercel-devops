@@ -180,7 +180,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Card>
+      <Card className="nv-ai-wash">
         <Row align="middle" justify="space-between" gutter={[16, 16]}>
           <Col>
             <Space direction="vertical" size={2}>
@@ -197,10 +197,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </Col>
           <Col>
             <Space wrap>
-              <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
+              <Button type="primary" className="nv-btn-gradient" icon={<PlusOutlined />} onClick={onOpenCreate}>
                 Deploy Project
               </Button>
-              <Button icon={<CloudServerOutlined />} onClick={onOpenConnectMachine}>
+              <Button type="primary" className="nv-btn-gradient" icon={<CloudServerOutlined />} onClick={onOpenConnectMachine}>
                 Connect Machine
               </Button>
               <Button icon={<ProjectOutlined />} onClick={() => onNavigate('projects')}>
@@ -219,26 +219,26 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
-          <Card>
+          <Card className="nv-interactive-card">
             <Statistic title="Live Services" value={runningCount} suffix={`/ ${projects.length}`} />
             <Text type="secondary">Auto-main-sync active</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card>
+          <Card className="nv-interactive-card">
             <Statistic title="CPU Load (1m)" value={load1m} precision={2} />
             <Progress percent={cpu} strokeColor={getStrokeColor(cpu)} showInfo={false} />
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card>
+          <Card className="nv-interactive-card">
             <Statistic title="Memory" value={mem} suffix="%" />
             <Text type="secondary">{m.memUsedMB ?? 0} / {m.memTotalMB ?? 0} MiB</Text>
             <Progress percent={mem} strokeColor={getStrokeColor(mem)} showInfo={false} />
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
-          <Card>
+          <Card className="nv-interactive-card">
             <Statistic title="Disk" value={disk} suffix="%" />
             <Text type="secondary">{m.diskUsed || '--'} / {m.diskTotal || '--'}</Text>
             <Progress percent={disk} strokeColor={getStrokeColor(disk)} showInfo={false} />
