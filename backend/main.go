@@ -381,6 +381,7 @@ func main() {
 	mux.HandleFunc("/api/tenants/members", requireAuth(handleTenantMembers))
 	mux.HandleFunc("/api/machines", requireAuth(handleMachines))
 	mux.HandleFunc("/api/machines/heartbeat", handleMachineHeartbeat)
+	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
 
 	mux.HandleFunc("/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "nv_session", Value: "", Path: "/", MaxAge: -1})

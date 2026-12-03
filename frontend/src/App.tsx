@@ -28,14 +28,16 @@ import {
   CloudServerOutlined,
   LogoutOutlined,
   ReloadOutlined,
+  ClusterOutlined,
 } from '@ant-design/icons';
-import type { MachineRecord, MetricsPayload, Project } from './types';
+import type { AdminMatrixPayload, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
 import { SecurityPage } from './components/SecurityPage';
 import { TerminalPage } from './components/TerminalPage';
+import { AdminMatrixPage } from './components/AdminMatrixPage';
 import { ConnectMachineModal } from './components/ConnectMachineModal';
 import { FloatingAiChat } from './components/FloatingAiChat';
 import { fetchWithCache, getCached, invalidateCache } from './cache';
@@ -61,6 +63,7 @@ const pageTitles: Record<string, string> = {
   terminal: 'EC2 Host Terminal',
   ai: 'AI DevOps Assistant',
   security: 'Security & Rate Limiter',
+  admin: 'Admin Monitoring Matrix',
 };
 
 const App: React.FC = () => {
@@ -72,6 +75,7 @@ const App: React.FC = () => {
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
   const [machines, setMachines] = useState<MachineRecord[]>([]);
+  const [adminMatrix, setAdminMatrix] = useState<AdminMatrixPayload | null>(null);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({});
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -119,13 +123,15 @@ const App: React.FC = () => {
       setLoading(true);
     }
     try {
-      const [m, machRes] = await Promise.all([
+      const [m, machRes, adminRes] = await Promise.all([
         fetchWithCache<MetricsPayload>('metrics', '/api/metrics', force ? 0 : 10000),
         fetch('/api/machines').then((r) => (r.ok ? r.json() : { machines: [] })).catch(() => ({ machines: [] })),
+        fetch('/api/admin/matrix').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       setMetricsPayload(m);
       setProjects(m.projects || []);
       setMachines(Array.isArray(machRes.machines) ? machRes.machines : []);
+      setAdminMatrix(adminRes);
     } catch {
       if (!cachedMet) message.error('Failed to load dashboard data');
     } finally {
@@ -335,6 +341,7 @@ const App: React.FC = () => {
               { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
               { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
               { key: 'security', icon: <SafetyOutlined />, label: 'Security' },
+              ...(adminMatrix ? [{ key: 'admin', icon: <ClusterOutlined />, label: 'Admin Matrix' }] : []),
             ]}
           />
         </Sider>
@@ -387,6 +394,7 @@ const App: React.FC = () => {
                   projects={projects}
                   machines={machines}
                   metricsPayload={metricsPayload}
+                  adminMatrix={adminMatrix}
                   onNavigate={setActiveKey}
                   onOpenCreate={openCreateModal}
                   onOpenConnectMachine={() => {
@@ -414,6 +422,9 @@ const App: React.FC = () => {
               )}
               {activeKey === 'security' && (
                 <SecurityPage metricsPayload={metricsPayload} onRefresh={() => fetchDashboardData(true)} />
+              )}
+              {activeKey === 'admin' && adminMatrix && (
+                <AdminMatrixPage matrix={adminMatrix} loading={loading} />
               )}
             </div>
           </Content>

@@ -391,3 +391,144 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid machine token"})
 }
+
+func handleAdminMatrix(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := getRequestClaims(r)
+	if !ok || claims.TenantID != "default" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Admin access required"})
+		return
+	}
+
+	mu.RLock()
+	tenantsSnap := append([]Tenant(nil), appState.Tenants...)
+	usersSnap := append([]TenantUser(nil), appState.Users...)
+	projsSnap := append([]Project(nil), appState.Projects...)
+	machsSnap := append([]Machine(nil), appState.Machines...)
+	depsSnap := append([]DeploymentRecord(nil), appState.Deployments...)
+	incsSnap := append([]IncidentRecord(nil), appState.Incidents...)
+	mu.RUnlock()
+
+	healthSnaps := checkAllProjectsHealth(projsSnap)
+
+	tenantNames := map[string]string{"default": "Primary Workspace"}
+	for _, t := range tenantsSnap {
+		tenantNames[t.ID] = t.Name
+	}
+
+	projCountByTenant := map[string]int{}
+	liveCountByTenant := map[string]int{}
+	liveProjects := 0
+	for i, p := range projsSnap {
+		tid := p.TenantID
+		if tid == "" {
+			tid = "default"
+		}
+		projCountByTenant[tid]++
+		if (healthSnaps[i].state == "active" || isStaticStack(p.Stack)) && healthSnaps[i].httpCode == 200 {
+			liveCountByTenant[tid]++
+			liveProjects++
+		}
+	}
+
+	machCountByTenant := map[string]int{}
+	connCountByTenant := map[string]int{}
+	connectedMachines := 0
+	providerCounts := map[string]int{"local": 0, "aws": 0, "oracle": 0, "vps": 0}
+	for _, m := range machsSnap {
+		tid := m.TenantID
+		if tid == "" {
+			tid = "default"
+		}
+		machCountByTenant[tid]++
+		if m.Status == "connected" {
+			connCountByTenant[tid]++
+			connectedMachines++
+		}
+		if _, exists := providerCounts[m.Provider]; exists {
+			providerCounts[m.Provider]++
+		} else {
+			providerCounts["vps"]++
+		}
+	}
+
+	failedDeploys := 0
+	for _, d := range depsSnap {
+		if d.Status == "failed" {
+			failedDeploys++
+		}
+	}
+
+	ownerEmailByTenant := map[string]string{"default": "admin"}
+	userRows := make([]map[string]any, 0, len(usersSnap)+1)
+	userRows = append(userRows, map[string]any{
+		"id":                "admin",
+		"email":             "admin",
+		"role":              "super-admin",
+		"tenantId":          "default",
+		"workspaceName":     tenantNames["default"],
+		"projects":          projCountByTenant["default"],
+		"liveProjects":      liveCountByTenant["default"],
+		"machines":          machCountByTenant["default"],
+		"connectedMachines": connCountByTenant["default"],
+		"createdAt":         "",
+	})
+	for _, u := range usersSnap {
+		if u.Role == "owner" {
+			ownerEmailByTenant[u.TenantID] = u.Email
+		}
+		userRows = append(userRows, map[string]any{
+			"id":                u.ID,
+			"email":             u.Email,
+			"role":              u.Role,
+			"tenantId":          u.TenantID,
+			"workspaceName":     tenantNames[u.TenantID],
+			"projects":          projCountByTenant[u.TenantID],
+			"liveProjects":      liveCountByTenant[u.TenantID],
+			"machines":          machCountByTenant[u.TenantID],
+			"connectedMachines": connCountByTenant[u.TenantID],
+			"createdAt":         u.CreatedAt,
+		})
+	}
+
+	machRows := make([]map[string]any, 0, len(machsSnap))
+	for _, m := range machsSnap {
+		tid := m.TenantID
+		if tid == "" {
+			tid = "default"
+		}
+		machRows = append(machRows, map[string]any{
+			"id":            m.ID,
+			"tenantId":      tid,
+			"workspaceName": tenantNames[tid],
+			"ownerEmail":    ownerEmailByTenant[tid],
+			"name":          m.Name,
+			"provider":      m.Provider,
+			"publicIp":      m.PublicIP,
+			"status":        m.Status,
+			"lastSeen":      m.LastSeen,
+			"createdAt":     m.CreatedAt,
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"summary": map[string]any{
+			"totalTenants":      len(tenantsSnap),
+			"totalUsers":        len(userRows),
+			"totalProjects":     len(projsSnap),
+			"liveProjects":      liveProjects,
+			"totalMachines":     len(machsSnap),
+			"connectedMachines": connectedMachines,
+			"totalDeployments":  len(depsSnap),
+			"failedDeployments": failedDeploys,
+			"incidentCount":     len(incsSnap),
+			"providers":         providerCounts,
+		},
+		"users":     userRows,
+		"machines":  machRows,
+		"incidents": incsSnap,
+	})
+}

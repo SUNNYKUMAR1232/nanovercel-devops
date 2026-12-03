@@ -60,6 +60,49 @@ export interface MachineRecord {
   createdAt: string;
 }
 
+export interface AdminUserMatrixRow {
+  id: string;
+  email: string;
+  role: string;
+  tenantId: string;
+  workspaceName: string;
+  projects: number;
+  liveProjects: number;
+  machines: number;
+  connectedMachines: number;
+  createdAt?: string;
+}
+
+export interface AdminMachineMatrixRow extends MachineRecord {
+  workspaceName?: string;
+  ownerEmail?: string;
+}
+
+export interface IncidentRecord {
+  timestamp: string;
+  projectId: string;
+  message: string;
+  action: string;
+}
+
+export interface AdminMatrixPayload {
+  summary?: {
+    totalTenants: number;
+    totalUsers: number;
+    totalProjects: number;
+    liveProjects: number;
+    totalMachines: number;
+    connectedMachines: number;
+    totalDeployments: number;
+    failedDeployments: number;
+    incidentCount: number;
+    providers?: Record<string, number>;
+  };
+  users?: AdminUserMatrixRow[];
+  machines?: AdminMachineMatrixRow[];
+  incidents?: IncidentRecord[];
+}
+
 export interface MetricsPayload {
   metrics?: SystemMetrics;
   history?: MetricSample[];

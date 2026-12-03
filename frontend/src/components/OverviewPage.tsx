@@ -11,8 +11,9 @@ import {
   HddOutlined,
   LineChartOutlined,
   AppstoreOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
-import type { MachineRecord, MetricSample, MetricsPayload, Project } from '../types';
+import type { AdminMatrixPayload, MachineRecord, MetricSample, MetricsPayload, Project } from '../types';
 
 const { Text, Title } = Typography;
 
@@ -20,6 +21,7 @@ interface OverviewPageProps {
   projects: Project[];
   machines: MachineRecord[];
   metricsPayload: MetricsPayload;
+  adminMatrix?: AdminMatrixPayload | null;
   onNavigate: (key: string) => void;
   onOpenCreate: () => void;
   onOpenConnectMachine: () => void;
@@ -162,6 +164,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   projects,
   machines,
   metricsPayload,
+  adminMatrix,
   onNavigate,
   onOpenCreate,
   onOpenConnectMachine,
@@ -354,6 +357,45 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           ))}
         </Row>
       </Card>
+
+      {adminMatrix?.summary && (
+        <Card
+          size="small"
+          title={
+            <Space>
+              <TeamOutlined style={{ color: '#fbbf24' }} />
+              <span>Admin Platform Matrix — All Users &amp; Machines</span>
+              <Tag color="gold">{adminMatrix.summary.totalUsers} Users</Tag>
+              <Tag color="blue">{adminMatrix.summary.totalMachines} Machines</Tag>
+            </Space>
+          }
+          extra={
+            <Button size="small" type="primary" onClick={() => onNavigate('admin')}>
+              Full Admin Matrix →
+            </Button>
+          }
+        >
+          <Row gutter={[10, 10]}>
+            {(adminMatrix.users || []).slice(0, 6).map((u) => (
+              <Col xs={24} sm={12} md={8} key={u.id}>
+                <div className="nv-matrix-tile" style={{ cursor: 'pointer' }} onClick={() => onNavigate('admin')}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <Text strong ellipsis style={{ maxWidth: '68%' }}>{u.email}</Text>
+                    <Tag color={u.role === 'super-admin' ? 'gold' : 'purple'}>{u.role}</Tag>
+                  </div>
+                  <Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 6 }}>
+                    {u.workspaceName || u.tenantId}
+                  </Text>
+                  <Space size={6} wrap>
+                    <Tag color="green">{u.liveProjects}/{u.projects} apps live</Tag>
+                    <Tag color="cyan">{u.connectedMachines}/{u.machines} machines</Tag>
+                  </Space>
+                </div>
+              </Col>
+            ))}
+          </Row>
+        </Card>
+      )}
 
       {projects.length > 0 && (
         <Card
