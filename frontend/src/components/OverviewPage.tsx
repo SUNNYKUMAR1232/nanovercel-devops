@@ -186,12 +186,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const disk = Math.round(m.diskPctNum ?? 0);
   const connectedMachines = machines.filter((mc) => mc.status === 'connected');
 
-  // Combined fleet metrics across Primary Host + all connected machines with telemetry
-  const fleetMemUsed = memUsed + connectedMachines.reduce((acc, mc) => acc + (mc.memUsedMB ?? 0), 0);
-  const fleetMemTotal = memTotal + connectedMachines.reduce((acc, mc) => acc + (mc.memTotalMB ?? 0), 0);
-  const fleetMemPct = fleetMemTotal > 0 ? Math.round((fleetMemUsed / fleetMemTotal) * 100) : Math.round(m.memPercent ?? 0);
-  const loadNodes = [load1m, ...connectedMachines.filter((mc) => (mc.memTotalMB ?? 0) > 0).map((mc) => mc.load1m ?? 0)];
-  const fleetAvgLoad = loadNodes.length > 0 ? loadNodes.reduce((a, b) => a + b, 0) / loadNodes.length : load1m;
+  const isAdmin = Boolean(adminMatrix);
+  // Combined fleet metrics: Admin includes Primary Control Plane + all connected machines; Tenant users see only their own machines
+  const fleetMemUsed = (isAdmin ? memUsed : 0) + connectedMachines.reduce((acc, mc) => acc + (mc.memUsedMB ?? 0), 0);
+  const fleetMemTotal = (isAdmin ? memTotal : 0) + connectedMachines.reduce((acc, mc) => acc + (mc.memTotalMB ?? 0), 0);
+  const fleetMemPct = fleetMemTotal > 0 ? Math.round((fleetMemUsed / fleetMemTotal) * 100) : (isAdmin ? Math.round(m.memPercent ?? 0) : 0);
+  const loadNodes = [
+    ...(isAdmin ? [load1m] : []),
+    ...connectedMachines.filter((mc) => (mc.memTotalMB ?? 0) > 0).map((mc) => mc.load1m ?? 0),
+  ];
+  const fleetAvgLoad = loadNodes.length > 0 ? loadNodes.reduce((a, b) => a + b, 0) / loadNodes.length : 0;
 
   const activeMachine = selectedNode !== 'all' && selectedNode !== 'primary'
     ? machines.find((mc) => mc.id === selectedNode) || null
@@ -338,8 +342,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <Space>
             <CloudServerOutlined style={{ color: '#60a5fa' }} />
             <span>Machine Fleet &amp; Node Matrix</span>
-            <Tag color="blue">{1 + machines.length} Nodes</Tag>
-            <Tag color="green">{1 + connectedMachines.length} Online</Tag>
+            <Tag color="blue">{(isAdmin ? 1 : 0) + machines.length} Nodes</Tag>
+            <Tag color="green">{(isAdmin ? 1 : 0) + connectedMachines.length} Online</Tag>
             {selectedNode !== 'all' && <Tag color="purple">Viewing: {scopeLabel}</Tag>}
           </Space>
         }
@@ -357,6 +361,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         }
       >
         <Row gutter={[14, 14]}>
+          {isAdmin && (
           <Col xs={24} md={12} xl={8}>
             <div
               className="nv-matrix-tile"
@@ -398,6 +403,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               </Space>
             </div>
           </Col>
+          )}
+
+          {!isAdmin && machines.length === 0 && (
+            <Col span={24}>
+              <div className="nv-matrix-tile" style={{ textAlign: 'center', padding: '24px 16px' }}>
+                <Text type="secondary" style={{ display: 'block', marginBottom: 10 }}>
+                  No machines connected to your workspace yet. Connect your Local Laptop, AWS EC2, Oracle Cloud, or VPS to deploy apps.
+                </Text>
+                <Button type="primary" icon={<PlusOutlined />} onClick={onOpenConnectMachine}>
+                  Connect Your First Machine
+                </Button>
+              </div>
+            </Col>
+          )}
 
           {machines.map((mc) => (
             <Col xs={24} md={12} xl={8} key={mc.id}>
