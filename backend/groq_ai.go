@@ -8,12 +8,13 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 )
 
-var groqKeyFile = envOr("NANOVERCEL_GROQ_KEY_FILE", "/var/lib/nanovercel/groq_api_key")
+var groqKeyFile = envOr("NANOVERCEL_GROQ_KEY_FILE", filepath.Join(filepath.Dir(stateFile), "groq_api_key"))
 
 func defaultGroqAIConfig() GroqAIConfig {
 	return GroqAIConfig{Provider: "groq", Model: "llama-3.3-70b-versatile"}
