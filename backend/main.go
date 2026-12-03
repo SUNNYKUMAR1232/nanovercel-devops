@@ -93,6 +93,7 @@ func loadState() {
 		normalizeGroqAIConfig(&appState.GroqAI)
 	}
 	normalizeGitHubConfig(&appState.GitHub)
+	ensureDefaultTenantLocked()
 	changed := false
 	for i := range appState.Projects {
 		if strings.TrimSpace(appState.Projects[i].Role) == "" {
@@ -177,7 +178,11 @@ func verifySession(cookieVal string) bool {
 func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie("nv_session")
-		if err != nil || !verifySession(c.Value) {
+		if err != nil {
+			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		if _, ok := parseSessionClaims(c.Value); !ok {
 			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
@@ -333,35 +338,47 @@ func main() {
 			return
 		}
 		var body struct {
+			Email    string `json:"email"`
 			Password string `json:"password"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 			return
 		}
-		if subtle.ConstantTimeCompare([]byte(body.Password), []byte(adminPassword)) != 1 {
+		email := strings.ToLower(strings.TrimSpace(body.Email))
+		var matchedClaims *SessionClaims
+		if email != "" && email != "admin" {
+			mu.RLock()
+			for _, u := range appState.Users {
+				if u.Email == email {
+					expected := hashPassword(body.Password, u.Salt)
+					if subtle.ConstantTimeCompare([]byte(expected), []byte(u.PasswordHash)) == 1 {
+						matchedClaims = &SessionClaims{UserID: u.ID, Email: u.Email, TenantID: u.TenantID, Role: u.Role}
+					}
+					break
+				}
+			}
+			mu.RUnlock()
+		} else if subtle.ConstantTimeCompare([]byte(body.Password), []byte(adminPassword)) == 1 {
+			matchedClaims = &SessionClaims{UserID: "admin", Email: "admin", TenantID: "default", Role: "owner"}
+		}
+		if matchedClaims == nil {
 			fails := recordLoginFailure(ip, secCfg)
 			recordSecurityEvent(ip, "/api/auth/login", "failed_login")
 			if fails >= secCfg.LoginMaxAttempts {
 				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Too many failed logins. Locked for %ds.", secCfg.LoginLockoutSec)})
 				return
 			}
-			writeJSON(w, 401, map[string]string{"error": fmt.Sprintf("Invalid password (%d/%d attempts)", fails, secCfg.LoginMaxAttempts)})
+			writeJSON(w, 401, map[string]string{"error": fmt.Sprintf("Invalid credentials (%d/%d attempts)", fails, secCfg.LoginMaxAttempts)})
 			return
 		}
 		clearLoginFailures(ip)
-		isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-		http.SetCookie(w, &http.Cookie{
-			Name:     "nv_session",
-			Value:    signSession("admin"),
-			Path:     "/",
-			HttpOnly: true,
-			Secure:   isHTTPS,
-			SameSite: http.SameSiteLaxMode,
-			MaxAge:   7 * 24 * 3600,
-		})
-		writeJSON(w, 200, map[string]bool{"ok": true})
+		setSessionCookie(w, r, *matchedClaims)
+		writeJSON(w, 200, map[string]any{"ok": true, "user": matchedClaims})
 	})
+
+	mux.HandleFunc("/api/auth/register", handleRegister)
+	mux.HandleFunc("/api/tenants/members", requireAuth(handleTenantMembers))
 
 	mux.HandleFunc("/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "nv_session", Value: "", Path: "/", MaxAge: -1})
@@ -371,16 +388,37 @@ func main() {
 	mux.HandleFunc("/api/auth/github/callback", handleGitHubOAuthCallback)
 
 	mux.HandleFunc("/api/auth/me", func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie("nv_session")
-		authed := err == nil && verifySession(c.Value)
-		writeJSON(w, 200, map[string]any{"authenticated": authed, "publicIp": publicIP})
+		claims, authed := getRequestClaims(r)
+		var wsName string
+		if authed {
+			mu.RLock()
+			for _, t := range appState.Tenants {
+				if t.ID == claims.TenantID {
+					wsName = t.Name
+					break
+				}
+			}
+			mu.RUnlock()
+		}
+		writeJSON(w, 200, map[string]any{
+			"authenticated": authed,
+			"user":          claims,
+			"workspaceName": wsName,
+			"publicIp":      publicIP,
+		})
 	})
 
 	mux.HandleFunc("/api/metrics", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		claims, _ := getRequestClaims(r)
 		m := getSystemMetrics()
 		tunnel := getCachedTunnelStatus()
 		mu.RLock()
-		projsSnapshot := append([]Project(nil), appState.Projects...)
+		projsSnapshot := make([]Project, 0, len(appState.Projects))
+		for _, p := range appState.Projects {
+			if tenantOwnsProject(claims, p) {
+				projsSnapshot = append(projsSnapshot, p)
+			}
+		}
 		rawDeps := append([]DeploymentRecord(nil), appState.Deployments...)
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
 		mainDomain := sanitizeDomain(appState.MainDomain)
@@ -553,6 +591,12 @@ func main() {
 					writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", p.Port, existing.ID)})
 					return
 				}
+			}
+			claims, _ := getRequestClaims(r)
+			if claims.TenantID != "" {
+				p.TenantID = claims.TenantID
+			} else {
+				p.TenantID = "default"
 			}
 			appState.Projects = append(appState.Projects, p)
 			projs := append([]Project(nil), appState.Projects...)

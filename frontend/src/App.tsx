@@ -63,6 +63,9 @@ const pageTitles: Record<string, string> = {
 const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [userEmail, setUserEmail] = useState('');
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({});
@@ -86,7 +89,11 @@ const App: React.FC = () => {
         const data = await res.json();
         const isAuthed = Boolean(data.authenticated);
         setAuthenticated(isAuthed);
-        if (isAuthed) fetchDashboardData();
+        if (isAuthed) {
+          setWorkspaceName(data.workspaceName || 'Primary Workspace');
+          setUserEmail(data.user?.email || 'admin');
+          fetchDashboardData();
+        }
       } else {
         setAuthenticated(false);
       }
@@ -120,23 +127,26 @@ const App: React.FC = () => {
     checkAuth();
   }, []);
 
-  const handleLogin = async (values: { password: string }) => {
+  const handleLogin = async (values: { email?: string; password: string; workspaceName?: string }) => {
     try {
-      const res = await fetch('/api/auth/login', {
+      const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        message.success('Signed in to NanoVercel');
+        message.success(authMode === 'register' ? 'Workspace created & signed in' : 'Signed in to NanoVercel');
         setAuthenticated(true);
+        setUserEmail(data.user?.email || values.email || 'admin');
+        setWorkspaceName(data.workspace || 'Primary Workspace');
         fetchDashboardData(true);
       } else {
-        const err = await res.json().catch(() => ({}));
-        message.error(err.error || 'Invalid credentials');
+        message.error(data.error || 'Authentication failed');
       }
     } catch {
-      message.error('Login request failed');
+      message.error('Auth request failed');
     }
   };
 
@@ -238,15 +248,29 @@ const App: React.FC = () => {
           <Card style={{ width: '100%', maxWidth: 380 }}>
             <div style={{ textAlign: 'center', marginBottom: 20 }}>
               <Title level={3} style={{ margin: 0 }}>NanoVercel</Title>
-              <Text type="secondary">Sign in to manage your deployments</Text>
+              <Text type="secondary">
+                {authMode === 'register' ? 'Create a new tenant workspace' : 'Sign in to manage your deployments'}
+              </Text>
             </div>
             <Form form={loginForm} layout="vertical" onFinish={handleLogin}>
-              <Form.Item name="password" label="Control Plane Password" rules={[{ required: true, message: 'Password is required' }]}>
+              <Form.Item
+                name="email"
+                label={authMode === 'register' ? 'Work Email' : 'Email (leave blank for root admin)'}
+                rules={authMode === 'register' ? [{ required: true, type: 'email', message: 'Valid email is required' }] : []}
+              >
+                <Input placeholder="you@company.com (or blank for admin)" />
+              </Form.Item>
+              {authMode === 'register' && (
+                <Form.Item name="workspaceName" label="Workspace / Tenant Name">
+                  <Input placeholder="Acme Corp" />
+                </Form.Item>
+              )}
+              <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Password is required' }]}>
                 <Input.Password placeholder="Password" autoFocus />
               </Form.Item>
               <Space direction="vertical" style={{ width: '100%' }}>
                 <Button type="primary" htmlType="submit" block size="large">
-                  Unlock Control Plane
+                  {authMode === 'register' ? 'Create Workspace' : 'Unlock Control Plane'}
                 </Button>
                 <Button
                   block
@@ -257,6 +281,13 @@ const App: React.FC = () => {
                   }}
                 >
                   Continue with GitHub
+                </Button>
+                <Button
+                  type="link"
+                  block
+                  onClick={() => setAuthMode((m) => (m === 'login' ? 'register' : 'login'))}
+                >
+                  {authMode === 'login' ? 'New here? Create a Workspace Account' : 'Already have an account? Sign In'}
                 </Button>
               </Space>
             </Form>
@@ -314,6 +345,11 @@ const App: React.FC = () => {
               <Badge status="processing" text={`${runningCount} live`} />
             </Space>
             <Space>
+              {workspaceName && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {workspaceName} ({userEmail})
+                </Text>
+              )}
               <Button icon={<ReloadOutlined />} onClick={() => fetchDashboardData(true)} loading={loading}>
                 Refresh
               </Button>

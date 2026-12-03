@@ -2,6 +2,7 @@ package main
 
 type Project struct {
 	ID           string            `json:"id"`
+	TenantID     string            `json:"tenantId,omitempty"`
 	Name         string            `json:"name"`
 	Stack        string            `json:"stack"`        // frontend-static | nextjs-standalone | node | python | go | static
 	Role         string            `json:"role"`         // fullstack | frontend | backend
@@ -87,10 +88,29 @@ type GitHubConfig struct {
 	AutoWebhook bool `json:"autoWebhook"`
 }
 
+type Tenant struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"createdAt"`
+}
+
+type TenantUser struct {
+	ID           string `json:"id"`
+	Email        string `json:"email"`
+	PasswordHash string `json:"passwordHash,omitempty"`
+	Salt         string `json:"salt,omitempty"`
+	TenantID     string `json:"tenantId"`
+	Role         string `json:"role"` // owner | member
+	GitHubLogin  string `json:"githubLogin,omitempty"`
+	CreatedAt    string `json:"createdAt"`
+}
+
 type State struct {
 	Projects      []Project          `json:"projects"`
 	Deployments   []DeploymentRecord `json:"deployments"`
 	Incidents     []IncidentRecord   `json:"incidents"`
+	Tenants       []Tenant           `json:"tenants,omitempty"`
+	Users         []TenantUser       `json:"users,omitempty"`
 	MainDomain    string             `json:"mainDomain,omitempty"`
 	MainDomainSSL bool               `json:"mainDomainSsl,omitempty"`
 	Security      SecurityConfig     `json:"security"`
