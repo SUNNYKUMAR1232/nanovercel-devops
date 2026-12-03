@@ -324,7 +324,7 @@ const App: React.FC = () => {
           </Header>
 
           <Content style={{ padding: 24 }}>
-            <div className="nv-page-container">
+            <div key={activeKey} className="nv-page-container">
               {activeKey === 'overview' && (
                 <OverviewPage
                   projects={projects}
