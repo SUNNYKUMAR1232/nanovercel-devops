@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Card, Row, Col, Statistic, Progress, Space, Button, Typography, Tag, Badge, Tooltip } from 'antd';
 import {
   PlusOutlined,
@@ -169,14 +169,68 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onOpenCreate,
   onOpenConnectMachine,
 }) => {
+  const [selectedNode, setSelectedNode] = useState<string>('all');
   const m = metricsPayload.metrics || {};
   const history = metricsPayload.history || [];
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
   const load1m = m.load1m ?? m.cpuLoad1 ?? 0;
-  const cpu = Math.min(100, Math.round(load1m * 50));
-  const mem = Math.round(m.memPercent ?? 0);
+  const memUsed = m.memUsedMB ?? 0;
+  const memTotal = m.memTotalMB ?? 0;
   const disk = Math.round(m.diskPctNum ?? 0);
-  const connectedMachines = machines.filter((mc) => mc.status === 'connected').length;
+  const connectedMachines = machines.filter((mc) => mc.status === 'connected');
+
+  // Combined fleet metrics across Primary Host + all connected machines with telemetry
+  const fleetMemUsed = memUsed + connectedMachines.reduce((acc, mc) => acc + (mc.memUsedMB ?? 0), 0);
+  const fleetMemTotal = memTotal + connectedMachines.reduce((acc, mc) => acc + (mc.memTotalMB ?? 0), 0);
+  const fleetMemPct = fleetMemTotal > 0 ? Math.round((fleetMemUsed / fleetMemTotal) * 100) : Math.round(m.memPercent ?? 0);
+  const loadNodes = [load1m, ...connectedMachines.filter((mc) => (mc.memTotalMB ?? 0) > 0).map((mc) => mc.load1m ?? 0)];
+  const fleetAvgLoad = loadNodes.length > 0 ? loadNodes.reduce((a, b) => a + b, 0) / loadNodes.length : load1m;
+
+  const activeMachine = selectedNode !== 'all' && selectedNode !== 'primary'
+    ? machines.find((mc) => mc.id === selectedNode) || null
+    : null;
+
+  const displayLoad = selectedNode === 'primary'
+    ? load1m
+    : activeMachine
+      ? (activeMachine.load1m ?? 0)
+      : fleetAvgLoad;
+  const displayCpuPct = Math.min(100, Math.round(displayLoad * 50));
+  const displayMemUsed = selectedNode === 'primary'
+    ? memUsed
+    : activeMachine
+      ? (activeMachine.memUsedMB ?? 0)
+      : fleetMemUsed;
+  const displayMemTotal = selectedNode === 'primary'
+    ? memTotal
+    : activeMachine
+      ? (activeMachine.memTotalMB ?? 0)
+      : fleetMemTotal;
+  const displayMemPct = selectedNode === 'primary'
+    ? Math.round(m.memPercent ?? 0)
+    : activeMachine
+      ? Math.round(activeMachine.memPercent ?? 0)
+      : fleetMemPct;
+  const displayDiskPct = selectedNode === 'primary'
+    ? disk
+    : activeMachine
+      ? Math.round(activeMachine.diskPctNum ?? 0)
+      : disk;
+  const displayDiskUsed = selectedNode === 'primary'
+    ? (m.diskUsed || '--')
+    : activeMachine
+      ? (activeMachine.diskUsed || '--')
+      : (m.diskUsed || '--');
+  const displayDiskTotal = selectedNode === 'primary'
+    ? (m.diskTotal || '--')
+    : activeMachine
+      ? (activeMachine.diskTotal || '--')
+      : (m.diskTotal || '--');
+  const scopeLabel = selectedNode === 'all'
+    ? `Combined Fleet (${1 + connectedMachines.length} online)`
+    : selectedNode === 'primary'
+      ? (m.hostname || 'Primary Host')
+      : (activeMachine?.name || 'Node');
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
@@ -255,8 +309,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             unit="%"
             color="#60a5fa"
             maxValue={100}
-            currentValue={String(mem)}
-            subtitle={`${m.memUsedMB ?? 0} / ${m.memTotalMB ?? 0} MiB`}
+            currentValue={String(displayMemPct)}
+            subtitle={`${displayMemUsed} / ${displayMemTotal} MiB`}
           />
         </Col>
         <Col xs={24} lg={12}>
@@ -266,7 +320,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             valueKey="load"
             unit=""
             color="#34d399"
-            currentValue={load1m.toFixed(2)}
+            currentValue={displayLoad.toFixed(2)}
             subtitle={`${history.length} samples`}
           />
         </Col>
@@ -278,18 +332,34 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <CloudServerOutlined style={{ color: '#60a5fa' }} />
             <span>Machine Fleet &amp; Node Matrix</span>
             <Tag color="blue">{1 + machines.length} Nodes</Tag>
-            <Tag color="green">{1 + connectedMachines} Online</Tag>
+            <Tag color="green">{1 + connectedMachines.length} Online</Tag>
+            {selectedNode !== 'all' && <Tag color="purple">Viewing: {scopeLabel}</Tag>}
           </Space>
         }
         extra={
-          <Button size="small" type="primary" icon={<PlusOutlined />} onClick={onOpenConnectMachine}>
-            Add Machine
-          </Button>
+          <Space>
+            {selectedNode !== 'all' && (
+              <Button size="small" onClick={() => setSelectedNode('all')}>
+                Show Combined Fleet
+              </Button>
+            )}
+            <Button size="small" type="primary" icon={<PlusOutlined />} onClick={onOpenConnectMachine}>
+              Add Machine
+            </Button>
+          </Space>
         }
       >
         <Row gutter={[14, 14]}>
           <Col xs={24} md={12} xl={8}>
-            <div className="nv-matrix-tile">
+            <div
+              className="nv-matrix-tile"
+              style={{
+                cursor: 'pointer',
+                borderColor: selectedNode === 'primary' ? '#a78bfa' : undefined,
+                boxShadow: selectedNode === 'primary' ? '0 0 0 1px rgba(167, 139, 250, 0.45)' : undefined,
+              }}
+              onClick={() => setSelectedNode(selectedNode === 'primary' ? 'all' : 'primary')}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <Space>
                   <HddOutlined style={{ color: '#34d399', fontSize: 16 }} />
@@ -307,12 +377,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <Text type="secondary">CPU Load</Text>
                   <Text>{load1m.toFixed(2)}</Text>
                 </div>
-                <Progress percent={cpu} size="small" strokeColor={getStrokeColor(cpu)} showInfo={false} />
+                <Progress percent={Math.min(100, Math.round(load1m * 50))} size="small" strokeColor={getStrokeColor(Math.min(100, Math.round(load1m * 50)))} showInfo={false} />
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                   <Text type="secondary">RAM ({m.memUsedMB ?? 0}/{m.memTotalMB ?? 0} MiB)</Text>
-                  <Text>{mem}%</Text>
+                  <Text>{Math.round(m.memPercent ?? 0)}%</Text>
                 </div>
-                <Progress percent={mem} size="small" strokeColor={getStrokeColor(mem)} showInfo={false} />
+                <Progress percent={Math.round(m.memPercent ?? 0)} size="small" strokeColor={getStrokeColor(Math.round(m.memPercent ?? 0))} showInfo={false} />
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                   <Text type="secondary">Disk ({m.diskUsed || '--'}/{m.diskTotal || '--'})</Text>
                   <Text>{disk}%</Text>
@@ -324,7 +394,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
           {machines.map((mc) => (
             <Col xs={24} md={12} xl={8} key={mc.id}>
-              <div className="nv-matrix-tile">
+              <div
+                className="nv-matrix-tile"
+                style={{
+                  cursor: 'pointer',
+                  borderColor: selectedNode === mc.id ? '#a78bfa' : undefined,
+                  boxShadow: selectedNode === mc.id ? '0 0 0 1px rgba(167, 139, 250, 0.45)' : undefined,
+                }}
+                onClick={() => setSelectedNode(selectedNode === mc.id ? 'all' : mc.id)}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <Space>
                     {mc.provider === 'local' ? (
