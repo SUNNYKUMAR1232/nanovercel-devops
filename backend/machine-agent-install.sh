@@ -131,7 +131,8 @@ chown root:root /etc/systemd/system/nanovercel-machine-agent.service
 chmod 644 /etc/systemd/system/nanovercel-machine-agent.service
 
 systemctl daemon-reload
-systemctl enable --now nanovercel-machine-agent.service
+systemctl enable nanovercel-machine-agent.service
+systemctl restart nanovercel-machine-agent.service
 
 echo "NanoVercel machine agent installed for ${NAME} (${MODE})."
 echo "It reports online status only; it does not run deployments."
