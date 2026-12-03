@@ -612,11 +612,21 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 
 
 func handleAIModels(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	provider := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("provider")))
+	var body struct {
+		Provider string `json:"provider"`
+		ApiKey   string `json:"apiKey"`
+	}
+	if r.Method == http.MethodPost {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	provider := strings.ToLower(strings.TrimSpace(body.Provider))
+	if provider == "" {
+		provider = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("provider")))
+	}
 	if provider == "" {
 		mu.RLock()
 		provider = appState.GroqAI.Provider
@@ -635,16 +645,15 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	apiKey := readGroqAPIKey()
+	apiKey := strings.TrimSpace(body.ApiKey)
 	if apiKey == "" {
-		fallback := []string{"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}
-		if provider == "openai" {
-			fallback = []string{"gpt-4o", "gpt-4o-mini", "o3-mini"}
-		}
+		apiKey = readGroqAPIKey()
+	}
+	if apiKey == "" {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"provider": provider,
 			"live":     false,
-			"models":   fallback,
+			"models":   []string{},
 		})
 		return
 	}

@@ -1117,7 +1117,7 @@
               <option value="openai">OpenAI</option>
               <option value="anthropic">Anthropic Claude</option>
             </select>
-            <input id="ai-key-input" type="password" placeholder="API Key (gsk_... / sk-...)" class="input-field rounded-lg px-2.5 py-2 text-xs font-mono" />
+            <input id="ai-key-input" type="password" oninput="debouncedFetchAIModels()" placeholder="API Key (gsk_... / sk-...)" class="input-field rounded-lg px-2.5 py-2 text-xs font-mono" />
             <select id="ai-model-select" class="input-field rounded-lg px-2.5 py-2 text-xs font-mono"></select>
             <button type="button" onclick="saveAIConfig()" class="btn-primary px-3 py-2 rounded-lg text-xs font-medium">Save &amp; Chat</button>
           </div>
@@ -3116,25 +3116,38 @@
       }
     }
 
+    let aiModelsTimer = null;
+    function debouncedFetchAIModels() {
+      clearTimeout(aiModelsTimer);
+      aiModelsTimer = setTimeout(() => {
+        const prov = document.getElementById('ai-provider-select').value;
+        loadLiveAIModels(prov);
+      }, 350);
+    }
+
     function onAIProviderChange(provider, selectedModel) {
       const sel = document.getElementById('ai-model-select');
-      sel.innerHTML = `<option value="${esc(selectedModel || '')}">${esc(selectedModel ? selectedModel + ' (loading live...)' : 'Loading live models...')}</option>`;
+      sel.innerHTML = `<option value="${esc(selectedModel || '')}">${esc(selectedModel || 'Enter API key to load models...')}</option>`;
       loadLiveAIModels(provider, selectedModel);
     }
 
     async function loadLiveAIModels(provider, selectedModel) {
       const sel = document.getElementById('ai-model-select');
+      const draftKey = (document.getElementById('ai-key-input')?.value || '').trim();
       try {
-        const res = await api(`/api/ai/models?provider=${encodeURIComponent(provider)}`);
+        const res = await api('/api/ai/models', {
+          method: 'POST',
+          body: JSON.stringify({ provider, apiKey: draftKey })
+        });
         if (res.models && res.models.length) {
           const cur = selectedModel || sel.value;
           sel.innerHTML = res.models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
           if (cur && res.models.includes(cur)) sel.value = cur;
         } else {
-          sel.innerHTML = '<option value="">Save API key to load live models</option>';
+          sel.innerHTML = '<option value="">Paste API key to load live models</option>';
         }
       } catch (e) {
-        sel.innerHTML = `<option value="">${esc(e.message || 'Save API key to load live models')}</option>`;
+        sel.innerHTML = `<option value="">${esc(e.message || 'Paste API key to load live models')}</option>`;
       }
     }
 
