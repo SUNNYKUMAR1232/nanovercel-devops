@@ -3116,32 +3116,26 @@
       }
     }
 
-    const AI_MODELS = {
-      groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b'],
-      openai: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'],
-      anthropic: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-haiku-4-5']
-    };
-
     function onAIProviderChange(provider, selectedModel) {
-      const models = AI_MODELS[provider] || AI_MODELS.groq;
       const sel = document.getElementById('ai-model-select');
-      sel.innerHTML = models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
-      if (selectedModel && models.includes(selectedModel)) {
-        sel.value = selectedModel;
-      }
+      sel.innerHTML = `<option value="${esc(selectedModel || '')}">${esc(selectedModel ? selectedModel + ' (loading live...)' : 'Loading live models...')}</option>`;
       loadLiveAIModels(provider, selectedModel);
     }
 
     async function loadLiveAIModels(provider, selectedModel) {
+      const sel = document.getElementById('ai-model-select');
       try {
         const res = await api(`/api/ai/models?provider=${encodeURIComponent(provider)}`);
         if (res.models && res.models.length) {
-          const sel = document.getElementById('ai-model-select');
           const cur = selectedModel || sel.value;
           sel.innerHTML = res.models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
           if (cur && res.models.includes(cur)) sel.value = cur;
+        } else {
+          sel.innerHTML = '<option value="">Save API key to load live models</option>';
         }
-      } catch (_) {}
+      } catch (e) {
+        sel.innerHTML = `<option value="">${esc(e.message || 'Save API key to load live models')}</option>`;
+      }
     }
 
     function openGitHubModal() {
