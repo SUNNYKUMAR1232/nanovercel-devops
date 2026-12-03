@@ -194,7 +194,7 @@ Always respond in valid JSON with this exact schema:
 {
   "answer": "Concise, actionable answer.",
   "actions": [
-    {"action": "restart_project|deploy_project|create_and_deploy_project|fix_git_safe_dir|sync_caddy|cleanup_storage|sync_autodns|clear_lockouts", "projectId": "optional-id", "repoUrl": "for create_and_deploy_project", "name": "optional-name", "stack": "nextjs|node|python|frontend-static", "label": "Short button label"}
+    {"action": "restart_project|deploy_project|create_and_deploy_project|fix_git_safe_dir|sync_caddy|cleanup_storage|sync_autodns|clear_lockouts", "projectId": "optional-id", "repoUrl": "for create_and_deploy_project", "name": "optional-name", "stack": "nextjs|node|python|go|frontend-static", "label": "Short button label"}
   ]
 }
 If the user asks to deploy a GitHub repo URL that is not yet in Projects, include a "create_and_deploy_project" action.`
@@ -446,6 +446,12 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 				port++
 			}
 		}
+		var buildCmd, startCmd string
+		if strings.EqualFold(stack, "go") {
+			stack = "custom"
+			buildCmd = "if ! command -v go >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq golang-go; fi && go build -o app-bin ."
+			startCmd = fmt.Sprintf("/usr/bin/env PORT=%d NANOVERCEL_ADDR=127.0.0.1:%d NANOVERCEL_STATE=/tmp/%s-state.json /home/ubuntu/apps/%s/app-bin", port, port, id, id)
+		}
 		p := Project{
 			ID:          id,
 			Name:        name,
@@ -456,6 +462,8 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 			Port:        port,
 			AppDir:      "/home/ubuntu/apps/" + id,
 			ServiceName: "nv-" + id,
+			BuildCmd:    buildCmd,
+			StartCmd:    startCmd,
 			WebhookKey:  randomHex(12),
 			EnvVars:     map[string]string{},
 			AutoHeal:    true,
