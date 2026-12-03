@@ -317,6 +317,13 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 					"status":     status,
 					"lastSeen":   m.LastSeen,
 					"createdAt":  m.CreatedAt,
+					"load1m":     m.Load1m,
+					"memUsedMB":  m.MemUsedMB,
+					"memTotalMB": m.MemTotalMB,
+					"memPercent": m.MemPercent,
+					"diskUsed":   m.DiskUsed,
+					"diskTotal":  m.DiskTotal,
+					"diskPctNum": m.DiskPctNum,
 				}
 				if claims.TenantID != "default" {
 					item["installCmd"] = machineInstallCommand(m, appState.MainDomain)
