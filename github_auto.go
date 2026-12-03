@@ -316,15 +316,22 @@ func startGitHubBranchPoller() {
 		time.Sleep(15 * time.Second)
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
+		lastTriggered := map[string]string{}
 		for range ticker.C {
 			mu.RLock()
 			projs := append([]Project(nil), appState.Projects...)
+			building := map[string]bool{}
+			for _, d := range appState.Deployments {
+				if d.Status == "building" {
+					building[d.ProjectID] = true
+				}
+			}
 			mu.RUnlock()
 			for _, p := range projs {
 				if strings.TrimSpace(p.RepoURL) == "" || strings.TrimSpace(p.LastCommit) == "" {
 					continue
 				}
-				if p.LastStatus == "building" {
+				if p.LastStatus == "building" || building[p.ID] {
 					continue
 				}
 				branch := strings.TrimSpace(p.Branch)
@@ -340,7 +347,8 @@ func startGitHubBranchPoller() {
 					continue
 				}
 				remoteShort := fields[0][:7]
-				if remoteShort != p.LastCommit {
+				if remoteShort != p.LastCommit && lastTriggered[p.ID] != remoteShort {
+					lastTriggered[p.ID] = remoteShort
 					_, _ = startAsyncDeploy(p.ID, "auto-main-sync", branch)
 				}
 			}
