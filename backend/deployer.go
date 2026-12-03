@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -253,7 +254,9 @@ func writeCaddyLeaf(sb *strings.Builder, indent string, p Project) error {
 		}
 		sb.WriteString(fmt.Sprintf("%sroot * %q\n", indent, serveDir))
 		sb.WriteString(fmt.Sprintf("%stry_files {path} /index.html\n", indent))
-		sb.WriteString(fmt.Sprintf("%sfile_server\n", indent))
+		sb.WriteString(fmt.Sprintf("%sfile_server {\n", indent))
+		sb.WriteString(fmt.Sprintf("%s\thide .env .env.sh\n", indent))
+		sb.WriteString(fmt.Sprintf("%s}\n", indent))
 		return nil
 	}
 	sb.WriteString(fmt.Sprintf("%sreverse_proxy 127.0.0.1:%d\n", indent, p.Port))
@@ -283,27 +286,20 @@ func writeEnvFile(p Project) error {
 		return err
 	}
 	mainEnv := filepath.Join(workDir, ".env")
+	shellEnv := filepath.Join(workDir, ".env.sh")
 	standaloneDir := filepath.Join(workDir, ".next", "standalone")
 	standaloneEnv := filepath.Join(standaloneDir, ".env")
 
-	var sb strings.Builder
-	count := 0
-	for k, v := range p.EnvVars {
-		cleanKey := strings.TrimSpace(k)
-		if cleanKey == "" {
-			continue
-		}
-		escaped := strings.ReplaceAll(v, `"`, `\"`)
-		sb.WriteString(fmt.Sprintf("%s=\"%s\"\n", cleanKey, escaped))
-		count++
+	envBytes, shellBytes, err := serializeProjectEnvVars(p.EnvVars)
+	if err != nil {
+		return err
 	}
 
-	if len(p.EnvVars) == 0 || count == 0 {
-		if err := os.Remove(mainEnv); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if err := os.Remove(standaloneEnv); err != nil && !os.IsNotExist(err) {
-			return err
+	if len(envBytes) == 0 {
+		for _, path := range []string{mainEnv, shellEnv, standaloneEnv} {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 		return nil
 	}
@@ -313,11 +309,14 @@ func writeEnvFile(p Project) error {
 		return nil
 	}
 
-	envBytes := []byte(sb.String())
 	if err := os.WriteFile(mainEnv, envBytes, 0o640); err != nil {
 		return err
 	}
 	_ = exec.Command("chown", "ubuntu:ubuntu", mainEnv).Run()
+	if err := os.WriteFile(shellEnv, shellBytes, 0o640); err != nil {
+		return err
+	}
+	_ = exec.Command("chown", "ubuntu:ubuntu", shellEnv).Run()
 	if _, err := os.Stat(standaloneDir); err == nil {
 		if err := os.WriteFile(standaloneEnv, envBytes, 0o640); err != nil {
 			return err
@@ -325,6 +324,49 @@ func writeEnvFile(p Project) error {
 		_ = exec.Command("chown", "ubuntu:ubuntu", standaloneEnv).Run()
 	}
 	return nil
+}
+
+func serializeProjectEnvVars(env map[string]string) ([]byte, []byte, error) {
+	values := make(map[string]string, len(env))
+	for key, value := range env {
+		cleanKey := strings.TrimSpace(key)
+		if cleanKey == "" {
+			continue
+		}
+		if !validEnvironmentVariableKey(cleanKey) {
+			return nil, nil, fmt.Errorf("invalid environment variable key %q", cleanKey)
+		}
+		if _, exists := values[cleanKey]; exists {
+			return nil, nil, fmt.Errorf("duplicate environment variable key %q", cleanKey)
+		}
+		values[cleanKey] = value
+	}
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	var envFile strings.Builder
+	var shellFile strings.Builder
+	for _, key := range keys {
+		value := values[key]
+		if strings.ContainsRune(value, 0) {
+			return nil, nil, fmt.Errorf("environment variable %q contains a NUL byte", key)
+		}
+		envValue := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`).Replace(value)
+		envFile.WriteString(key)
+		envFile.WriteString("=\"")
+		envFile.WriteString(envValue)
+		envFile.WriteString("\"\n")
+
+		shellValue := strings.ReplaceAll(value, "'", "'\\''")
+		shellFile.WriteString(key)
+		shellFile.WriteString("='")
+		shellFile.WriteString(shellValue)
+		shellFile.WriteString("'\n")
+	}
+	return []byte(envFile.String()), []byte(shellFile.String()), nil
 }
 
 func syncSystemdUnit(p Project) error {

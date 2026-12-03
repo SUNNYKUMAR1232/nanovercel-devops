@@ -4,8 +4,8 @@ type Project struct {
 	ID           string            `json:"id"`
 	TenantID     string            `json:"tenantId,omitempty"`
 	Name         string            `json:"name"`
-	Stack        string            `json:"stack"`        // frontend-static | nextjs-standalone | node | python | go | static
-	Role         string            `json:"role"`         // fullstack | frontend | backend
+	Stack        string            `json:"stack"` // frontend-static | nextjs-standalone | node | python | go | static
+	Role         string            `json:"role"`  // fullstack | frontend | backend
 	RepoURL      string            `json:"repoUrl"`
 	Branch       string            `json:"branch"`
 	AppDir       string            `json:"appDir"`
@@ -92,6 +92,7 @@ type Tenant struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	CreatedAt string `json:"createdAt"`
+	Demo      bool   `json:"demo,omitempty"`
 }
 
 type TenantUser struct {
@@ -100,10 +101,17 @@ type TenantUser struct {
 	PasswordHash string `json:"passwordHash,omitempty"`
 	Salt         string `json:"salt,omitempty"`
 	TenantID     string `json:"tenantId"`
-	Role         string `json:"role"` // owner | member
+	Role         string `json:"role"` // owner | member | demo
 	GitHubLogin  string `json:"githubLogin,omitempty"`
 	GoogleSub    string `json:"googleSub,omitempty"`
 	CreatedAt    string `json:"createdAt"`
+}
+
+type DemoProject struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Stack     string `json:"stack"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type Machine struct {
@@ -125,6 +133,9 @@ type State struct {
 	Tenants       []Tenant           `json:"tenants,omitempty"`
 	Users         []TenantUser       `json:"users,omitempty"`
 	Machines      []Machine          `json:"machines,omitempty"`
+	DemoProjects  []DemoProject      `json:"demoProjects,omitempty"`
+	DemoUsageDate string             `json:"demoUsageDate,omitempty"`
+	DemoChatCount int                `json:"demoChatCount,omitempty"`
 	MainDomain    string             `json:"mainDomain,omitempty"`
 	MainDomainSSL bool               `json:"mainDomainSsl,omitempty"`
 	Security      SecurityConfig     `json:"security"`
@@ -134,23 +145,23 @@ type State struct {
 }
 
 type SystemMetrics struct {
-	Hostname     string  `json:"hostname"`
-	Uptime       string  `json:"uptime"`
-	LoadAvg      string  `json:"loadAvg"`
-	Load1m       float64 `json:"load1m"`
-	MemTotalMB   int64   `json:"memTotalMB"`
-	MemUsedMB    int64   `json:"memUsedMB"`
-	MemPercent   float64 `json:"memPercent"`
-	SwapTotalMB  int64   `json:"swapTotalMB"`
-	SwapUsedMB   int64   `json:"swapUsedMB"`
-	DiskTotal    string  `json:"diskTotal"`
-	DiskUsed     string  `json:"diskUsed"`
-	DiskAvail    string  `json:"diskAvail"`
-	DiskPercent  string  `json:"diskPercent"`
-	DiskPctNum   float64 `json:"diskPctNum"`
-	PostgresUp   bool    `json:"postgresUp"`
-	CaddyUp      bool    `json:"caddyUp"`
-	Timestamp    string  `json:"timestamp"`
+	Hostname    string  `json:"hostname"`
+	Uptime      string  `json:"uptime"`
+	LoadAvg     string  `json:"loadAvg"`
+	Load1m      float64 `json:"load1m"`
+	MemTotalMB  int64   `json:"memTotalMB"`
+	MemUsedMB   int64   `json:"memUsedMB"`
+	MemPercent  float64 `json:"memPercent"`
+	SwapTotalMB int64   `json:"swapTotalMB"`
+	SwapUsedMB  int64   `json:"swapUsedMB"`
+	DiskTotal   string  `json:"diskTotal"`
+	DiskUsed    string  `json:"diskUsed"`
+	DiskAvail   string  `json:"diskAvail"`
+	DiskPercent string  `json:"diskPercent"`
+	DiskPctNum  float64 `json:"diskPctNum"`
+	PostgresUp  bool    `json:"postgresUp"`
+	CaddyUp     bool    `json:"caddyUp"`
+	Timestamp   string  `json:"timestamp"`
 }
 
 type MetricSample struct {

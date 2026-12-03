@@ -68,7 +68,7 @@ func defaultSecurityConfig() SecurityConfig {
 		RequestsPerMin:   120,
 		BurstSize:        30,
 		LoginMaxAttempts: 8,
-		LoginLockoutSec:  600,
+		LoginLockoutSec:  300,
 		SecurityHeaders:  true,
 		TrustCloudflare:  true,
 		BlockedIPs:       []string{},
@@ -93,7 +93,7 @@ func normalizeSecurityConfig(cfg *SecurityConfig) {
 		cfg.LoginMaxAttempts = 8
 	}
 	if cfg.LoginLockoutSec <= 0 {
-		cfg.LoginLockoutSec = 600
+		cfg.LoginLockoutSec = 300
 	}
 	if cfg.CFSecurityLevel == "" {
 		cfg.CFSecurityLevel = "medium"

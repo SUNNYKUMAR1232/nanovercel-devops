@@ -103,6 +103,37 @@ export interface AdminMatrixPayload {
   incidents?: IncidentRecord[];
 }
 
+export interface AdminSecretProject {
+  id: string;
+  name: string;
+  tenantId: string;
+  workspaceName: string;
+  keys: string[];
+}
+
+export interface AdminSecretIntegration {
+  id: string;
+  label: string;
+  configured: boolean;
+  managedExternally: boolean;
+}
+
+export interface AdminSecretMachine {
+  id: string;
+  name: string;
+  tenantId: string;
+  workspaceName: string;
+  provider: string;
+  status: string;
+  tokenSet: boolean;
+}
+
+export interface AdminSecretsPayload {
+  projects: AdminSecretProject[];
+  integrations: AdminSecretIntegration[];
+  machines: AdminSecretMachine[];
+}
+
 export interface MetricsPayload {
   metrics?: SystemMetrics;
   history?: MetricSample[];

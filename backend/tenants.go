@@ -133,6 +133,10 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Valid email is required"})
 		return
 	}
+	if email == demoAccountEmail {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "This email is reserved for the demo account"})
+		return
+	}
 	if len(body.Password) < 6 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Password must be at least 6 characters"})
 		return
@@ -254,7 +258,6 @@ func handleTenantMembers(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-
 func machineInstallCommand(m Machine, host string) string {
 	base := "https://yupy.run.place"
 	if strings.TrimSpace(host) != "" {
@@ -281,17 +284,20 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		list := make([]map[string]any, 0)
 		for _, m := range appState.Machines {
 			if claims.TenantID == "default" || m.TenantID == claims.TenantID {
-				list = append(list, map[string]any{
-					"id":         m.ID,
-					"tenantId":   m.TenantID,
-					"name":       m.Name,
-					"provider":   m.Provider,
-					"publicIp":   m.PublicIP,
-					"status":     m.Status,
-					"lastSeen":   m.LastSeen,
-					"createdAt":  m.CreatedAt,
-					"installCmd": machineInstallCommand(m, appState.MainDomain),
-				})
+				item := map[string]any{
+					"id":        m.ID,
+					"tenantId":  m.TenantID,
+					"name":      m.Name,
+					"provider":  m.Provider,
+					"publicIp":  m.PublicIP,
+					"status":    m.Status,
+					"lastSeen":  m.LastSeen,
+					"createdAt": m.CreatedAt,
+				}
+				if claims.TenantID != "default" {
+					item["installCmd"] = machineInstallCommand(m, appState.MainDomain)
+				}
+				list = append(list, item)
 			}
 		}
 		mu.RUnlock()

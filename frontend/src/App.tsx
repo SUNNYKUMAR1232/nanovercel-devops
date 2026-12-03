@@ -30,6 +30,7 @@ import {
   LogoutOutlined,
   ReloadOutlined,
   ClusterOutlined,
+  KeyOutlined,
 } from '@ant-design/icons';
 import type { AdminMatrixPayload, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
@@ -39,6 +40,8 @@ import { AiAssistantPage } from './components/AiAssistantPage';
 import { SecurityPage } from './components/SecurityPage';
 import { TerminalPage } from './components/TerminalPage';
 import { AdminMatrixPage } from './components/AdminMatrixPage';
+import { SecretManagerPage } from './components/SecretManagerPage';
+import { DemoWorkspacePage } from './components/DemoWorkspacePage';
 import { ConnectMachineModal } from './components/ConnectMachineModal';
 import { FloatingAiChat } from './components/FloatingAiChat';
 import { fetchWithCache, getCached, invalidateCache } from './cache';
@@ -65,6 +68,7 @@ const pageTitles: Record<string, string> = {
   ai: 'AI DevOps Assistant',
   security: 'Security & Rate Limiter',
   admin: 'Admin Monitoring Matrix',
+  secrets: 'Secret Manager',
 };
 
 const App: React.FC = () => {
@@ -73,6 +77,7 @@ const App: React.FC = () => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [workspaceName, setWorkspaceName] = useState('');
   const [userEmail, setUserEmail] = useState('');
+  const [userRole, setUserRole] = useState('');
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
   const [machines, setMachines] = useState<MachineRecord[]>([]);
@@ -100,16 +105,20 @@ const App: React.FC = () => {
         const data = await res.json();
         const isAuthed = Boolean(data.authenticated);
         setAuthenticated(isAuthed);
+        const role = isAuthed ? data.user?.role || '' : '';
+        setUserRole(role);
         if (isAuthed) {
           setWorkspaceName(data.workspaceName || 'Primary Workspace');
           setUserEmail(data.user?.email || 'admin');
-          fetchDashboardData();
+          if (role !== 'demo') fetchDashboardData();
         }
       } else {
         setAuthenticated(false);
+        setUserRole('');
       }
     } catch {
       setAuthenticated(false);
+      setUserRole('');
     } finally {
       setAuthChecked(true);
     }
@@ -156,13 +165,15 @@ const App: React.FC = () => {
       if (res.ok) {
         message.success(authMode === 'register' ? 'Workspace created & signed in' : 'Signed in to NanoVercel');
         setAuthenticated(true);
+        const role = data.user?.role || '';
+        setUserRole(role);
         setUserEmail(data.user?.email || values.email || 'admin');
         setWorkspaceName(data.workspace || 'Primary Workspace');
         if (authMode === 'register') {
           setIsFirstSignup(true);
           setMachineModalOpen(true);
         }
-        fetchDashboardData(true);
+        if (role !== 'demo') fetchDashboardData(true);
       } else {
         message.error(data.error || 'Authentication failed');
       }
@@ -175,6 +186,9 @@ const App: React.FC = () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     invalidateCache();
     setAuthenticated(false);
+    setUserRole('');
+    setWorkspaceName('');
+    setUserEmail('');
   };
 
   const handleProjectAction = async (projectId: string, action: string, commit?: string) => {
@@ -329,6 +343,14 @@ const App: React.FC = () => {
     );
   }
 
+  if (userRole === 'demo') {
+    return (
+      <ConfigProvider theme={darkTheme}>
+        <DemoWorkspacePage email={userEmail} onLogout={() => void handleLogout()} />
+      </ConfigProvider>
+    );
+  }
+
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
 
   return (
@@ -352,7 +374,12 @@ const App: React.FC = () => {
               { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
               { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
               { key: 'security', icon: <SafetyOutlined />, label: 'Security' },
-              ...(adminMatrix ? [{ key: 'admin', icon: <ClusterOutlined />, label: 'Admin Matrix' }] : []),
+              ...(adminMatrix
+                ? [
+                    { key: 'admin', icon: <ClusterOutlined />, label: 'Admin Matrix' },
+                    { key: 'secrets', icon: <KeyOutlined />, label: 'Secret Manager' },
+                  ]
+                : []),
             ]}
           />
         </Sider>
@@ -437,6 +464,7 @@ const App: React.FC = () => {
               {activeKey === 'admin' && adminMatrix && (
                 <AdminMatrixPage matrix={adminMatrix} loading={loading} />
               )}
+              {activeKey === 'secrets' && adminMatrix && <SecretManagerPage />}
             </div>
           </Content>
         </Layout>

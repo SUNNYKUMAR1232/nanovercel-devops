@@ -470,10 +470,26 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Cleared login lockouts"})
 
 	case "set_env_and_deploy":
+		claims, ok := getRequestClaims(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+			return
+		}
+		for key, value := range body.EnvVars {
+			if !validEnvironmentVariableKey(strings.TrimSpace(key)) || strings.ContainsRune(value, 0) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid environment variable"})
+				return
+			}
+		}
 		mu.Lock()
 		idx := -1
 		for i, p := range appState.Projects {
 			if p.ID == body.ProjectID {
+				if !tenantOwnsProject(claims, p) {
+					mu.Unlock()
+					writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
+					return
+				}
 				idx = i
 				break
 			}
@@ -483,13 +499,19 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
 			return
 		}
+		oldEnvVars := cloneEnvironmentVariables(appState.Projects[idx].EnvVars)
 		if appState.Projects[idx].EnvVars == nil {
 			appState.Projects[idx].EnvVars = map[string]string{}
 		}
 		for k, v := range body.EnvVars {
 			appState.Projects[idx].EnvVars[k] = v
 		}
-		_ = saveStateLocked()
+		if err := saveStateLocked(); err != nil {
+			appState.Projects[idx].EnvVars = oldEnvVars
+			mu.Unlock()
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not save project environment"})
+			return
+		}
 		mu.Unlock()
 		rec, err := startAsyncDeploy(body.ProjectID, "ai-env-fix", "")
 		if err != nil {
@@ -609,7 +631,6 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unknown autofix action: " + body.Action})
 	}
 }
-
 
 func handleAIModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {

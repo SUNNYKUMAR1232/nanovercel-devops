@@ -8,6 +8,7 @@ import {
   TeamOutlined,
 } from '@ant-design/icons';
 import type { AdminMachineMatrixRow, AdminMatrixPayload, AdminUserMatrixRow, IncidentRecord } from '../types';
+import { DemoAccountManager } from './DemoAccountManager';
 
 const { Text } = Typography;
 
@@ -158,6 +159,7 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      <DemoAccountManager />
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
           <Card>

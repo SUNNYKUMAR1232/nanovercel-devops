@@ -382,6 +382,14 @@ func main() {
 	mux.HandleFunc("/api/machines", requireAuth(handleMachines))
 	mux.HandleFunc("/api/machines/heartbeat", handleMachineHeartbeat)
 	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
+	mux.HandleFunc("/api/admin/secrets", requireSuperAdmin(handleAdminSecretCatalog))
+	mux.HandleFunc("/api/admin/secrets/project-env", requireSuperAdmin(handleAdminProjectSecret))
+	mux.HandleFunc("/api/admin/secrets/integration", requireSuperAdmin(handleAdminIntegrationSecret))
+	mux.HandleFunc("/api/admin/secrets/machine/rotate", requireSuperAdmin(handleAdminMachineSecretRotate))
+	mux.HandleFunc("/api/admin/demo-account", requireSuperAdmin(handleAdminDemoAccount))
+	mux.HandleFunc("/api/demo/overview", requireDemoAuth(handleDemoOverview))
+	mux.HandleFunc("/api/demo/projects", requireDemoAuth(handleDemoProjects))
+	mux.HandleFunc("/api/demo/chat", requireDemoAuth(handleDemoChat))
 
 	mux.HandleFunc("/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "nv_session", Value: "", Path: "/", MaxAge: -1})
@@ -405,12 +413,15 @@ func main() {
 			}
 			mu.RUnlock()
 		}
-		writeJSON(w, 200, map[string]any{
+		response := map[string]any{
 			"authenticated": authed,
 			"user":          claims,
 			"workspaceName": wsName,
-			"publicIp":      publicIP,
-		})
+		}
+		if claims.Role != "demo" {
+			response["publicIp"] = publicIP
+		}
+		writeJSON(w, 200, response)
 	})
 
 	mux.HandleFunc("/api/metrics", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -473,6 +484,7 @@ func main() {
 			} else if pubUrl == "" {
 				pubUrl = fmt.Sprintf("http://%s/app/%s/", publicIP, p.ID)
 			}
+			p = redactProjectForClaims(p, claims)
 			list = append(list, ProjectStatus{
 				Project:       p,
 				ServiceState:  h.state,
@@ -768,7 +780,9 @@ func main() {
 				writeJSON(w, 500, map[string]string{"error": "Failed to sync Caddyfile: " + err.Error()})
 				return
 			}
-			writeJSON(w, 200, map[string]any{"ok": true, "project": updatedProj})
+			claims, _ := getRequestClaims(r)
+			projectResponse := redactProjectForClaims(updatedProj, claims)
+			writeJSON(w, 200, map[string]any{"ok": true, "project": projectResponse})
 
 		case http.MethodDelete:
 			id := r.URL.Query().Get("projectId")
@@ -835,10 +849,20 @@ func main() {
 		if body.EnvVars == nil {
 			body.EnvVars = map[string]string{}
 		}
+		claims, ok := getRequestClaims(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+			return
+		}
 		mu.Lock()
 		var target *Project
 		for i := range appState.Projects {
 			if appState.Projects[i].ID == body.ProjectID {
+				if !tenantOwnsProject(claims, appState.Projects[i]) {
+					mu.Unlock()
+					writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
+					return
+				}
 				appState.Projects[i].EnvVars = body.EnvVars
 				cp := appState.Projects[i]
 				target = &cp
@@ -942,7 +966,7 @@ func main() {
 				writeJSON(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
-			seedCmd := fmt.Sprintf("cd %q && set -a && ([ -f .env ] && . ./.env || true) && set +a && npx --yes prisma@6.3.1 db push && npx --yes tsx@4.19.2 prisma/seed.ts", workDir)
+			seedCmd := fmt.Sprintf("cd %q && set -a && { if [ -f .env.sh ]; then . ./.env.sh; elif [ -f .env ]; then . ./.env; fi; } && set +a && npx --yes prisma@6.3.1 db push && npx --yes tsx@4.19.2 prisma/seed.ts", workDir)
 			curUser, _ := exec.Command("id", "-un").Output()
 			ownerOut, ownerErr := exec.Command("stat", "-c", "%U", workDir).Output()
 			var c *exec.Cmd
@@ -1299,7 +1323,7 @@ func main() {
 	})
 
 	log.Printf("NanoVercel DevOps Engine listening on %s", listenAddr)
-	log.Fatal(http.ListenAndServe(listenAddr, withSecurityMiddleware(withGzip(mux))))
+	log.Fatal(http.ListenAndServe(listenAddr, withSecurityMiddleware(withGzip(withDemoAccess(mux)))))
 }
 
 type gzipResponseWriter struct {

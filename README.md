@@ -120,3 +120,11 @@ Environment variables (`/etc/systemd/system/nanovercel.service`):
 ### Google Sign-Up and Sign-In
 
 Create a Google OAuth 2.0 web client and add `https://<your-domain>/api/auth/google/callback` as an authorized redirect URI. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the NanoVercel systemd service environment, then restart the service. Google sign-in creates a workspace for a new verified email and links to an existing account with the same verified email.
+
+### Admin Secret Manager
+
+The global super-admin can manage project environment variables, file-backed GitHub/Groq/Cloudflare/DNS credentials, and machine-agent tokens from **Secret Manager**. Existing values are never returned; project and integration values can be replaced or deleted, while machine tokens can be rotated and are shown only once. Secrets managed through host or systemd environment variables remain read-only and must be changed on the server. Rotating a machine token invalidates its previous token; NanoVercel currently does not provide a safe machine-agent installer.
+
+### Shared Demo Account
+
+The global super-admin can create or rotate a shared demo login from **Admin Matrix**. Demo users share a 10-message chatbot quota per UTC day and can create up to two sample project records. The single demo machine is simulated; demo projects are never built or deployed, and demo sessions cannot access real machine controls, terminal, secrets, or admin APIs. Chat prompts go to the configured AI provider, so demo users should not enter confidential data. The generated password is shown only once.
