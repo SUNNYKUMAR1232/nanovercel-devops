@@ -199,7 +199,6 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-
 func handleGitHubOAuthStart(w http.ResponseWriter, r *http.Request) {
 	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
 	if cid == "" {
@@ -266,7 +265,6 @@ func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -308,7 +306,6 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"repos": ghRepos})
 }
 
-
 func startGitHubBranchPoller() {
 	go func() {
 		time.Sleep(15 * time.Second)
@@ -333,7 +330,7 @@ func startGitHubBranchPoller() {
 			}
 			mu.RUnlock()
 			for _, p := range projs {
-				if strings.TrimSpace(p.RepoURL) == "" || strings.TrimSpace(p.LastCommit) == "" {
+				if strings.TrimSpace(p.RepoURL) == "" || strings.TrimSpace(p.LastCommit) == "" || !autoDeployEnabled(p) {
 					continue
 				}
 				if p.LastStatus == "building" || building[p.ID] || recentAttempt[p.ID] {
@@ -343,6 +340,9 @@ func startGitHubBranchPoller() {
 				if branch == "" {
 					branch = "main"
 				}
+				if !validGitBranchName(branch) {
+					continue
+				}
 				out, err := exec.Command("git", "ls-remote", p.RepoURL, "refs/heads/"+branch).Output()
 				if err != nil {
 					continue
@@ -351,10 +351,14 @@ func startGitHubBranchPoller() {
 				if len(fields) == 0 || len(fields[0]) < 7 {
 					continue
 				}
-				remoteShort := fields[0][:7]
+				remoteCommit := fields[0]
+				if !validGitCommit(remoteCommit) {
+					continue
+				}
+				remoteShort := remoteCommit[:7]
 				if remoteShort != p.LastCommit && lastTriggered[p.ID] != remoteShort {
 					lastTriggered[p.ID] = remoteShort
-					_, _ = startAsyncDeploy(p.ID, "auto-main-sync", branch)
+					_, _ = startAsyncDeploy(p.ID, "auto-main-sync", remoteCommit)
 				}
 			}
 		}

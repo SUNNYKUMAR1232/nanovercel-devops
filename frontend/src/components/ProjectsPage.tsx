@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, Table, Tag, Button, Space, Input, Empty, Popconfirm, Typography, Drawer, Spin } from 'antd';
+import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Spin, Form, Switch } from 'antd';
 import {
   PlusOutlined,
   RocketOutlined,
@@ -10,6 +10,8 @@ import {
   LinkOutlined,
   HistoryOutlined,
   RollbackOutlined,
+  SettingOutlined,
+  MinusCircleOutlined,
 } from '@ant-design/icons';
 import type { DeploymentRecord, Project } from '../types';
 
@@ -21,12 +23,13 @@ interface ProjectsPageProps {
   loading: boolean;
   onOpenCreate: () => void;
   onAction: (id: string, action: string, commit?: string) => void;
+  onUpdateProject: (id: string, settings: Record<string, unknown>) => Promise<boolean>;
   onOpenLogs: (project: Project) => void;
 }
 
 const deployStatusColor = (status: string) => {
   if (status === 'success') return 'green';
-  if (status === 'running' || status === 'queued') return 'processing';
+  if (status === 'running' || status === 'building' || status === 'queued') return 'processing';
   return 'red';
 };
 
@@ -36,6 +39,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   loading,
   onOpenCreate,
   onAction,
+  onUpdateProject,
   onOpenLogs,
 }) => {
   const [searchText, setSearchText] = useState('');
@@ -44,6 +48,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogLoading, setDepLogLoading] = useState(false);
   const [depLogText, setDepLogText] = useState('');
   const [depLogTitle, setDepLogTitle] = useState('Build Log');
+  const [settingsProject, setSettingsProject] = useState<Project | null>(null);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsForm] = Form.useForm();
 
   const filtered = projects.filter(
     (p) =>
@@ -83,6 +90,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const renderProjectActions = (record: Project) => (
     <Space className="nv-responsive-record-actions" wrap>
+      <Button size="small" icon={<SettingOutlined />} onClick={() => openSettings(record)}>
+        Settings
+      </Button>
       <Button size="small" type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
         Deploy
       </Button>
@@ -108,6 +118,80 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       </Popconfirm>
     </Space>
   );
+
+  const openSettings = (project: Project) => {
+    setSettingsProject(project);
+    settingsForm.setFieldsValue({
+      repoUrl: project.repoUrl || '',
+      branch: project.branch || 'main',
+      stack: project.stack || 'node',
+      port: project.port || undefined,
+      rootDir: project.rootDir || '',
+      publishDir: project.publishDir || '',
+      apiBackendId: project.apiBackendId || '',
+      buildCmd: project.buildCmd || '',
+      startCmd: project.startCmd || '',
+      healthPath: project.healthPath || '',
+      autoDeploy: project.autoDeploy !== false,
+      envVars: Object.keys(project.envVars || {}).map((key) => ({ key, value: '' })),
+    });
+  };
+
+  const saveSettings = async (values: {
+    repoUrl: string;
+    branch: string;
+    stack: string;
+    port?: number;
+    rootDir?: string;
+    publishDir?: string;
+    apiBackendId?: string;
+    buildCmd?: string;
+    startCmd?: string;
+    healthPath?: string;
+    autoDeploy: boolean;
+    envVars?: Array<{ key?: string; value?: string }>;
+  }) => {
+    if (!settingsProject) return;
+    const envVars: Record<string, string> = {};
+    const submittedKeys = new Set<string>();
+    for (const [index, entry] of (values.envVars || []).entries()) {
+      const key = entry.key?.trim() || '';
+      if (entry.value && !key) {
+        settingsForm.setFields([{ name: ['envVars', index, 'key'], errors: ['Enter a name for this value'] }]);
+        return;
+      }
+      if (!key) continue;
+      if (submittedKeys.has(key)) {
+        settingsForm.setFields([{ name: ['envVars', index, 'key'], errors: [`Duplicate environment variable: ${key}`] }]);
+        return;
+      }
+      submittedKeys.add(key);
+      if (entry.value) envVars[key] = entry.value;
+    }
+    const existingKeys = Object.keys(settingsProject.envVars || {});
+    const deleteEnvVars = existingKeys.filter((key) => !submittedKeys.has(key));
+    const payload: Record<string, unknown> = {
+      repoUrl: values.repoUrl,
+      branch: values.branch,
+      stack: values.stack,
+      port: values.port,
+      rootDir: values.rootDir,
+      publishDir: values.publishDir,
+      apiBackendId: values.apiBackendId,
+      buildCmd: values.buildCmd,
+      startCmd: values.startCmd,
+      healthPath: values.healthPath,
+      autoDeploy: values.autoDeploy,
+    };
+    if (Object.keys(envVars).length > 0) payload.envVars = envVars;
+    if (deleteEnvVars.length > 0) payload.deleteEnvVars = deleteEnvVars;
+    setSettingsSaving(true);
+    try {
+      if (await onUpdateProject(settingsProject.id, payload)) setSettingsProject(null);
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
 
   const renderDeploymentActions = (deployment: DeploymentRecord) => {
     const project = projectMap.get(deployment.projectId);
@@ -212,7 +296,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       dataIndex: 'status',
       key: 'status',
       render: (s: string, d: DeploymentRecord) => (
-        <Tag color={deployStatusColor(s)}>{s === 'running' && d.stage ? `${s} (${d.stage})` : s}</Tag>
+        <Tag color={deployStatusColor(s)}>
+          {(s === 'running' || s === 'building') && d.stage ? `${s} (${d.stage})` : s}
+        </Tag>
       ),
     },
     {
@@ -333,7 +419,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                     {projectMap.get(deployment.projectId)?.name || deployment.projectId}
                   </Text>
                   <Tag color={deployStatusColor(deployment.status)}>
-                    {deployment.status === 'running' && deployment.stage
+                    {(deployment.status === 'running' || deployment.status === 'building') && deployment.stage
                       ? `${deployment.status} (${deployment.stage})`
                       : deployment.status}
                   </Tag>
@@ -390,6 +476,94 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         width={680}
       >
         {depLogLoading ? <Spin /> : <pre className="nv-logs-pre">{depLogText}</pre>}
+      </Drawer>
+
+      <Drawer
+        title={settingsProject ? `Project Settings — ${settingsProject.name}` : 'Project Settings'}
+        open={Boolean(settingsProject)}
+        onClose={() => setSettingsProject(null)}
+        width={680}
+        footer={
+          <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button onClick={() => setSettingsProject(null)}>Cancel</Button>
+            <Button type="primary" loading={settingsSaving} onClick={() => settingsForm.submit()}>
+              Save Settings
+            </Button>
+          </Space>
+        }
+      >
+        <Form form={settingsForm} layout="vertical" onFinish={saveSettings}>
+          <Form.Item name="repoUrl" label="Git Repository URL" rules={[{ required: true }]}>
+            <Input placeholder="https://github.com/owner/repository" />
+          </Form.Item>
+          <Space style={{ display: 'flex' }} align="start" wrap>
+            <Form.Item name="branch" label="Deployment branch" rules={[{ required: true }]}>
+              <Input placeholder="main" />
+            </Form.Item>
+            <Form.Item name="stack" label="Runtime stack" rules={[{ required: true }]}>
+              <Select
+                options={[
+                  { value: 'nextjs-standalone', label: 'Next.js (Standalone)' },
+                  { value: 'frontend-static', label: 'React / Vite Static' },
+                  { value: 'node', label: 'Node.js' },
+                  { value: 'python', label: 'Python' },
+                  { value: 'go', label: 'Go' },
+                  { value: 'static', label: 'Static files' },
+                  { value: 'custom', label: 'Custom runtime' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="port" label="Application port">
+              <InputNumber min={1024} max={65535} style={{ width: 150 }} />
+            </Form.Item>
+          </Space>
+          <Space style={{ display: 'flex' }} align="start" wrap>
+            <Form.Item name="rootDir" label="Repository root directory">
+              <Input placeholder="." />
+            </Form.Item>
+            <Form.Item name="publishDir" label="Static publish directory">
+              <Input placeholder="dist" />
+            </Form.Item>
+            <Form.Item name="healthPath" label="Health check path">
+              <Input placeholder="/" />
+            </Form.Item>
+          </Space>
+          <Form.Item name="apiBackendId" label="API backend project ID">
+            <Input placeholder="Optional" />
+          </Form.Item>
+          <Form.Item name="buildCmd" label="Build command">
+            <Input.TextArea rows={2} placeholder="Leave blank to use the runtime default" />
+          </Form.Item>
+          <Form.Item name="startCmd" label="Start command">
+            <Input.TextArea rows={2} placeholder="Leave blank to use the runtime default" />
+          </Form.Item>
+          <Form.Item name="autoDeploy" label="Automatic deployment" valuePropName="checked">
+            <Switch checkedChildren="On" unCheckedChildren="Off" />
+          </Form.Item>
+          <Text type="secondary">
+            Secret values are never shown. Leave a value blank to keep it unchanged, or remove a variable to delete it.
+          </Text>
+          <Form.List name="envVars">
+            {(fields, { add, remove }) => (
+              <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
+                {fields.map((field) => (
+                  <Space key={field.key} align="start" wrap style={{ width: '100%' }}>
+                    <Form.Item name={[field.name, 'key']} style={{ width: 210, maxWidth: '100%' }}>
+                      <Input placeholder="VARIABLE_NAME" autoComplete="off" />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'value']} style={{ width: 250, maxWidth: '100%' }}>
+                      <Input.Password placeholder="New value" autoComplete="new-password" />
+                    </Form.Item>
+                    <Button danger type="text" icon={<MinusCircleOutlined />} aria-label="Remove environment variable" onClick={() => remove(field.name)} />
+                  </Space>
+                ))}
+                <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ key: '', value: '' })}>
+                  Add environment variable
+                </Button>
+              </Space>
+            )}
+          </Form.List>
+        </Form>
       </Drawer>
     </Space>
   );

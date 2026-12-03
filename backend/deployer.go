@@ -137,6 +137,25 @@ func isStaticStack(stack string) bool {
 	return stack == "frontend-static" || stack == "static"
 }
 
+func autoDeployEnabled(p Project) bool {
+	return p.AutoDeploy == nil || *p.AutoDeploy
+}
+
+func nextAvailableProjectPort(projects []Project, excludeProjectID string) int {
+	used := make(map[int]struct{}, len(projects))
+	for _, project := range projects {
+		if project.ID != excludeProjectID && !isStaticStack(project.Stack) && project.Port > 0 {
+			used[project.Port] = struct{}{}
+		}
+	}
+	for port := 3002; port <= 65535; port++ {
+		if _, exists := used[port]; !exists {
+			return port
+		}
+	}
+	return 0
+}
+
 // safeJoinSubdir resolves a relative subdirectory under baseDir while rejecting path traversal.
 func safeJoinSubdir(baseDir, sub string) (string, error) {
 	base := filepath.Clean(strings.TrimSpace(baseDir))
@@ -225,8 +244,8 @@ func publishStaticAssets(p Project) (string, error) {
 	if err := os.MkdirAll(staticPublishRoot, 0o755); err != nil {
 		return "", err
 	}
-	cmd := fmt.Sprintf("cp -r %q %q && chmod -R a+rX %q && rm -rf %q && mv %q %q",
-		srcDir, tmpDir, tmpDir, destDir, tmpDir, destDir)
+	cmd := fmt.Sprintf("cp -r %q %q && rm -f %q/.env %q/.env.sh && chmod -R a+rX %q && rm -rf %q && mv %q %q",
+		srcDir, tmpDir, tmpDir, tmpDir, tmpDir, destDir, tmpDir, destDir)
 	if out, err := exec.Command("/bin/bash", "-lc", cmd).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("publish static assets: %w (%s)", err, string(out))
 	}
@@ -295,18 +314,13 @@ func writeEnvFile(p Project) error {
 		return err
 	}
 
-	if len(envBytes) == 0 {
-		for _, path := range []string{mainEnv, shellEnv, standaloneEnv} {
-			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-				return err
-			}
-		}
-		return nil
-	}
-
-	if _, err := os.Stat(workDir); os.IsNotExist(err) {
+	if info, err := os.Stat(workDir); os.IsNotExist(err) {
 		// Avoid creating workDir before initial git clone.
 		return nil
+	} else if err != nil {
+		return err
+	} else if !info.IsDir() {
+		return fmt.Errorf("project working directory %q is not a directory", workDir)
 	}
 
 	if err := os.WriteFile(mainEnv, envBytes, 0o640); err != nil {
@@ -367,6 +381,61 @@ func serializeProjectEnvVars(env map[string]string) ([]byte, []byte, error) {
 		shellFile.WriteString("'\n")
 	}
 	return []byte(envFile.String()), []byte(shellFile.String()), nil
+}
+
+func applyProjectEnvironmentChanges(current, updates map[string]string, deleteKeys []string, merge bool) (map[string]string, error) {
+	values := make(map[string]string, len(current)+len(updates))
+	seenUpdates := make(map[string]struct{}, len(updates))
+	if merge {
+		for key, value := range current {
+			values[key] = value
+		}
+	}
+	for _, key := range deleteKeys {
+		cleanKey := strings.TrimSpace(key)
+		if !validEnvironmentVariableKey(cleanKey) {
+			return nil, fmt.Errorf("invalid environment variable key %q", key)
+		}
+		delete(values, cleanKey)
+	}
+	for key, value := range updates {
+		cleanKey := strings.TrimSpace(key)
+		if !validEnvironmentVariableKey(cleanKey) {
+			return nil, fmt.Errorf("invalid environment variable key %q", key)
+		}
+		if _, exists := seenUpdates[cleanKey]; exists {
+			return nil, fmt.Errorf("duplicate environment variable key %q", cleanKey)
+		}
+		seenUpdates[cleanKey] = struct{}{}
+		if strings.ContainsRune(value, 0) {
+			return nil, fmt.Errorf("environment variable %q contains a NUL byte", cleanKey)
+		}
+		values[cleanKey] = value
+	}
+	if _, _, err := serializeProjectEnvVars(values); err != nil {
+		return nil, err
+	}
+	return values, nil
+}
+
+func validGitBranchName(branch string) bool {
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		return false
+	}
+	return exec.Command("git", "check-ref-format", "--branch", branch).Run() == nil
+}
+
+func validGitCommit(commit string) bool {
+	if len(commit) < 7 || len(commit) > 40 {
+		return false
+	}
+	for _, char := range commit {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 func syncSystemdUnit(p Project) error {
@@ -837,9 +906,8 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		mu.Unlock()
 	}
 
-	runStep := func(dir, cmd string) error {
-		appendLog("$ " + cmd)
-		c := exec.Command("/bin/bash", "-lc", cmd)
+	runCommand := func(dir, display string, c *exec.Cmd) error {
+		appendLog("$ " + display)
 		if dir != "" {
 			c.Dir = dir
 		}
@@ -873,6 +941,9 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		wg.Wait()
 		return c.Wait()
 	}
+	runStep := func(dir, cmd string) error {
+		return runCommand(dir, cmd, exec.Command("/bin/bash", "-lc", cmd))
+	}
 
 	mu.RLock()
 	var proj *Project
@@ -899,21 +970,51 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 
 	// Stage 1: git
 	updateRecord("git", "", "", "", true)
-	if _, err := os.Stat(filepath.Join(proj.AppDir, ".git")); os.IsNotExist(err) {
+	if !validGitBranchName(proj.Branch) {
+		status = "failed"
+		appendLog("ERROR: invalid deployment branch")
+	} else if _, err := os.Stat(filepath.Join(proj.AppDir, ".git")); os.IsNotExist(err) {
 		_ = os.MkdirAll(filepath.Dir(proj.AppDir), 0o755)
-		if err := runStep("", fmt.Sprintf("git clone --branch %q %q %q", proj.Branch, proj.RepoURL, proj.AppDir)); err != nil {
+		clone := exec.Command("git", "clone", "--branch", proj.Branch, "--", proj.RepoURL, proj.AppDir)
+		if err := runCommand("", fmt.Sprintf("git clone --branch %q <repository> %q", proj.Branch, proj.AppDir), clone); err != nil {
 			status = "failed"
 			appendLog("ERROR: git clone failed: " + err.Error())
 		}
 	} else {
-		if err := runStep(proj.AppDir, fmt.Sprintf("git fetch origin %q && git reset --hard origin/%q", proj.Branch, proj.Branch)); err != nil {
-			status = "failed"
-			appendLog("ERROR: git pull failed: " + err.Error())
+		remoteURL, remoteErr := exec.Command("git", "-C", proj.AppDir, "remote", "get-url", "origin").Output()
+		if remoteErr != nil {
+			addRemote := exec.Command("git", "-C", proj.AppDir, "remote", "add", "origin", proj.RepoURL)
+			if err := runCommand("", "git remote add origin <repository>", addRemote); err != nil {
+				status = "failed"
+				appendLog("ERROR: git remote setup failed: " + err.Error())
+			}
+		} else if strings.TrimSpace(string(remoteURL)) != proj.RepoURL {
+			setRemote := exec.Command("git", "-C", proj.AppDir, "remote", "set-url", "origin", proj.RepoURL)
+			if err := runCommand("", "git remote set-url origin <repository>", setRemote); err != nil {
+				status = "failed"
+				appendLog("ERROR: git remote update failed: " + err.Error())
+			}
+		}
+		if status != "failed" {
+			fetch := exec.Command("git", "-C", proj.AppDir, "fetch", "origin", proj.Branch)
+			if err := runCommand("", fmt.Sprintf("git fetch origin %q", proj.Branch), fetch); err != nil {
+				status = "failed"
+				appendLog("ERROR: git pull failed: " + err.Error())
+			} else {
+				checkout := exec.Command("git", "-C", proj.AppDir, "checkout", "--force", "-B", proj.Branch, "origin/"+proj.Branch)
+				if err := runCommand("", fmt.Sprintf("git checkout --force -B %q origin/%q", proj.Branch, proj.Branch), checkout); err != nil {
+					status = "failed"
+					appendLog("ERROR: git checkout failed: " + err.Error())
+				}
+			}
 		}
 	}
 
 	if status != "failed" && targetCommit != "" {
-		if err := runStep(proj.AppDir, fmt.Sprintf("git checkout --force %q", targetCommit)); err != nil {
+		if !validGitCommit(targetCommit) {
+			status = "failed"
+			appendLog("ERROR: invalid target commit")
+		} else if err := runCommand("", "git checkout --force --detach <commit>", exec.Command("git", "-C", proj.AppDir, "checkout", "--force", "--detach", targetCommit)); err != nil {
 			status = "failed"
 			appendLog("ERROR: rollback checkout failed: " + err.Error())
 		}

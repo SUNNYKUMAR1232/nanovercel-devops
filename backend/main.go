@@ -550,6 +550,7 @@ func main() {
 	mux.HandleFunc("/api/projects", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			var p Project
 			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
@@ -557,6 +558,10 @@ func main() {
 			}
 			p.Name = strings.TrimSpace(p.Name)
 			p.RepoURL = strings.TrimSpace(p.RepoURL)
+			if p.RepoURL == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Repository URL is required"})
+				return
+			}
 			p.Branch = strings.TrimSpace(p.Branch)
 			p.Stack = strings.TrimSpace(p.Stack)
 			p.RootDir = strings.TrimSpace(p.RootDir)
@@ -571,10 +576,6 @@ func main() {
 			}
 			if p.ID == "" {
 				writeJSON(w, 400, map[string]string{"error": "Invalid project ID (must contain alphanumeric or hyphen)"})
-				return
-			}
-			if err := validateProjectPort(p.Stack, p.Port); err != nil {
-				writeJSON(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
 			role, err := normalizeRole(p.Role, p.Stack)
@@ -609,16 +610,41 @@ func main() {
 			if p.ServiceName == "" {
 				p.ServiceName = "nv-" + p.ID
 			}
-			if p.BuildCmd == "" && p.StartCmd == "" {
-				p.BuildCmd, p.StartCmd = stackDefaults(p.Stack, p.Port)
-			}
 			if p.WebhookKey == "" {
 				p.WebhookKey = randomHex(12)
 			}
 			if p.EnvVars == nil {
 				p.EnvVars = map[string]string{}
 			}
+			validatedEnvVars, err := applyProjectEnvironmentChanges(nil, p.EnvVars, nil, false)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			p.EnvVars = validatedEnvVars
+			claims, _ := getRequestClaims(r)
 			mu.Lock()
+			if p.Port == 0 && !isStaticStack(p.Stack) {
+				p.Port = nextAvailableProjectPort(appState.Projects, "")
+				if p.Port == 0 {
+					mu.Unlock()
+					writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": "No available project ports"})
+					return
+				}
+			}
+			if err := validateProjectPort(p.Stack, p.Port); err != nil {
+				mu.Unlock()
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+			if p.BuildCmd == "" && p.StartCmd == "" {
+				p.BuildCmd, p.StartCmd = stackDefaults(p.Stack, p.Port)
+			}
+			if !validGitBranchName(p.Branch) {
+				mu.Unlock()
+				writeJSON(w, 400, map[string]string{"error": "Invalid Git branch"})
+				return
+			}
 			for _, existing := range appState.Projects {
 				if existing.ID == p.ID {
 					mu.Unlock()
@@ -631,7 +657,6 @@ func main() {
 					return
 				}
 			}
-			claims, _ := getRequestClaims(r)
 			if claims.TenantID != "" {
 				p.TenantID = claims.TenantID
 			} else {
@@ -651,29 +676,50 @@ func main() {
 			}
 			go autoProvisionProjectDNS(p.ID)
 			go autoRegisterProjectWebhook(p)
-			writeJSON(w, 201, map[string]any{"project": p})
+			var deployment *DeploymentRecord
+			if autoDeployEnabled(p) {
+				rec, err := startAsyncDeploy(p.ID, "project-created", "")
+				if err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Project created but deployment could not be queued: " + err.Error()})
+					return
+				}
+				deployment = &rec
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{
+				"project":    redactProjectForClaims(p, claims),
+				"deployment": deployment,
+			})
 
 		case http.MethodPatch:
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			var body struct {
-				ProjectID    string  `json:"projectId"`
-				Name         *string `json:"name"`
-				RepoURL      *string `json:"repoUrl"`
-				Branch       *string `json:"branch"`
-				Port         *int    `json:"port"`
-				Stack        *string `json:"stack"`
-				Role         *string `json:"role"`
-				RootDir      *string `json:"rootDir"`
-				PublishDir   *string `json:"publishDir"`
-				ApiBackendID *string `json:"apiBackendId"`
-				BuildCmd     *string `json:"buildCmd"`
-				StartCmd     *string `json:"startCmd"`
-				HealthPath   *string `json:"healthPath"`
-				Host         *string `json:"host"`
-				ClearHost    bool    `json:"clearHost"`
-				AutoHeal     *bool   `json:"autoHeal"`
+				ProjectID     string             `json:"projectId"`
+				Name          *string            `json:"name"`
+				RepoURL       *string            `json:"repoUrl"`
+				Branch        *string            `json:"branch"`
+				Port          *int               `json:"port"`
+				Stack         *string            `json:"stack"`
+				Role          *string            `json:"role"`
+				RootDir       *string            `json:"rootDir"`
+				PublishDir    *string            `json:"publishDir"`
+				ApiBackendID  *string            `json:"apiBackendId"`
+				BuildCmd      *string            `json:"buildCmd"`
+				StartCmd      *string            `json:"startCmd"`
+				HealthPath    *string            `json:"healthPath"`
+				Host          *string            `json:"host"`
+				ClearHost     bool               `json:"clearHost"`
+				AutoHeal      *bool              `json:"autoHeal"`
+				AutoDeploy    *bool              `json:"autoDeploy"`
+				EnvVars       *map[string]string `json:"envVars"`
+				DeleteEnvVars []string           `json:"deleteEnvVars"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
+				return
+			}
+			claims, claimsOK := getRequestClaims(r)
+			if !claimsOK {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 				return
 			}
 			mu.Lock()
@@ -690,6 +736,12 @@ func main() {
 				return
 			}
 			candidate := appState.Projects[idx]
+			original := candidate
+			if !tenantOwnsProject(claims, candidate) {
+				mu.Unlock()
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
+				return
+			}
 			if body.Stack != nil {
 				if v := strings.TrimSpace(*body.Stack); v != "" {
 					candidate.Stack = v
@@ -712,6 +764,29 @@ func main() {
 					}
 				}
 				candidate.Port = *body.Port
+			}
+			if candidate.Port == 0 && !isStaticStack(candidate.Stack) {
+				candidate.Port = nextAvailableProjectPort(appState.Projects, candidate.ID)
+				if candidate.Port == 0 {
+					mu.Unlock()
+					writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": "No available project ports"})
+					return
+				}
+			}
+			if err := validateProjectPort(candidate.Stack, candidate.Port); err != nil {
+				mu.Unlock()
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if !isStaticStack(candidate.Stack) {
+				for i := range appState.Projects {
+					if i != idx && !isStaticStack(appState.Projects[i].Stack) && appState.Projects[i].Port == candidate.Port {
+						conflictID := appState.Projects[i].ID
+						mu.Unlock()
+						writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", candidate.Port, conflictID)})
+						return
+					}
+				}
 			}
 			if body.Role != nil {
 				role, err := normalizeRole(*body.Role, candidate.Stack)
@@ -761,11 +836,23 @@ func main() {
 			}
 			if body.RepoURL != nil {
 				candidate.RepoURL = strings.TrimSpace(*body.RepoURL)
+				if candidate.RepoURL == "" {
+					mu.Unlock()
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Repository URL is required"})
+					return
+				}
 			}
 			if body.Branch != nil {
-				if v := strings.TrimSpace(*body.Branch); v != "" {
-					candidate.Branch = v
+				branch := strings.TrimSpace(*body.Branch)
+				if branch == "" {
+					branch = "main"
 				}
+				if !validGitBranchName(branch) {
+					mu.Unlock()
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid Git branch"})
+					return
+				}
+				candidate.Branch = branch
 			}
 			if body.BuildCmd != nil {
 				candidate.BuildCmd = strings.TrimSpace(*body.BuildCmd)
@@ -776,6 +863,18 @@ func main() {
 			if body.HealthPath != nil {
 				candidate.HealthPath = strings.TrimSpace(*body.HealthPath)
 			}
+			if original.Stack != candidate.Stack || original.Port != candidate.Port {
+				oldBuild, oldStart := stackDefaults(original.Stack, original.Port)
+				newBuild, newStart := stackDefaults(candidate.Stack, candidate.Port)
+				buildUnchanged := body.BuildCmd == nil || strings.TrimSpace(*body.BuildCmd) == original.BuildCmd
+				if buildUnchanged && (original.BuildCmd == "" || original.BuildCmd == oldBuild) {
+					candidate.BuildCmd = newBuild
+				}
+				startUnchanged := body.StartCmd == nil || strings.TrimSpace(*body.StartCmd) == original.StartCmd
+				if startUnchanged && (original.StartCmd == "" || original.StartCmd == oldStart) {
+					candidate.StartCmd = newStart
+				}
+			}
 			if body.ClearHost || r.URL.Query().Get("clearHost") == "1" {
 				candidate.Host = ""
 			} else if body.Host != nil && strings.TrimSpace(*body.Host) != "" {
@@ -784,6 +883,35 @@ func main() {
 			if body.AutoHeal != nil {
 				candidate.AutoHeal = *body.AutoHeal
 			}
+			if body.AutoDeploy != nil {
+				candidate.AutoDeploy = body.AutoDeploy
+			}
+			envChanged := body.EnvVars != nil || len(body.DeleteEnvVars) > 0
+			if envChanged {
+				updates := map[string]string{}
+				if body.EnvVars != nil {
+					updates = *body.EnvVars
+				}
+				envVars, err := applyProjectEnvironmentChanges(candidate.EnvVars, updates, body.DeleteEnvVars, true)
+				if err != nil {
+					mu.Unlock()
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
+				candidate.EnvVars = envVars
+			}
+			deployChanged := original.RepoURL != candidate.RepoURL ||
+				original.Branch != candidate.Branch ||
+				original.Port != candidate.Port ||
+				original.Stack != candidate.Stack ||
+				original.RootDir != candidate.RootDir ||
+				original.PublishDir != candidate.PublishDir ||
+				original.ApiBackendID != candidate.ApiBackendID ||
+				original.BuildCmd != candidate.BuildCmd ||
+				original.StartCmd != candidate.StartCmd ||
+				original.HealthPath != candidate.HealthPath ||
+				envChanged ||
+				autoDeployEnabled(original) != autoDeployEnabled(candidate)
 			appState.Projects[idx] = candidate
 			updatedProj := appState.Projects[idx]
 			projs := append([]Project(nil), appState.Projects...)
@@ -802,9 +930,28 @@ func main() {
 				writeJSON(w, 500, map[string]string{"error": "Failed to sync Caddyfile: " + err.Error()})
 				return
 			}
-			claims, _ := getRequestClaims(r)
+			if original.RepoURL != updatedProj.RepoURL {
+				go autoRegisterProjectWebhook(updatedProj)
+			}
+			if envChanged {
+				if err := writeEnvFile(updatedProj); err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to write .env: " + err.Error()})
+					return
+				}
+			}
 			projectResponse := redactProjectForClaims(updatedProj, claims)
-			writeJSON(w, 200, map[string]any{"ok": true, "project": projectResponse})
+			response := map[string]any{"ok": true, "project": projectResponse}
+			if deployChanged && autoDeployEnabled(updatedProj) {
+				rec, err := startAsyncDeploy(updatedProj.ID, "settings-updated", "")
+				if err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Settings saved but deployment could not be queued: " + err.Error()})
+					return
+				}
+				response["deployment"] = rec
+				writeJSON(w, http.StatusAccepted, response)
+				return
+			}
+			writeJSON(w, http.StatusOK, response)
 
 		case http.MethodDelete:
 			id := r.URL.Query().Get("projectId")
@@ -860,16 +1007,16 @@ func main() {
 			http.Error(w, "Method not allowed", 405)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		var body struct {
-			ProjectID string            `json:"projectId"`
-			EnvVars   map[string]string `json:"envVars"`
+			ProjectID     string            `json:"projectId"`
+			EnvVars       map[string]string `json:"envVars"`
+			DeleteEnvVars []string          `json:"deleteEnvVars"`
+			Merge         bool              `json:"merge"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 			return
-		}
-		if body.EnvVars == nil {
-			body.EnvVars = map[string]string{}
 		}
 		claims, ok := getRequestClaims(r)
 		if !ok {
@@ -885,7 +1032,13 @@ func main() {
 					writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
 					return
 				}
-				appState.Projects[i].EnvVars = body.EnvVars
+				envVars, err := applyProjectEnvironmentChanges(appState.Projects[i].EnvVars, body.EnvVars, body.DeleteEnvVars, body.Merge)
+				if err != nil {
+					mu.Unlock()
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
+				appState.Projects[i].EnvVars = envVars
 				cp := appState.Projects[i]
 				target = &cp
 				break
@@ -907,14 +1060,16 @@ func main() {
 			writeJSON(w, 500, map[string]string{"error": "Failed to write .env: " + err.Error()})
 			return
 		}
-		unitPath := fmt.Sprintf("/etc/systemd/system/%s.service", target.ServiceName)
-		if _, err := os.Stat(unitPath); err == nil {
-			if out, err := exec.Command("systemctl", "restart", target.ServiceName).CombinedOutput(); err != nil {
-				writeJSON(w, 500, map[string]string{"error": fmt.Sprintf("Failed to restart service: %v (%s)", err, strings.TrimSpace(string(out)))})
+		if autoDeployEnabled(*target) {
+			rec, err := startAsyncDeploy(target.ID, "environment-updated", "")
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Environment saved but deployment could not be queued: " + err.Error()})
 				return
 			}
+			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "deployment": rec})
+			return
 		}
-		writeJSON(w, 200, map[string]bool{"ok": true})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manualDeployRequired": true})
 	}))
 
 	mux.HandleFunc("/api/projects/action", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -943,6 +1098,15 @@ func main() {
 		mu.RUnlock()
 		if proj == nil {
 			writeJSON(w, 404, map[string]string{"error": "Project not found"})
+			return
+		}
+		claims, ok := getRequestClaims(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+			return
+		}
+		if !tenantOwnsProject(claims, *proj) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
 			return
 		}
 		switch body.Action {
@@ -1313,30 +1477,52 @@ func main() {
 			writeJSON(w, 401, map[string]string{"error": "Invalid webhook"})
 			return
 		}
-		rawBody, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		rawBody, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid webhook payload"})
+			return
+		}
 		var gh struct {
-			Ref    string `json:"ref"`
-			Pusher struct {
+			Ref     string `json:"ref"`
+			After   string `json:"after"`
+			Deleted bool   `json:"deleted"`
+			Pusher  struct {
 				Name string `json:"name"`
 			} `json:"pusher"`
 		}
-		_ = json.Unmarshal(rawBody, &gh)
+		if err := json.Unmarshal(rawBody, &gh); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid webhook JSON"})
+			return
+		}
+		if !autoDeployEnabled(*matched) {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ignored", "reason": "automatic deployment is disabled"})
+			return
+		}
 		targetBranch := strings.TrimSpace(matched.Branch)
 		if targetBranch == "" {
 			targetBranch = "main"
 		}
-		if gh.Ref != "" && gh.Ref != "refs/heads/"+targetBranch {
+		if gh.Deleted || gh.Ref == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ignored", "reason": "push does not contain a deployable branch update"})
+			return
+		}
+		if gh.Ref != "refs/heads/"+targetBranch {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"status": "ignored",
 				"reason": fmt.Sprintf("ref %s does not match branch %s", gh.Ref, targetBranch),
 			})
 			return
 		}
+		if !validGitCommit(gh.After) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid push commit"})
+			return
+		}
 		trigger := "github-webhook"
 		if gh.Pusher.Name != "" {
 			trigger = "github:" + gh.Pusher.Name
 		}
-		rec, err := startAsyncDeploy(matched.ID, trigger, targetBranch)
+		rec, err := startAsyncDeploy(matched.ID, trigger, gh.After)
 		if err != nil {
 			writeJSON(w, 404, map[string]string{"error": err.Error()})
 			return

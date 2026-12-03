@@ -17,6 +17,7 @@ import {
   Spin,
   Drawer,
   Badge,
+  Checkbox,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -33,6 +34,8 @@ import {
   ClusterOutlined,
   KeyOutlined,
   MenuUnfoldOutlined,
+  PlusOutlined,
+  MinusCircleOutlined,
 } from '@ant-design/icons';
 import type { AdminMatrixPayload, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
@@ -262,6 +265,28 @@ const App: React.FC = () => {
     }
   };
 
+  const handleUpdateProject = async (projectId: string, settings: Record<string, unknown>) => {
+    try {
+      const res = await fetch('/api/projects', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, ...settings }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        message.error(data.error || 'Failed to update project settings');
+        return false;
+      }
+      message.success(data.deployment ? 'Settings saved; deployment queued' : 'Project settings saved');
+      invalidateCache('metrics');
+      await fetchDashboardData(true);
+      return true;
+    } catch {
+      message.error('Project settings request failed');
+      return false;
+    }
+  };
+
   const openCreateModal = async () => {
     setCreateOpen(true);
     if (metricsPayload.github?.tokenSet && ghRepos.length === 0) {
@@ -277,15 +302,39 @@ const App: React.FC = () => {
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repoUrl: string; branch: string; stack: string; host?: string }) => {
+  const handleCreateProject = async (values: {
+    name: string;
+    repoUrl: string;
+    branch: string;
+    stack: string;
+    host?: string;
+    autoDeploy?: boolean;
+    envVars?: Array<{ key?: string; value?: string }>;
+  }) => {
+    const envVars: Record<string, string> = {};
+    for (const entry of values.envVars || []) {
+      const key = entry.key?.trim() || '';
+      const value = entry.value || '';
+      if (!key && !value) continue;
+      if (!key || !value) {
+        message.error('Enter both a name and value for each environment variable');
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(envVars, key)) {
+        message.error(`Duplicate environment variable: ${key}`);
+        return;
+      }
+      envVars[key] = value;
+    }
     try {
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, envVars }),
       });
       if (res.ok) {
-        message.success('Project created');
+        const data = await res.json().catch(() => ({}));
+        message.success(data.deployment ? 'Project created; initial deployment queued' : 'Project created');
         setCreateOpen(false);
         createForm.resetFields();
         invalidateCache('metrics');
@@ -528,6 +577,7 @@ const App: React.FC = () => {
                   loading={loading}
                   onOpenCreate={openCreateModal}
                   onAction={handleProjectAction}
+                  onUpdateProject={handleUpdateProject}
                   onOpenLogs={openProjectLogs}
                 />
               )}
@@ -573,7 +623,7 @@ const App: React.FC = () => {
           onOk={() => createForm.submit()}
           okText="Create Project"
         >
-          <Form form={createForm} layout="vertical" onFinish={handleCreateProject} initialValues={{ branch: 'main', stack: 'nextjs-standalone' }}>
+          <Form form={createForm} layout="vertical" onFinish={handleCreateProject} initialValues={{ branch: 'main', stack: 'nextjs-standalone', autoDeploy: true, envVars: [] }}>
             {ghRepos.length > 0 && (
               <Form.Item label="Pick from your GitHub Repositories">
                 <Select
@@ -617,6 +667,30 @@ const App: React.FC = () => {
             <Form.Item name="host" label="Custom Domain (optional)">
               <Input placeholder="Leave blank for <project>.yupy.run.place" />
             </Form.Item>
+            <Form.Item name="autoDeploy" valuePropName="checked">
+              <Checkbox>Automatically deploy on project and branch updates</Checkbox>
+            </Form.Item>
+            <Text type="secondary">Environment variables are stored as project secrets and written to the project’s .env file.</Text>
+            <Form.List name="envVars">
+              {(fields, { add, remove }) => (
+                <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
+                  {fields.map((field) => (
+                    <Space key={field.key} align="start" style={{ width: '100%' }}>
+                      <Form.Item name={[field.name, 'key']} style={{ flex: 1, minWidth: 120 }}>
+                        <Input placeholder="VARIABLE_NAME" autoComplete="off" />
+                      </Form.Item>
+                      <Form.Item name={[field.name, 'value']} style={{ flex: 1, minWidth: 120 }}>
+                        <Input.Password placeholder="Value" autoComplete="new-password" />
+                      </Form.Item>
+                      <Button danger type="text" icon={<MinusCircleOutlined />} aria-label="Remove environment variable" onClick={() => remove(field.name)} />
+                    </Space>
+                  ))}
+                  <Button type="dashed" icon={<PlusOutlined />} onClick={() => add()}>
+                    Add environment variable
+                  </Button>
+                </Space>
+              )}
+            </Form.List>
           </Form>
         </Modal>
 

@@ -8,6 +8,14 @@ export interface Project {
   host?: string;
   publicUrl?: string;
   pathUrl?: string;
+  rootDir?: string;
+  publishDir?: string;
+  apiBackendId?: string;
+  healthPath?: string;
+  buildCmd?: string;
+  startCmd?: string;
+  autoDeploy?: boolean;
+  envVars?: Record<string, string>;
   serviceState?: string;
   httpCode?: number;
   latencyMs?: number;

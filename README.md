@@ -28,6 +28,7 @@ A single-binary Go (`<15 MB` RAM) Vercel-like DevOps Host Engine built specifica
 - **Monorepo `rootDir` Support:** Deploy multiple services from one repository by targeting subdirectories (e.g., `frontend`, `backend`, `apps/api`).
 - **Zero-CORS `/api/*` Proxy Linking:** Link a `frontend` or `fullstack` app to a `backend` service via `apiBackendId` so Caddy routes `/api/*` straight to the backend's internal port on the same origin.
 - **1-Click Rollbacks & GitHub Webhooks:** Roll back to any deployed commit hash or wire `/api/webhook/<projectId>?key=...` for push-to-deploy.
+- **Per-Project Deployment Settings:** Configure a repository branch, runtime, build/start commands, directories, health path, and masked environment variables. New projects are deployed automatically by default; configuration and environment changes, GitHub pushes, and branch polling trigger redeploys when auto-deploy is enabled.
 - **Watchdog & Auto-Heal:** Checks systemd + HTTP status every `15s`; automatically restarts crashed services and logs incident history.
 - **Real-Time SSE Logs & Metrics Sparklines:** Stream live `journalctl -f` logs directly in the browser alongside RAM/CPU load sparklines.
 - **PostgreSQL Ops & Backups:** Inspect DB sizes, take on-demand `.sql.gz` `pg_dump` snapshots, and download backups directly.

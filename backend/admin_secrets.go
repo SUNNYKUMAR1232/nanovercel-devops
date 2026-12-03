@@ -58,10 +58,16 @@ func requireSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func redactProjectForClaims(project Project, claims SessionClaims) Project {
-	if claims.TenantID == "default" {
+func redactProjectForClaims(project Project, _ SessionClaims) Project {
+	if len(project.EnvVars) == 0 {
 		project.EnvVars = nil
+		return project
 	}
+	keys := make(map[string]string, len(project.EnvVars))
+	for key := range project.EnvVars {
+		keys[key] = ""
+	}
+	project.EnvVars = keys
 	return project
 }
 

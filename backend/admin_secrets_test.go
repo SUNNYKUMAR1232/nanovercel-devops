@@ -226,15 +226,18 @@ func TestTenantCannotChangeAnotherWorkspacesSecretsThroughAIActions(t *testing.T
 	}
 }
 
-func TestProjectSecretsRedactOnlyForSuperAdmin(t *testing.T) {
+func TestProjectSecretsRedactValuesAndRetainNamesForEveryTenant(t *testing.T) {
 	project := Project{EnvVars: map[string]string{"PRIVATE_KEY": "hidden"}}
 	adminProject := redactProjectForClaims(project, SessionClaims{TenantID: "default"})
-	if adminProject.EnvVars != nil {
-		t.Fatalf("super-admin project response retained environment values: %+v", adminProject.EnvVars)
+	if adminProject.EnvVars["PRIVATE_KEY"] != "" {
+		t.Fatalf("super-admin project response did not mask the environment value: %+v", adminProject.EnvVars)
 	}
 	tenantProject := redactProjectForClaims(project, SessionClaims{TenantID: "tenant-1"})
-	if tenantProject.EnvVars["PRIVATE_KEY"] != "hidden" {
-		t.Fatal("tenant project response unexpectedly changed")
+	if tenantProject.EnvVars["PRIVATE_KEY"] != "" {
+		t.Fatalf("tenant project response exposed the environment value: %+v", tenantProject.EnvVars)
+	}
+	if _, exists := tenantProject.EnvVars["PRIVATE_KEY"]; !exists {
+		t.Fatal("tenant project response omitted the environment variable name")
 	}
 }
 

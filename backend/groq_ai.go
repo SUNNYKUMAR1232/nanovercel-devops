@@ -615,7 +615,7 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		}
 		go autoProvisionProjectDNS(p.ID)
 		go autoRegisterProjectWebhook(p)
-		rec, err := startAsyncDeploy(p.ID, "ai-assistant", "main")
+		rec, err := startAsyncDeploy(p.ID, "ai-assistant", "")
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
