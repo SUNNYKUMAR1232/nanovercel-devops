@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -137,6 +138,17 @@ func isStaticStack(stack string) bool {
 	return stack == "frontend-static" || stack == "static"
 }
 
+func projectUsesPort(project Project) bool {
+	return project.Port > 0 && (!isStaticStack(project.Stack) || project.MachineID != "")
+}
+
+func projectPlacementMachineID(project Project) string {
+	if strings.TrimSpace(project.ActiveMachineID) != "" {
+		return strings.TrimSpace(project.ActiveMachineID)
+	}
+	return strings.TrimSpace(project.MachineID)
+}
+
 func autoDeployEnabled(p Project) bool {
 	return p.AutoDeploy == nil || *p.AutoDeploy
 }
@@ -144,7 +156,7 @@ func autoDeployEnabled(p Project) bool {
 func nextAvailableProjectPort(projects []Project, excludeProjectID string) int {
 	used := make(map[int]struct{}, len(projects))
 	for _, project := range projects {
-		if project.ID != excludeProjectID && !isStaticStack(project.Stack) && project.Port > 0 {
+		if project.ID != excludeProjectID && projectUsesPort(project) {
 			used[project.Port] = struct{}{}
 		}
 	}
@@ -265,7 +277,32 @@ func findBackendPort(projects []Project, backendID string) (int, bool) {
 	return 0, false
 }
 
+func projectUpstream(p Project, machines map[string]Machine) (string, bool) {
+	machineID := projectPlacementMachineID(p)
+	if machineID == "" {
+		return fmt.Sprintf("127.0.0.1:%d", p.Port), true
+	}
+	machine, ok := machines[machineID]
+	if !ok || !validMachinePublicIP(machine.PublicIP) || p.Port < 1 {
+		return "", false
+	}
+	return net.JoinHostPort(strings.TrimSpace(machine.PublicIP), fmt.Sprintf("%d", p.Port)), true
+}
+
 func writeCaddyLeaf(sb *strings.Builder, indent string, p Project) error {
+	return writeCaddyLeafWithMachines(sb, indent, p, nil)
+}
+
+func writeCaddyLeafWithMachines(sb *strings.Builder, indent string, p Project, machines map[string]Machine) error {
+	if p.MachineID != "" {
+		upstream, ok := projectUpstream(p, machines)
+		if !ok {
+			sb.WriteString(indent + "respond \"Deployment machine is offline\" 503\n")
+			return nil
+		}
+		sb.WriteString(fmt.Sprintf("%sreverse_proxy %s\n", indent, upstream))
+		return nil
+	}
 	if isStaticStack(p.Stack) {
 		serveDir, err := resolveServeDir(p)
 		if err != nil {
@@ -278,25 +315,40 @@ func writeCaddyLeaf(sb *strings.Builder, indent string, p Project) error {
 		sb.WriteString(fmt.Sprintf("%s}\n", indent))
 		return nil
 	}
-	sb.WriteString(fmt.Sprintf("%sreverse_proxy 127.0.0.1:%d\n", indent, p.Port))
+	upstream, _ := projectUpstream(p, machines)
+	sb.WriteString(fmt.Sprintf("%sreverse_proxy %s\n", indent, upstream))
 	return nil
 }
 
-func writeCaddyTarget(sb *strings.Builder, indent string, p Project, projects []Project, includeAPIProxy bool) error {
+func writeCaddyTarget(sb *strings.Builder, indent string, p Project, projects []Project, machines map[string]Machine, includeAPIProxy bool) error {
 	if includeAPIProxy {
-		if bPort, ok := findBackendPort(projects, p.ApiBackendID); ok {
+		if backend, ok := findBackendProject(projects, p.ApiBackendID); ok {
+			upstream, available := projectUpstream(backend, machines)
+			if !available {
+				sb.WriteString(fmt.Sprintf("%srespond \"API backend machine is offline\" 503\n", indent))
+				return nil
+			}
 			sb.WriteString(fmt.Sprintf("%shandle /api/* {\n", indent))
-			sb.WriteString(fmt.Sprintf("%s\treverse_proxy 127.0.0.1:%d\n", indent, bPort))
+			sb.WriteString(fmt.Sprintf("%s\treverse_proxy %s\n", indent, upstream))
 			sb.WriteString(fmt.Sprintf("%s}\n", indent))
 			sb.WriteString(fmt.Sprintf("%shandle {\n", indent))
-			if err := writeCaddyLeaf(sb, indent+"\t", p); err != nil {
+			if err := writeCaddyLeafWithMachines(sb, indent+"\t", p, machines); err != nil {
 				return err
 			}
 			sb.WriteString(fmt.Sprintf("%s}\n", indent))
 			return nil
 		}
 	}
-	return writeCaddyLeaf(sb, indent, p)
+	return writeCaddyLeafWithMachines(sb, indent, p, machines)
+}
+
+func findBackendProject(projects []Project, backendID string) (Project, bool) {
+	for _, p := range projects {
+		if p.ID == strings.TrimSpace(backendID) && !isStaticStack(p.Stack) && p.Port > 0 {
+			return p, true
+		}
+	}
+	return Project{}, false
 }
 
 func writeEnvFile(p Project) error {
@@ -511,6 +563,10 @@ func syncCaddyfile(projects []Project) error {
 	mainDomain := sanitizeDomain(appState.MainDomain)
 	mainDomainSSL := appState.MainDomainSSL
 	sec := appState.Security
+	machines := make(map[string]Machine, len(appState.Machines))
+	for _, machine := range appState.Machines {
+		machines[machine.ID] = machine
+	}
 	mu.RUnlock()
 
 	var sb strings.Builder
@@ -538,7 +594,7 @@ func syncCaddyfile(projects []Project) error {
 	for _, p := range projects {
 		sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
 		sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", p.ID))
-		if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+		if err := writeCaddyTarget(&sb, "\t\t", p, projects, machines, true); err != nil {
 			return err
 		}
 		sb.WriteString("\t}\n")
@@ -554,12 +610,12 @@ func syncCaddyfile(projects []Project) error {
 			sb.WriteString(fmt.Sprintf("\thandle @%s {\n", matcher))
 			sb.WriteString(fmt.Sprintf("\t\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
 			sb.WriteString(fmt.Sprintf("\t\thandle_path /app/%s/* {\n", p.ID))
-			if err := writeCaddyTarget(&sb, "\t\t\t", p, projects, true); err != nil {
+			if err := writeCaddyTarget(&sb, "\t\t\t", p, projects, machines, true); err != nil {
 				return err
 			}
 			sb.WriteString("\t\t}\n")
 			sb.WriteString("\t\thandle {\n")
-			if err := writeCaddyTarget(&sb, "\t\t\t", p, projects, true); err != nil {
+			if err := writeCaddyTarget(&sb, "\t\t\t", p, projects, machines, true); err != nil {
 				return err
 			}
 			sb.WriteString("\t\t}\n")
@@ -575,13 +631,17 @@ func syncCaddyfile(projects []Project) error {
 	}
 
 	if len(projects) > 0 {
-		if bPort, ok := findBackendPort(projects, projects[0].ApiBackendID); ok {
+		if backend, ok := findBackendProject(projects, projects[0].ApiBackendID); ok {
 			sb.WriteString("\thandle /api/* {\n")
-			sb.WriteString(fmt.Sprintf("\t\treverse_proxy 127.0.0.1:%d\n", bPort))
+			if upstream, available := projectUpstream(backend, machines); available {
+				sb.WriteString(fmt.Sprintf("\t\treverse_proxy %s\n", upstream))
+			} else {
+				sb.WriteString("\t\trespond \"API backend machine is offline\" 503\n")
+			}
 			sb.WriteString("\t}\n")
 		}
 		sb.WriteString("\thandle {\n")
-		if err := writeCaddyTarget(&sb, "\t\t", projects[0], projects, false); err != nil {
+		if err := writeCaddyTarget(&sb, "\t\t", projects[0], projects, machines, false); err != nil {
 			return err
 		}
 		sb.WriteString("\t}\n")
@@ -602,7 +662,7 @@ func syncCaddyfile(projects []Project) error {
 		for _, sub := range projects {
 			sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", sub.ID, sub.ID))
 			sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", sub.ID))
-			if err := writeCaddyTarget(&sb, "\t\t", sub, projects, true); err != nil {
+			if err := writeCaddyTarget(&sb, "\t\t", sub, projects, machines, true); err != nil {
 				return err
 			}
 			sb.WriteString("\t}\n")
@@ -623,12 +683,12 @@ func syncCaddyfile(projects []Project) error {
 			sb.WriteString("\thandle_path /_deploy/* {\n\t\treverse_proxy 127.0.0.1:9090\n\t}\n")
 			sb.WriteString(fmt.Sprintf("\tredir /app/%s /app/%s/ 308\n", p.ID, p.ID))
 			sb.WriteString(fmt.Sprintf("\thandle_path /app/%s/* {\n", p.ID))
-			if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+			if err := writeCaddyTarget(&sb, "\t\t", p, projects, machines, true); err != nil {
 				return err
 			}
 			sb.WriteString("\t}\n")
 			sb.WriteString("\thandle {\n")
-			if err := writeCaddyTarget(&sb, "\t\t", p, projects, true); err != nil {
+			if err := writeCaddyTarget(&sb, "\t\t", p, projects, machines, true); err != nil {
 				return err
 			}
 			sb.WriteString("\t}\n}\n")
@@ -718,27 +778,65 @@ func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
 }
 
 func startAsyncDeploy(projectID, trigger, targetCommit string) (DeploymentRecord, error) {
+	return startAsyncDeployToMachine(projectID, trigger, targetCommit, "")
+}
+
+func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachineID string) (DeploymentRecord, error) {
 	mu.Lock()
-	var found bool
-	for _, p := range appState.Projects {
+	var project *Project
+	projectIndex := -1
+	for i, p := range appState.Projects {
 		if p.ID == projectID {
-			found = true
+			cp := p
+			project = &cp
+			projectIndex = i
 			break
 		}
 	}
-	if !found {
+	if project == nil {
 		mu.Unlock()
 		return DeploymentRecord{}, fmt.Errorf("project not found")
 	}
 
+	machineID := strings.TrimSpace(requestedMachineID)
+	if machineID == "" {
+		machineID = strings.TrimSpace(project.MachineID)
+	}
+	if machineID != "" {
+		foundMachine := false
+		for _, machine := range appState.Machines {
+			if machine.ID == machineID && machine.TenantID == project.TenantID {
+				foundMachine = true
+				break
+			}
+		}
+		if !foundMachine {
+			mu.Unlock()
+			return DeploymentRecord{}, fmt.Errorf("deployment machine not found for this workspace")
+		}
+	}
+	previousMachineID := projectPlacementMachineID(*project)
+	oldDeployments := append([]DeploymentRecord(nil), appState.Deployments...)
+	appState.Projects[projectIndex].ActiveMachineID = machineID
+	project.ActiveMachineID = machineID
+
+	initialStatus, initialStage := "building", "git"
+	if machineID != "" {
+		initialStatus, initialStage = "queued", "queued"
+	}
 	rec := DeploymentRecord{
-		ID:        "dep_" + randomHex(6),
-		ProjectID: projectID,
-		Status:    "building",
-		Stage:     "git",
-		StartedAt: time.Now().UTC().Format(time.RFC3339),
-		Commit:    strings.TrimSpace(targetCommit),
-		Trigger:   trigger,
+		ID:                "dep_" + randomHex(6),
+		ProjectID:         projectID,
+		Status:            initialStatus,
+		Stage:             initialStage,
+		StartedAt:         time.Now().UTC().Format(time.RFC3339),
+		Commit:            strings.TrimSpace(targetCommit),
+		Trigger:           trigger,
+		MachineID:         machineID,
+		PreviousMachineID: previousMachineID,
+	}
+	if machineID != "" {
+		rec.Log = "Deployment queued for machine " + machineID + ". Waiting for the machine agent.\n"
 	}
 
 	appState.Deployments = append([]DeploymentRecord{rec}, appState.Deployments...)
@@ -749,7 +847,12 @@ func startAsyncDeploy(projectID, trigger, targetCommit string) (DeploymentRecord
 	for _, d := range appState.Deployments {
 		keepIDs[d.ID] = struct{}{}
 	}
-	_ = saveStateLocked()
+	if err := saveStateLocked(); err != nil {
+		appState.Deployments = oldDeployments
+		appState.Projects[projectIndex].ActiveMachineID = previousMachineID
+		mu.Unlock()
+		return DeploymentRecord{}, fmt.Errorf("could not save deployment: %w", err)
+	}
 	mu.Unlock()
 
 	stream := newDepStream()
@@ -758,7 +861,12 @@ func startAsyncDeploy(projectID, trigger, targetCommit string) (DeploymentRecord
 	pruneOldStreamsLocked(keepIDs)
 	depStreamsMu.Unlock()
 
-	go runDeploy(rec.ID, projectID, trigger, strings.TrimSpace(targetCommit), stream)
+	if machineID == "" {
+		go runDeploy(rec.ID, projectID, trigger, strings.TrimSpace(targetCommit), stream)
+	} else {
+		stream.publish("Deployment queued for machine " + machineID + ". Waiting for the machine agent.")
+	}
+	go autoProvisionProjectDNS(projectID)
 	return rec, nil
 }
 
@@ -842,6 +950,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 
 	var logMu sync.Mutex
 	var logBuf strings.Builder
+	lastStage := "git"
 
 	appendLog := func(s string) {
 		clean := strings.ReplaceAll(s, "\r\n", "\n")
@@ -870,10 +979,18 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		logMu.Unlock()
 
 		mu.Lock()
+		syncDNS := false
+		var previousMachineID string
+		var targetMachineID string
 		for i := range appState.Deployments {
 			if appState.Deployments[i].ID == depID {
+				previousMachineID = appState.Deployments[i].PreviousMachineID
+				targetMachineID = appState.Deployments[i].MachineID
 				if stage != "" {
 					appState.Deployments[i].Stage = stage
+					if stage != "failed" && stage != "done" {
+						lastStage = stage
+					}
 				}
 				if status != "" {
 					appState.Deployments[i].Status = status
@@ -894,6 +1011,10 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 					if commit != "" {
 						appState.Projects[i].LastCommit = commit
 					}
+					if status == "failed" && projectPlacementMachineID(appState.Projects[i]) == targetMachineID {
+						appState.Projects[i].ActiveMachineID = previousMachineID
+						syncDNS = true
+					}
 					appState.Projects[i].LastStatus = status
 					appState.Projects[i].LastDeploy = finishedAt
 					break
@@ -904,6 +1025,9 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 			_ = saveStateLocked()
 		}
 		mu.Unlock()
+		if syncDNS {
+			go autoProvisionProjectDNS(projectID)
+		}
 	}
 
 	runCommand := func(dir, display string, c *exec.Cmd) error {
@@ -1114,7 +1238,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	fin := time.Now().UTC().Format(time.RFC3339)
 	finalStage := "done"
 	if status == "failed" {
-		finalStage = "failed"
+		finalStage = lastStage
 	}
 	updateRecord(finalStage, status, commit, fin, true)
 	invalidateHostCaches()

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Spin, Form, Switch } from 'antd';
 import {
   PlusOutlined,
@@ -12,6 +12,11 @@ import {
   RollbackOutlined,
   SettingOutlined,
   MinusCircleOutlined,
+  BranchesOutlined,
+  BuildOutlined,
+  CloudServerOutlined,
+  SafetyCertificateOutlined,
+  CheckCircleOutlined,
 } from '@ant-design/icons';
 import type { DeploymentRecord, Project } from '../types';
 
@@ -27,9 +32,23 @@ interface ProjectsPageProps {
   onOpenLogs: (project: Project) => void;
 }
 
+const deploymentSteps = [
+  { stage: 'git', title: 'Source', description: 'Fetch branch', icon: <BranchesOutlined /> },
+  { stage: 'env', title: 'Environment', description: 'Sync secrets', icon: <SettingOutlined /> },
+  { stage: 'build', title: 'Build', description: 'Install & compile', icon: <BuildOutlined /> },
+  { stage: 'systemd', title: 'Start', description: 'Run application', icon: <CloudServerOutlined /> },
+  { stage: 'proxy', title: 'Verify', description: 'Health check', icon: <SafetyCertificateOutlined /> },
+  { stage: 'done', title: 'Complete', description: 'Ready to serve', icon: <CheckCircleOutlined /> },
+];
+
+const isActiveDeployment = (status: string) =>
+  status === 'queued' || status === 'building' || status === 'running';
+
+const isSuccessfulDeployment = (status: string) => status === 'ready' || status === 'success';
+
 const deployStatusColor = (status: string) => {
-  if (status === 'success') return 'green';
-  if (status === 'running' || status === 'building' || status === 'queued') return 'processing';
+  if (isSuccessfulDeployment(status)) return 'green';
+  if (isActiveDeployment(status)) return 'processing';
   return 'red';
 };
 
@@ -48,9 +67,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogLoading, setDepLogLoading] = useState(false);
   const [depLogText, setDepLogText] = useState('');
   const [depLogTitle, setDepLogTitle] = useState('Build Log');
+  const [selectedDeployment, setSelectedDeployment] = useState<DeploymentRecord | null>(null);
+  const [depLogStatus, setDepLogStatus] = useState('');
+  const [depLogStage, setDepLogStage] = useState('');
+  const [depLogConnection, setDepLogConnection] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'complete' | 'error'>('idle');
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsForm] = Form.useForm();
+  const logStreamRef = useRef<EventSource | null>(null);
+  const statusPollRef = useRef<number | null>(null);
+  const recoveryPollRef = useRef<number | null>(null);
+  const logGenerationRef = useRef(0);
+  const logPaneRef = useRef<HTMLPreElement | null>(null);
 
   const filtered = projects.filter(
     (p) =>
@@ -60,24 +88,162 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const projectMap = new Map(projects.map((p) => [p.id, p]));
 
+  const stopDeploymentLog = () => {
+    logGenerationRef.current += 1;
+    logStreamRef.current?.close();
+    logStreamRef.current = null;
+    if (statusPollRef.current !== null) window.clearInterval(statusPollRef.current);
+    if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
+    statusPollRef.current = null;
+    recoveryPollRef.current = null;
+  };
+
+  useEffect(() => () => {
+    logGenerationRef.current += 1;
+    logStreamRef.current?.close();
+    if (statusPollRef.current !== null) window.clearInterval(statusPollRef.current);
+    if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (logPaneRef.current) {
+      logPaneRef.current.scrollTop = logPaneRef.current.scrollHeight;
+    }
+  }, [depLogText, depLogOpen]);
+
   const openDeployLog = async (dep: DeploymentRecord) => {
+    stopDeploymentLog();
+    const generation = logGenerationRef.current;
     const pName = projectMap.get(dep.projectId)?.name || dep.projectId;
-    setDepLogTitle(`Deployment Log — ${pName} (${dep.commit || dep.id})`);
+    setDepLogTitle(`Deployment Workflow — ${pName}`);
     setDepLogOpen(true);
     setDepLogLoading(true);
     setDepLogText('');
+    setSelectedDeployment(dep);
+    setDepLogStatus(dep.status);
+    setDepLogStage(dep.stage || 'git');
+    setDepLogConnection(isActiveDeployment(dep.status) ? 'connecting' : 'idle');
     try {
-      const res = await fetch(`/api/deployments/log?id=${encodeURIComponent(dep.id)}`);
-      if (res.ok) {
-        const data = await res.json();
-        setDepLogText(data.log || data.deployment?.log || 'No build log recorded.');
-      } else {
-        setDepLogText('Failed to load deployment log.');
+      const metadataOnly = isActiveDeployment(dep.status);
+      const query = `id=${encodeURIComponent(dep.id)}${metadataOnly ? '&metadata=1' : ''}`;
+      const res = await fetch(`/api/deployments/log?${query}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.deployment) {
+        throw new Error(data.error || 'Failed to load deployment log');
       }
-    } catch {
-      setDepLogText('Error loading deployment log.');
-    } finally {
+      if (generation !== logGenerationRef.current) return;
+      let record = data.deployment as DeploymentRecord & { log?: string };
+      if (!isActiveDeployment(record.status) && metadataOnly) {
+        const logRes = await fetch(`/api/deployments/log?id=${encodeURIComponent(dep.id)}`);
+        const logData = await logRes.json().catch(() => ({}));
+        if (!logRes.ok || !logData.deployment) {
+          throw new Error(logData.error || 'Failed to load completed deployment log');
+        }
+        record = logData.deployment as DeploymentRecord & { log?: string };
+      }
+      if (generation !== logGenerationRef.current) return;
+      setSelectedDeployment(record);
+      setDepLogStatus(record.status);
+      setDepLogStage(record.stage || 'git');
       setDepLogLoading(false);
+
+      if (!isActiveDeployment(record.status)) {
+        setDepLogText(record.log || 'No build log recorded.');
+        setDepLogConnection('complete');
+        return;
+      }
+
+      const source = new EventSource(`/api/deployments/stream?id=${encodeURIComponent(dep.id)}`);
+      logStreamRef.current = source;
+      source.onopen = () => {
+        if (generation === logGenerationRef.current) setDepLogConnection('live');
+      };
+      source.onmessage = (event) => {
+        if (generation !== logGenerationRef.current) return;
+        setDepLogText((current) => current ? `${current}\n${event.data}` : event.data);
+      };
+      source.addEventListener('done', (event) => {
+        if (generation !== logGenerationRef.current) return;
+        const finalStatus = (event as MessageEvent<string>).data;
+        source.close();
+        if (logStreamRef.current === source) logStreamRef.current = null;
+        if (statusPollRef.current !== null) window.clearInterval(statusPollRef.current);
+        statusPollRef.current = null;
+        setDepLogStatus(finalStatus);
+        if (isSuccessfulDeployment(finalStatus)) setDepLogStage('done');
+        setSelectedDeployment((current) => current
+          ? {
+            ...current,
+            status: finalStatus,
+            ...(isSuccessfulDeployment(finalStatus) ? { stage: 'done' } : {}),
+          }
+          : current);
+        setDepLogConnection('complete');
+      });
+      source.onerror = () => {
+        if (generation !== logGenerationRef.current || logStreamRef.current !== source) return;
+        source.close();
+        logStreamRef.current = null;
+        setDepLogConnection('polling');
+        const refreshLog = async () => {
+          try {
+            const logRes = await fetch(`/api/deployments/log?id=${encodeURIComponent(dep.id)}`);
+            const logData = await logRes.json().catch(() => ({}));
+            if (!logRes.ok || !logData.deployment) {
+              throw new Error(logData.error || 'Unable to reconnect to deployment logs');
+            }
+            if (generation !== logGenerationRef.current) return;
+            const latest = logData.deployment as DeploymentRecord & { log?: string };
+            setSelectedDeployment(latest);
+            setDepLogStatus(latest.status);
+            setDepLogStage(latest.stage || 'git');
+            setDepLogText(latest.log || 'No build log recorded.');
+            if (!isActiveDeployment(latest.status)) {
+              if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
+              recoveryPollRef.current = null;
+              setDepLogConnection('complete');
+            }
+          } catch (error) {
+            if (generation !== logGenerationRef.current) return;
+            setDepLogConnection('error');
+            const message = error instanceof Error ? error.message : 'Unable to reconnect to deployment logs';
+            setDepLogText((current) => current ? `${current}\n[${message}]` : message);
+            if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
+            recoveryPollRef.current = null;
+          }
+        };
+        void refreshLog();
+        recoveryPollRef.current = window.setInterval(() => void refreshLog(), 1500);
+      };
+
+      const refreshStatus = async () => {
+        try {
+          const statusRes = await fetch(`/api/deployments/log?id=${encodeURIComponent(dep.id)}&metadata=1`);
+          const statusData = await statusRes.json().catch(() => ({}));
+          if (!statusRes.ok || !statusData.deployment) {
+            throw new Error(statusData.error || 'Unable to refresh deployment progress');
+          }
+          if (generation !== logGenerationRef.current) return;
+          const latest = statusData.deployment as DeploymentRecord;
+          setSelectedDeployment(latest);
+          setDepLogStatus(latest.status);
+          setDepLogStage(latest.stage || 'git');
+          if (!isActiveDeployment(latest.status)) {
+            if (statusPollRef.current !== null) window.clearInterval(statusPollRef.current);
+            statusPollRef.current = null;
+          }
+        } catch {
+          if (generation === logGenerationRef.current) setDepLogConnection('polling');
+        }
+      };
+      statusPollRef.current = window.setInterval(() => void refreshStatus(), 900);
+      void refreshStatus();
+    } catch (error) {
+      if (generation !== logGenerationRef.current) return;
+      setDepLogText(error instanceof Error ? error.message : 'Error loading deployment log');
+      setDepLogConnection('error');
+    } finally {
+      if (generation === logGenerationRef.current) setDepLogLoading(false);
     }
   };
 
@@ -199,7 +365,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       project?.lastCommit &&
       deployment.commit &&
       project.lastCommit === deployment.commit &&
-      deployment.status === 'success';
+      isSuccessfulDeployment(deployment.status);
 
     return (
       <Space className="nv-responsive-record-actions" wrap>
@@ -321,6 +487,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const historyRows = historyProject
     ? deployments.filter((d) => d.projectId === historyProject.id)
     : [];
+  const activeStepIndex = isSuccessfulDeployment(depLogStatus)
+    ? deploymentSteps.length - 1
+    : Math.max(0, deploymentSteps.findIndex((step) => step.stage === depLogStage));
+  const connectionLabel = {
+    idle: 'Saved deployment log',
+    connecting: 'Connecting to live workflow',
+    live: 'Live workflow updates',
+    polling: 'Reconnecting — refreshing log snapshots',
+    complete: 'Workflow finished',
+    error: 'Live updates unavailable',
+  }[depLogConnection];
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
@@ -458,7 +635,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         title={historyProject ? `Rollback History — ${historyProject.name}` : 'Rollback History'}
         open={Boolean(historyProject)}
         onClose={() => setHistoryProject(null)}
-        width={680}
+        width="min(680px, 100vw)"
       >
         <Table
           rowKey="id"
@@ -472,10 +649,65 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       <Drawer
         title={depLogTitle}
         open={depLogOpen}
-        onClose={() => setDepLogOpen(false)}
-        width={680}
+        onClose={() => {
+          setDepLogOpen(false);
+          stopDeploymentLog();
+        }}
+        width="min(680px, 100vw)"
       >
-        {depLogLoading ? <Spin /> : <pre className="nv-logs-pre">{depLogText}</pre>}
+        {selectedDeployment && (
+          <div className="nv-deploy-workflow">
+            <div className="nv-deploy-summary">
+              <div>
+                <Text type="secondary">DEPLOYMENT STATUS</Text>
+                <div className="nv-deploy-status-line">
+                  <Tag color={deployStatusColor(depLogStatus)}>{depLogStatus || 'unknown'}</Tag>
+                  <Text type="secondary">{connectionLabel}</Text>
+                  {depLogConnection === 'live' && <span className="nv-live-dot" aria-label="Live" />}
+                </div>
+              </div>
+              <div className="nv-deploy-meta">
+                {selectedDeployment.commit && (
+                  <span><Text type="secondary">Commit</Text> <code>{selectedDeployment.commit.slice(0, 8)}</code></span>
+                )}
+                {selectedDeployment.trigger && (
+                  <span><Text type="secondary">Trigger</Text> {selectedDeployment.trigger}</span>
+                )}
+                {selectedDeployment.startedAt && (
+                  <span><Text type="secondary">Started</Text> {new Date(selectedDeployment.startedAt).toLocaleString()}</span>
+                )}
+              </div>
+            </div>
+
+            <div className="nv-deploy-steps" aria-label="Deployment workflow">
+              {deploymentSteps.map((step, index) => {
+                const isFailedStep = depLogStatus === 'failed' && index === activeStepIndex;
+                const stepState = isSuccessfulDeployment(depLogStatus) || index < activeStepIndex
+                  ? 'complete'
+                  : isFailedStep
+                    ? 'failed'
+                    : isActiveDeployment(depLogStatus) && index === activeStepIndex
+                      ? 'active'
+                      : 'pending';
+                return (
+                  <div className={`nv-deploy-step nv-deploy-step-${stepState}`} key={step.stage}>
+                    <span className="nv-deploy-step-icon">{step.icon}</span>
+                    <span className="nv-deploy-step-title">{step.title}</span>
+                    <span className="nv-deploy-step-description">{step.description}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="nv-deploy-log-heading">
+              <Text strong>Build output</Text>
+              {depLogLoading && <Spin size="small" />}
+            </div>
+            <pre ref={logPaneRef} className="nv-logs-pre nv-deploy-live-log">
+              {depLogLoading ? 'Loading deployment output…' : depLogText}
+            </pre>
+          </div>
+        )}
       </Drawer>
 
       <Drawer

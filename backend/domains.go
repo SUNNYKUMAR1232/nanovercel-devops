@@ -185,6 +185,7 @@ func handleDomainConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invalidateHostCaches()
+	go autoProvisionProjectDNS(updated.ID)
 
 	var dnsRes *DomainCheckResult
 	if clean != "" && mode != "clear" {
@@ -198,14 +199,13 @@ func handleDomainConnect(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-
 type MainDomainCache struct {
-	mu          sync.RWMutex
-	domain      string
-	rootCheck   *DomainCheckResult
-	wildCheck   *DomainCheckResult
-	expiresAt   time.Time
-	refreshing  bool
+	mu         sync.RWMutex
+	domain     string
+	rootCheck  *DomainCheckResult
+	wildCheck  *DomainCheckResult
+	expiresAt  time.Time
+	refreshing bool
 }
 
 var mainDomainCache MainDomainCache

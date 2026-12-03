@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -175,6 +176,38 @@ func checkAllProjectsHealth(projects []Project) []projectHealthSnapshot {
 
 func checkServiceHealth(p Project) (string, int, int64) {
 	client := &http.Client{Timeout: 3 * time.Second}
+	if machineID := projectPlacementMachineID(p); machineID != "" {
+		mu.RLock()
+		machineIP := ""
+		for _, machine := range appState.Machines {
+			if machine.ID == machineID && machine.TenantID == p.TenantID {
+				machineIP = machine.PublicIP
+				break
+			}
+		}
+		mu.RUnlock()
+		if !validMachinePublicIP(machineIP) || p.Port < 1 {
+			return "machine-offline", 0, 0
+		}
+		healthPath := strings.TrimSpace(p.HealthPath)
+		if healthPath == "" {
+			healthPath = "/"
+		} else if !strings.HasPrefix(healthPath, "/") {
+			healthPath = "/" + healthPath
+		}
+		targetURL := fmt.Sprintf("http://%s%s", net.JoinHostPort(machineIP, strconv.Itoa(p.Port)), healthPath)
+		start := time.Now()
+		resp, err := client.Get(targetURL)
+		if err != nil {
+			return "inactive", 0, time.Since(start).Milliseconds()
+		}
+		defer resp.Body.Close()
+		state := "active"
+		if resp.StatusCode >= 400 {
+			state = "degraded"
+		}
+		return state, resp.StatusCode, time.Since(start).Milliseconds()
+	}
 	if isStaticStack(p.Stack) {
 		serveDir, err := resolveServeDir(p)
 		if err != nil {

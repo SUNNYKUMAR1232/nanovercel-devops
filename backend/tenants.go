@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -302,15 +303,20 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		list := make([]map[string]any, 0)
 		for _, m := range appState.Machines {
 			if claims.TenantID == "default" || m.TenantID == claims.TenantID {
+				status := "offline"
+				if isMachineOnline(m, time.Now().UTC()) {
+					status = "connected"
+				}
 				item := map[string]any{
-					"id":        m.ID,
-					"tenantId":  m.TenantID,
-					"name":      m.Name,
-					"provider":  m.Provider,
-					"publicIp":  m.PublicIP,
-					"status":    m.Status,
-					"lastSeen":  m.LastSeen,
-					"createdAt": m.CreatedAt,
+					"id":         m.ID,
+					"tenantId":   m.TenantID,
+					"name":       m.Name,
+					"provider":   m.Provider,
+					"publicIp":   m.PublicIP,
+					"ipOverride": m.IPOverride,
+					"status":     status,
+					"lastSeen":   m.LastSeen,
+					"createdAt":  m.CreatedAt,
 				}
 				if claims.TenantID != "default" {
 					item["installCmd"] = machineInstallCommand(m, appState.MainDomain)
@@ -359,8 +365,15 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		_ = saveStateLocked()
 		mu.Unlock()
 		writeJSON(w, http.StatusCreated, map[string]any{
-			"ok":         true,
-			"machine":    m,
+			"ok": true,
+			"machine": map[string]any{
+				"id":        m.ID,
+				"tenantId":  m.TenantID,
+				"name":      m.Name,
+				"provider":  m.Provider,
+				"status":    m.Status,
+				"createdAt": m.CreatedAt,
+			},
 			"installCmd": machineInstallCommand(m, md),
 		})
 
@@ -392,6 +405,92 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func handleMachineSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := getRequestClaims(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		return
+	}
+	var body struct {
+		ID         string  `json:"id"`
+		Name       *string `json:"name"`
+		IPOverride *string `json:"ipOverride"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	mu.Lock()
+	idx := -1
+	for i := range appState.Machines {
+		if appState.Machines[i].ID == strings.TrimSpace(body.ID) &&
+			(claims.TenantID == "default" || appState.Machines[i].TenantID == claims.TenantID) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		mu.Unlock()
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Machine not found"})
+		return
+	}
+	machine := &appState.Machines[idx]
+	oldIP := machine.PublicIP
+	if body.Name != nil {
+		name := strings.TrimSpace(*body.Name)
+		if name == "" || len(name) > 80 {
+			mu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Machine name must be 1 to 80 characters"})
+			return
+		}
+		machine.Name = name
+	}
+	if body.IPOverride != nil {
+		ipOverride := strings.TrimSpace(*body.IPOverride)
+		if ipOverride != "" && !validMachinePublicIP(ipOverride) {
+			mu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Enter a valid public IP address or leave it blank"})
+			return
+		}
+		machine.IPOverride = ipOverride
+		if ipOverride != "" {
+			machine.PublicIP = ipOverride
+		} else if machine.DetectedIP != "" {
+			machine.PublicIP = machine.DetectedIP
+		}
+	}
+	if err := saveStateLocked(); err != nil {
+		mu.Unlock()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save machine settings"})
+		return
+	}
+	updated := *machine
+	mu.Unlock()
+	if oldIP != updated.PublicIP {
+		go syncMachineProjectDNS(updated.ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true,
+		"machine": map[string]any{
+			"id":         updated.ID,
+			"name":       updated.Name,
+			"publicIp":   updated.PublicIP,
+			"ipOverride": updated.IPOverride,
+			"status":     updated.Status,
+			"lastSeen":   updated.LastSeen,
+		},
+	})
+}
+
+func isMachineOnline(machine Machine, now time.Time) bool {
+	lastSeen, err := time.Parse(time.RFC3339, machine.LastSeen)
+	return err == nil && now.Sub(lastSeen) >= 0 && now.Sub(lastSeen) <= 2*time.Minute
+}
+
 func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -400,26 +499,325 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token    string `json:"token"`
 		PublicIP string `json:"publicIp"`
+		JobID    string `json:"jobId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Token) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Token required"})
 		return
 	}
+	publicIP := strings.TrimSpace(body.PublicIP)
+	if publicIP != "" && !validMachinePublicIP(publicIP) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid public machine IP is required"})
+		return
+	}
 	mu.Lock()
-	defer mu.Unlock()
 	for i := range appState.Machines {
 		if subtle.ConstantTimeCompare([]byte(appState.Machines[i].AgentToken), []byte(strings.TrimSpace(body.Token))) == 1 {
-			appState.Machines[i].Status = "connected"
-			if strings.TrimSpace(body.PublicIP) != "" {
-				appState.Machines[i].PublicIP = strings.TrimSpace(body.PublicIP)
+			now := time.Now().UTC()
+			oldIP := appState.Machines[i].PublicIP
+			if body.JobID != "" {
+				foundJob := false
+				for j := range appState.Deployments {
+					dep := &appState.Deployments[j]
+					if dep.ID == body.JobID && dep.MachineID == appState.Machines[i].ID && dep.Status == "running" {
+						dep.ClaimedAt = now.Format(time.RFC3339)
+						foundJob = true
+						break
+					}
+				}
+				if !foundJob {
+					mu.Unlock()
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "Active deployment lease not found"})
+					return
+				}
 			}
-			appState.Machines[i].LastSeen = time.Now().UTC().Format(time.RFC3339)
+			appState.Machines[i].Status = "connected"
+			if publicIP != "" {
+				appState.Machines[i].DetectedIP = publicIP
+			}
+			if appState.Machines[i].IPOverride != "" {
+				appState.Machines[i].PublicIP = appState.Machines[i].IPOverride
+			} else if publicIP != "" {
+				appState.Machines[i].PublicIP = publicIP
+			}
+			appState.Machines[i].LastSeen = now.Format(time.RFC3339)
 			_ = saveStateLocked()
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "machineId": appState.Machines[i].ID})
+			machineID := appState.Machines[i].ID
+			effectiveIP := appState.Machines[i].PublicIP
+			mu.Unlock()
+			if oldIP != effectiveIP {
+				go syncMachineProjectDNS(machineID)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "machineId": machineID})
 			return
 		}
 	}
+	mu.Unlock()
 	writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid machine token"})
+}
+
+func validMachinePublicIP(value string) bool {
+	ip := net.ParseIP(strings.TrimSpace(value))
+	return ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() && !ip.IsMulticast()
+}
+
+func authenticateMachineToken(token string) (Machine, bool) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return Machine{}, false
+	}
+	mu.RLock()
+	defer mu.RUnlock()
+	for _, machine := range appState.Machines {
+		if subtle.ConstantTimeCompare([]byte(machine.AgentToken), []byte(token)) == 1 {
+			return machine, true
+		}
+	}
+	return Machine{}, false
+}
+
+func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	machineIndex := -1
+	for i := range appState.Machines {
+		if subtle.ConstantTimeCompare([]byte(appState.Machines[i].AgentToken), []byte(strings.TrimSpace(body.Token))) == 1 && strings.TrimSpace(body.Token) != "" {
+			machineIndex = i
+			break
+		}
+	}
+	if machineIndex < 0 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid machine token"})
+		return
+	}
+
+	now := time.Now().UTC()
+	for i := range appState.Deployments {
+		dep := &appState.Deployments[i]
+		if dep.MachineID != appState.Machines[machineIndex].ID {
+			continue
+		}
+		if dep.Status == "running" {
+			claimedAt, err := time.Parse(time.RFC3339, dep.ClaimedAt)
+			if err == nil && now.Sub(claimedAt) <= 3*time.Minute {
+				continue
+			}
+			dep.Status = "queued"
+			dep.Stage = "queued"
+			dep.ClaimedAt = ""
+		}
+		if dep.Status != "queued" {
+			continue
+		}
+		var project *Project
+		for j := range appState.Projects {
+			if appState.Projects[j].ID == dep.ProjectID && appState.Projects[j].TenantID == appState.Machines[machineIndex].TenantID {
+				cp := appState.Projects[j]
+				project = &cp
+				break
+			}
+		}
+		if project == nil {
+			dep.Status = "failed"
+			dep.Stage = "failed"
+			dep.FinishedAt = now.Format(time.RFC3339)
+			dep.Log += "ERROR: Project is unavailable to this machine.\n"
+			continue
+		}
+		dep.Status = "running"
+		dep.Stage = "git"
+		dep.ClaimedAt = now.Format(time.RFC3339)
+		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
+		project.WebhookKey = ""
+		project.TenantID = ""
+		if err := saveStateLocked(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save job lease"})
+			return
+		}
+		job := MachineDeploymentJob{
+			DeploymentID: dep.ID,
+			TargetCommit: dep.Commit,
+			Project:      *project,
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"job": job})
+		return
+	}
+	_ = saveStateLocked()
+	writeJSON(w, http.StatusOK, map[string]any{"job": nil})
+}
+
+func handleMachineConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	machine, ok := authenticateMachineToken(body.Token)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid machine token"})
+		return
+	}
+	mu.RLock()
+	config := MachineRuntimeConfig{
+		MainDomain:    sanitizeDomain(appState.MainDomain),
+		MainDomainSSL: appState.MainDomainSSL,
+		Projects:      make([]Project, 0),
+	}
+	for _, project := range appState.Projects {
+		targetMachineID := projectPlacementMachineID(project)
+		if targetMachineID != machine.ID || project.TenantID != machine.TenantID {
+			continue
+		}
+		project.MachineID = targetMachineID
+		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
+		project.EnvVars = nil
+		project.WebhookKey = ""
+		project.TenantID = ""
+		config.Projects = append(config.Projects, project)
+	}
+	mu.RUnlock()
+	writeJSON(w, http.StatusOK, config)
+}
+
+func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	var body struct {
+		Token        string `json:"token"`
+		DeploymentID string `json:"deploymentId"`
+		Stage        string `json:"stage"`
+		Status       string `json:"status"`
+		Commit       string `json:"commit"`
+		Log          string `json:"log"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	machine, ok := authenticateMachineToken(body.Token)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid machine token"})
+		return
+	}
+	switch body.Stage {
+	case "git", "env", "build", "systemd", "proxy", "done", "failed":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid deployment stage"})
+		return
+	}
+	if body.Status != "" && body.Status != "running" && body.Status != "ready" && body.Status != "failed" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid deployment status"})
+		return
+	}
+	if len(body.Log) > 48<<10 {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "Deployment log update is too large"})
+		return
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	var stream *depStream
+	mu.Lock()
+	syncDNS := false
+	projectID := ""
+	found := false
+	for i := range appState.Deployments {
+		dep := &appState.Deployments[i]
+		if dep.ID != body.DeploymentID || dep.MachineID != machine.ID || dep.Status != "running" {
+			continue
+		}
+		found = true
+		projectID = dep.ProjectID
+		dep.ClaimedAt = now
+		if body.Stage != "" {
+			dep.Stage = body.Stage
+		}
+		if body.Commit != "" {
+			dep.Commit = body.Commit
+		}
+		if body.Log != "" {
+			logText := strings.ReplaceAll(body.Log, "\r\n", "\n")
+			if !strings.HasSuffix(logText, "\n") {
+				logText += "\n"
+			}
+			dep.Log += logText
+			if len(dep.Log) > 256<<10 {
+				dep.Log = dep.Log[len(dep.Log)-(256<<10):]
+			}
+		}
+		if body.Status != "" {
+			dep.Status = body.Status
+			if body.Status == "ready" || body.Status == "failed" {
+				dep.FinishedAt = now
+				dep.ClaimedAt = ""
+				if body.Status == "ready" {
+					dep.Stage = "done"
+				}
+				for j := range appState.Projects {
+					proj := &appState.Projects[j]
+					if proj.ID == dep.ProjectID {
+						if body.Status == "failed" && projectPlacementMachineID(*proj) == dep.MachineID {
+							proj.ActiveMachineID = dep.PreviousMachineID
+							syncDNS = true
+						}
+						proj.LastStatus = body.Status
+						proj.LastDeploy = now
+						if body.Commit != "" {
+							proj.LastCommit = body.Commit
+						}
+						break
+					}
+				}
+			}
+		}
+		stream = getDepStream(dep.ID)
+		break
+	}
+	if !found {
+		mu.Unlock()
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Active deployment not found"})
+		return
+	}
+	if err := saveStateLocked(); err != nil {
+		mu.Unlock()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save deployment progress"})
+		return
+	}
+	mu.Unlock()
+
+	if syncDNS {
+		go autoProvisionProjectDNS(projectID)
+	}
+	if stream != nil {
+		if body.Log != "" {
+			stream.publish(body.Log)
+		}
+		if body.Status == "ready" || body.Status == "failed" {
+			stream.finish(body.Status)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func handleAdminMatrix(w http.ResponseWriter, r *http.Request) {

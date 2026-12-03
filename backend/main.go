@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,6 +30,9 @@ var installScript []byte
 
 //go:embed machine-agent-install.sh
 var machineAgentInstallScript []byte
+
+//go:embed machine-agent-worker.py
+var machineAgentWorkerScript []byte
 
 var (
 	stateFile     = envOr("NANOVERCEL_STATE", "/var/lib/nanovercel/state.json")
@@ -343,6 +347,17 @@ func main() {
 		_, _ = io.WriteString(w, strings.ReplaceAll(string(machineAgentInstallScript), "\r\n", "\n"))
 	})
 
+	mux.HandleFunc("/machine-agent-worker.py", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "text/x-python; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(machineAgentWorkerScript)
+	})
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -417,7 +432,11 @@ func main() {
 	mux.HandleFunc("/api/auth/register", handleRegister)
 	mux.HandleFunc("/api/tenants/members", requireAuth(handleTenantMembers))
 	mux.HandleFunc("/api/machines", requireAuth(handleMachines))
+	mux.HandleFunc("/api/machines/settings", handleMachineSettings)
 	mux.HandleFunc("/api/machines/heartbeat", handleMachineHeartbeat)
+	mux.HandleFunc("/api/machines/config", handleMachineConfig)
+	mux.HandleFunc("/api/machines/jobs/claim", handleMachineJobClaim)
+	mux.HandleFunc("/api/machines/jobs/report", handleMachineJobReport)
 	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
 	mux.HandleFunc("/api/admin/secrets", requireSuperAdmin(handleAdminSecretCatalog))
 	mux.HandleFunc("/api/admin/secrets/integration", requireSuperAdmin(handleAdminIntegrationSecret))
@@ -510,7 +529,9 @@ func main() {
 			pubUrl := pathUrl
 			host, useSSL := effectiveProjectHost(p, mainDomain, mainDomainSSL)
 			if isValidDomain(host) {
-				if useSSL || (!strings.HasSuffix(host, ".sslip.io") && sanitizeDomain(p.Host) != "") {
+				if projectPlacementMachineID(p) != "" && !strings.HasSuffix(host, ".sslip.io") {
+					pubUrl = "https://" + host
+				} else if useSSL || (!strings.HasSuffix(host, ".sslip.io") && sanitizeDomain(p.Host) != "") {
 					pubUrl = "https://" + host
 				} else {
 					pubUrl = "http://" + host
@@ -519,6 +540,25 @@ func main() {
 				pubUrl = baseTunnel + "/"
 			} else if pubUrl == "" {
 				pubUrl = fmt.Sprintf("http://%s/app/%s/", publicIP, p.ID)
+			}
+			if projectPlacementMachineID(p) != "" {
+				if !isValidDomain(host) {
+					mu.RLock()
+					machineIP := ""
+					for _, machine := range appState.Machines {
+						if machine.ID == projectPlacementMachineID(p) && machine.TenantID == p.TenantID {
+							machineIP = machine.PublicIP
+							break
+						}
+					}
+					mu.RUnlock()
+					if validMachinePublicIP(machineIP) && p.Port > 0 {
+						pubUrl = fmt.Sprintf("http://%s", net.JoinHostPort(machineIP, strconv.Itoa(p.Port)))
+					} else {
+						pubUrl = ""
+					}
+				}
+				pathUrl = pubUrl
 			}
 			p = redactProjectForClaims(p, claims)
 			list = append(list, ProjectStatus{
@@ -578,11 +618,17 @@ func main() {
 			}
 			p.Branch = strings.TrimSpace(p.Branch)
 			p.Stack = strings.TrimSpace(p.Stack)
+			p.MachineID = strings.TrimSpace(p.MachineID)
+			p.ActiveMachineID = ""
 			p.RootDir = strings.TrimSpace(p.RootDir)
 			p.PublishDir = strings.TrimSpace(p.PublishDir)
 			p.ApiBackendID = strings.TrimSpace(p.ApiBackendID)
-			p.Host = strings.TrimSpace(p.Host)
+			p.Host = sanitizeDomain(p.Host)
 			p.HealthPath = strings.TrimSpace(p.HealthPath)
+			if p.Host != "" && !isValidDomain(p.Host) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid project domain"})
+				return
+			}
 			if p.ID == "" {
 				p.ID = sanitizeProjectID(p.Name)
 			} else {
@@ -638,7 +684,7 @@ func main() {
 			p.EnvVars = validatedEnvVars
 			claims, _ := getRequestClaims(r)
 			mu.Lock()
-			if p.Port == 0 && !isStaticStack(p.Stack) {
+			if p.Port == 0 && (!isStaticStack(p.Stack) || strings.TrimSpace(p.MachineID) != "") {
 				p.Port = nextAvailableProjectPort(appState.Projects, "")
 				if p.Port == 0 {
 					mu.Unlock()
@@ -665,7 +711,7 @@ func main() {
 					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID already exists"})
 					return
 				}
-				if !isStaticStack(p.Stack) && p.Port > 0 && !isStaticStack(existing.Stack) && existing.Port == p.Port {
+				if projectUsesPort(p) && projectUsesPort(existing) && existing.Port == p.Port {
 					mu.Unlock()
 					writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", p.Port, existing.ID)})
 					return
@@ -675,6 +721,29 @@ func main() {
 				p.TenantID = claims.TenantID
 			} else {
 				p.TenantID = "default"
+			}
+			if p.MachineID != "" {
+				machineFound := false
+				for _, machine := range appState.Machines {
+					if machine.ID == p.MachineID && machine.TenantID == p.TenantID {
+						machineFound = true
+						break
+					}
+				}
+				if projectUsesPort(p) {
+					for _, existing := range appState.Projects {
+						if projectUsesPort(existing) && existing.Port == p.Port {
+							mu.Unlock()
+							writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", p.Port, existing.ID)})
+							return
+						}
+					}
+				}
+				if !machineFound {
+					mu.Unlock()
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Deployment machine not found for this workspace"})
+					return
+				}
 			}
 			appState.Projects = append(appState.Projects, p)
 			projs := append([]Project(nil), appState.Projects...)
@@ -724,6 +793,7 @@ func main() {
 				ClearHost     bool               `json:"clearHost"`
 				AutoHeal      *bool              `json:"autoHeal"`
 				AutoDeploy    *bool              `json:"autoDeploy"`
+				MachineID     *string            `json:"machineId"`
 				EnvVars       *map[string]string `json:"envVars"`
 				DeleteEnvVars []string           `json:"deleteEnvVars"`
 			}
@@ -767,9 +837,9 @@ func main() {
 					writeJSON(w, 400, map[string]string{"error": err.Error()})
 					return
 				}
-				if *body.Port != candidate.Port && !isStaticStack(candidate.Stack) && *body.Port > 0 {
+				if *body.Port != candidate.Port && *body.Port > 0 {
 					for i := range appState.Projects {
-						if i != idx && !isStaticStack(appState.Projects[i].Stack) && appState.Projects[i].Port == *body.Port {
+						if i != idx && projectUsesPort(appState.Projects[i]) && appState.Projects[i].Port == *body.Port {
 							conflictID := appState.Projects[i].ID
 							mu.Unlock()
 							writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", *body.Port, conflictID)})
@@ -779,7 +849,7 @@ func main() {
 				}
 				candidate.Port = *body.Port
 			}
-			if candidate.Port == 0 && !isStaticStack(candidate.Stack) {
+			if candidate.Port == 0 && (!isStaticStack(candidate.Stack) || candidate.MachineID != "") {
 				candidate.Port = nextAvailableProjectPort(appState.Projects, candidate.ID)
 				if candidate.Port == 0 {
 					mu.Unlock()
@@ -792,9 +862,9 @@ func main() {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
-			if !isStaticStack(candidate.Stack) {
+			if projectUsesPort(candidate) {
 				for i := range appState.Projects {
-					if i != idx && !isStaticStack(appState.Projects[i].Stack) && appState.Projects[i].Port == candidate.Port {
+					if i != idx && projectUsesPort(appState.Projects[i]) && appState.Projects[i].Port == candidate.Port {
 						conflictID := appState.Projects[i].ID
 						mu.Unlock()
 						writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", candidate.Port, conflictID)})
@@ -892,13 +962,43 @@ func main() {
 			if body.ClearHost || r.URL.Query().Get("clearHost") == "1" {
 				candidate.Host = ""
 			} else if body.Host != nil && strings.TrimSpace(*body.Host) != "" {
-				candidate.Host = strings.TrimSpace(*body.Host)
+				candidate.Host = sanitizeDomain(*body.Host)
+				if !isValidDomain(candidate.Host) {
+					mu.Unlock()
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid project domain"})
+					return
+				}
 			}
 			if body.AutoHeal != nil {
 				candidate.AutoHeal = *body.AutoHeal
 			}
 			if body.AutoDeploy != nil {
 				candidate.AutoDeploy = body.AutoDeploy
+			}
+			if body.MachineID != nil {
+				candidate.MachineID = strings.TrimSpace(*body.MachineID)
+			}
+			if candidate.MachineID != "" {
+				machineFound := false
+				for _, machine := range appState.Machines {
+					if machine.ID == candidate.MachineID && machine.TenantID == candidate.TenantID {
+						machineFound = true
+						break
+					}
+				}
+				if !machineFound {
+					mu.Unlock()
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Deployment machine not found for this workspace"})
+					return
+				}
+				if isStaticStack(candidate.Stack) && candidate.Port == 0 {
+					candidate.Port = nextAvailableProjectPort(appState.Projects, candidate.ID)
+					if candidate.Port == 0 {
+						mu.Unlock()
+						writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": "No available project ports"})
+						return
+					}
+				}
 			}
 			envChanged := body.EnvVars != nil || len(body.DeleteEnvVars) > 0
 			if envChanged {
@@ -924,6 +1024,7 @@ func main() {
 				original.BuildCmd != candidate.BuildCmd ||
 				original.StartCmd != candidate.StartCmd ||
 				original.HealthPath != candidate.HealthPath ||
+				original.MachineID != candidate.MachineID ||
 				envChanged ||
 				autoDeployEnabled(original) != autoDeployEnabled(candidate)
 			appState.Projects[idx] = candidate
@@ -936,9 +1037,11 @@ func main() {
 			}
 			mu.Unlock()
 
-			if err := syncSystemdUnit(updatedProj); err != nil {
-				writeJSON(w, 500, map[string]string{"error": "Failed to sync systemd unit: " + err.Error()})
-				return
+			if updatedProj.MachineID == "" {
+				if err := syncSystemdUnit(updatedProj); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "Failed to sync systemd unit: " + err.Error()})
+					return
+				}
 			}
 			if err := syncCaddyfile(projs); err != nil {
 				writeJSON(w, 500, map[string]string{"error": "Failed to sync Caddyfile: " + err.Error()})
@@ -947,7 +1050,10 @@ func main() {
 			if original.RepoURL != updatedProj.RepoURL {
 				go autoRegisterProjectWebhook(updatedProj)
 			}
-			if envChanged {
+			if original.Host != updatedProj.Host || original.MachineID != updatedProj.MachineID {
+				go autoProvisionProjectDNS(updatedProj.ID)
+			}
+			if envChanged && updatedProj.MachineID == "" {
 				if err := writeEnvFile(updatedProj); err != nil {
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to write .env: " + err.Error()})
 					return
@@ -1202,6 +1308,9 @@ func main() {
 		if found == nil {
 			writeJSON(w, 404, map[string]string{"error": "Deployment not found"})
 			return
+		}
+		if r.URL.Query().Get("metadata") == "1" {
+			found.Log = ""
 		}
 		writeJSON(w, 200, map[string]any{"deployment": found})
 	}))

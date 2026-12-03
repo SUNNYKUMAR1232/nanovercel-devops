@@ -62,6 +62,11 @@ if ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! command -v python3 >/dev/null 2>&1; then
+  apt-get update -qq
+  apt-get install -y -qq python3
+fi
+
 if ! getent group nanovercel-agent >/dev/null 2>&1; then
   groupadd --system nanovercel-agent
 fi
@@ -71,58 +76,36 @@ if ! getent passwd nanovercel-agent >/dev/null 2>&1; then
 fi
 
 install -d -o root -g root -m 700 /etc/nanovercel
+install -d -o nanovercel-agent -g nanovercel-agent -m 755 /var/lib/nanovercel/apps
 config_tmp="$(mktemp /etc/nanovercel/machine-agent.XXXXXX)"
 printf 'NANOVERCEL_AGENT_TOKEN=%s\nNANOVERCEL_AGENT_SERVER=%s\n' "$TOKEN" "$SERVER" > "$config_tmp"
 chown root:root "$config_tmp"
 chmod 600 "$config_tmp"
 mv -f "$config_tmp" /etc/nanovercel/machine-agent.env
 
-cat > /usr/local/bin/nanovercel-machine-agent <<'AGENT'
-#!/usr/bin/env bash
-set -u
-
-while true; do
-  public_ip="$(curl -4fsS --connect-timeout 3 --max-time 5 https://api.ipify.org 2>/dev/null || true)"
-  if [[ ! "$public_ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
-    public_ip=""
-  fi
-
-  if [[ -n "$public_ip" ]]; then
-    payload="$(printf '{"token":"%s","publicIp":"%s"}' "$NANOVERCEL_AGENT_TOKEN" "$public_ip")"
-  else
-    payload="$(printf '{"token":"%s"}' "$NANOVERCEL_AGENT_TOKEN")"
-  fi
-
-  if ! printf '%s' "$payload" | curl -4fsS --tlsv1.2 --tls-max 1.2 --connect-timeout 5 --max-time 10 \
-    -H 'Content-Type: application/json' \
-    --data-binary @- \
-    "${NANOVERCEL_AGENT_SERVER}/api/machines/heartbeat" >/dev/null; then
-    echo "Machine heartbeat failed; retrying in 60 seconds." >&2
-  fi
-  sleep 60
-done
-AGENT
-chown root:root /usr/local/bin/nanovercel-machine-agent
-chmod 755 /usr/local/bin/nanovercel-machine-agent
+worker_tmp="$(mktemp)"
+trap 'rm -f "$worker_tmp"' EXIT
+curl -4fsSL --tlsv1.2 --tls-max 1.2 "${SERVER}/machine-agent-worker.py" -o "$worker_tmp"
+install -o root -g root -m 755 "$worker_tmp" /usr/local/bin/nanovercel-machine-agent.py
 
 cat > /etc/systemd/system/nanovercel-machine-agent.service <<'UNIT'
 [Unit]
-Description=NanoVercel Machine Heartbeat Agent
+Description=NanoVercel Machine Deployment Agent
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=nanovercel-agent
-Group=nanovercel-agent
+User=root
 EnvironmentFile=/etc/nanovercel/machine-agent.env
-ExecStart=/usr/local/bin/nanovercel-machine-agent
+ExecStart=/usr/bin/python3 /usr/local/bin/nanovercel-machine-agent.py
 Restart=always
 RestartSec=10
 NoNewPrivileges=true
-ProtectSystem=strict
+ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
+ReadWritePaths=/etc/caddy /etc/nanovercel/apps /etc/systemd/system /var/lib/nanovercel /usr/local/bin/nanovercel-machine-agent.py
 
 [Install]
 WantedBy=multi-user.target
@@ -134,5 +117,10 @@ systemctl daemon-reload
 systemctl enable nanovercel-machine-agent.service
 systemctl restart nanovercel-machine-agent.service
 
-echo "NanoVercel machine agent installed for ${NAME} (${MODE})."
-echo "It reports online status only; it does not run deployments."
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  ufw allow 80/tcp
+  ufw allow 443/tcp
+fi
+
+echo "NanoVercel deployment agent installed for ${NAME} (${MODE})."
+echo "Allow inbound TCP ports 80 and 443 in this machine's cloud firewall/security group for direct domain hosting."
