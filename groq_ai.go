@@ -449,7 +449,7 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		var buildCmd, startCmd string
 		if strings.EqualFold(stack, "go") {
 			stack = "custom"
-			buildCmd = "if ! command -v go >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq golang-go; fi && go build -o app-bin ."
+			buildCmd = "if ! command -v go >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq golang-go; fi && GOCACHE=/tmp/go-build GOPATH=/tmp/go HOME=/root go build -o app-bin ."
 			startCmd = fmt.Sprintf("/usr/bin/env PORT=%d NANOVERCEL_ADDR=127.0.0.1:%d NANOVERCEL_STATE=/tmp/%s-state.json /home/ubuntu/apps/%s/app-bin", port, port, id, id)
 		}
 		p := Project{
