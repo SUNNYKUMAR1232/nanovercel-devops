@@ -33,7 +33,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const filtered = projects.filter(
     (p) =>
       p.name.toLowerCase().includes(searchText.toLowerCase()) ||
-      (p.domain || '').toLowerCase().includes(searchText.toLowerCase())
+      (p.publicUrl || p.host || '').toLowerCase().includes(searchText.toLowerCase())
   );
 
   const columns = [
@@ -41,16 +41,22 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       title: 'Project',
       dataIndex: 'name',
       key: 'name',
-      render: (name: string) => <Text strong>{name}</Text>,
+      render: (name: string, r: Project) => (
+        <Space direction="vertical" size={0}>
+          <Text strong>{name}</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {r.stack || 'node'} · :{r.port || '--'} {r.lastCommit ? `· ${r.lastCommit}` : ''}
+          </Text>
+        </Space>
+      ),
     },
     {
-      title: 'Domain',
-      dataIndex: 'domain',
-      key: 'domain',
-      render: (d: string) =>
-        d ? (
-          <a href={`https://${d}`} target="_blank" rel="noreferrer">
-            <LinkOutlined /> {d}
+      title: 'Live URL',
+      key: 'publicUrl',
+      render: (_: unknown, r: Project) =>
+        r.publicUrl ? (
+          <a href={r.publicUrl} target="_blank" rel="noreferrer">
+            <LinkOutlined /> {r.publicUrl}
           </a>
         ) : (
           <Text type="secondary">—</Text>
@@ -64,11 +70,12 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     },
     {
       title: 'Status',
-      dataIndex: 'status',
       key: 'status',
-      render: (s: string) => {
-        const color = s === 'running' ? 'green' : s === 'failed' ? 'red' : 'blue';
-        return <Tag color={color}>{(s || 'unknown').toUpperCase()}</Tag>;
+      render: (_: unknown, r: Project) => {
+        const isLive = (r.serviceState === 'active' || r.stack === 'frontend-static') && r.httpCode === 200;
+        const color = isLive ? 'green' : r.serviceState === 'active' ? 'gold' : 'red';
+        const label = isLive ? `LIVE · ${r.httpCode}` : (r.serviceState || 'inactive').toUpperCase();
+        return <Tag color={color}>{label}</Tag>;
       },
     },
     {
@@ -90,7 +97,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             description="This will stop the running service."
             onConfirm={() => onAction(record.id, 'stop')}
             okText="Stop"
-            cancelText="Cancel"
+            okButtonProps={{ danger: true }}
           >
             <Button size="small" danger icon={<StopOutlined />}>
               Stop
@@ -103,15 +110,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   return (
     <Card
-      title="Projects"
+      title="Deployed Projects"
       extra={
         <Space wrap>
           <Input
-            placeholder="Search projects..."
+            allowClear
             prefix={<SearchOutlined />}
+            placeholder="Filter projects..."
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            allowClear
             style={{ width: 220 }}
           />
           <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
@@ -120,21 +127,23 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         </Space>
       }
     >
-      {filtered.length === 0 && !loading ? (
-        <Empty description="No projects found">
-          <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
-            Create your first project
-          </Button>
-        </Empty>
-      ) : (
-        <Table
-          rowKey="id"
-          dataSource={filtered}
-          columns={columns}
-          loading={loading}
-          pagination={{ pageSize: 10 }}
-        />
-      )}
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={filtered}
+        columns={columns}
+        pagination={false}
+        scroll={{ x: 'max-content' }}
+        locale={{
+          emptyText: (
+            <Empty description="No projects deployed yet">
+              <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
+                Deploy Your First Project
+              </Button>
+            </Empty>
+          ),
+        }}
+      />
     </Card>
   );
 };

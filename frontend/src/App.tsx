@@ -8,6 +8,7 @@ import {
   Modal,
   Form,
   Input,
+  Select,
   Typography,
   message,
   ConfigProvider,
@@ -22,15 +23,19 @@ import {
   GlobalOutlined,
   RobotOutlined,
   SafetyOutlined,
+  CodeOutlined,
+  GithubOutlined,
   LogoutOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
-import type { Metrics, Project } from './types';
+import type { MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
 import { SecurityPage } from './components/SecurityPage';
+import { TerminalPage } from './components/TerminalPage';
+import { fetchWithCache, getCached, invalidateCache } from './cache';
 import './index.css';
 
 const { Header, Sider, Content } = Layout;
@@ -49,9 +54,10 @@ const darkTheme = {
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects & Deployments',
-  domains: 'Domains & Routing',
+  domains: 'Domains & Auto-DNS',
+  terminal: 'EC2 Host Terminal',
   ai: 'AI DevOps Assistant',
-  security: 'Security & Firewall',
+  security: 'Security & Rate Limiter',
 };
 
 const App: React.FC = () => {
@@ -59,9 +65,11 @@ const App: React.FC = () => {
   const [authenticated, setAuthenticated] = useState(false);
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
-  const [metrics, setMetrics] = useState<Metrics>({});
+  const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({});
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+
+  const [ghRepos, setGhRepos] = useState<Array<{ name: string; full_name: string; clone_url: string; default_branch: string; language: string }>>([]);
 
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsProject, setLogsProject] = useState<Project | null>(null);
@@ -71,44 +79,48 @@ const App: React.FC = () => {
   const [loginForm] = Form.useForm();
   const [createForm] = Form.useForm();
 
-  const fetchDashboardData = async () => {
-    setLoading(true);
+  const checkAuth = async () => {
     try {
-      const [projRes, metRes] = await Promise.all([
-        fetch('/api/projects'),
-        fetch('/api/metrics'),
-      ]);
-      if (projRes.ok) {
-        const data = await projRes.json();
-        setProjects(Array.isArray(data) ? data : data.projects || []);
-      }
-      if (metRes.ok) {
-        setMetrics(await metRes.json());
+      const res = await fetch('/api/auth/me');
+      if (res.ok) {
+        const data = await res.json();
+        const isAuthed = Boolean(data.authenticated);
+        setAuthenticated(isAuthed);
+        if (isAuthed) fetchDashboardData();
+      } else {
+        setAuthenticated(false);
       }
     } catch {
-      message.error('Failed to load dashboard data');
+      setAuthenticated(false);
+    } finally {
+      setAuthChecked(true);
+    }
+  };
+
+  const fetchDashboardData = async (force = false) => {
+    const cachedMet = getCached<MetricsPayload>('metrics');
+    if (cachedMet?.projects) {
+      setMetricsPayload(cachedMet);
+      setProjects(cachedMet.projects);
+    } else {
+      setLoading(true);
+    }
+    try {
+      const m = await fetchWithCache<MetricsPayload>('metrics', '/api/metrics', force ? 0 : 10000);
+      setMetricsPayload(m);
+      setProjects(m.projects || []);
+    } catch {
+      if (!cachedMet) message.error('Failed to load dashboard data');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch('/api/auth/me');
-        if (res.ok) {
-          setAuthenticated(true);
-          fetchDashboardData();
-        }
-      } catch {
-        setAuthenticated(false);
-      } finally {
-        setAuthChecked(true);
-      }
-    })();
+    checkAuth();
   }, []);
 
-  const handleLogin = async (values: { username: string; password: string }) => {
+  const handleLogin = async (values: { password: string }) => {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -116,11 +128,12 @@ const App: React.FC = () => {
         body: JSON.stringify(values),
       });
       if (res.ok) {
-        message.success('Signed in');
+        message.success('Signed in to NanoVercel');
         setAuthenticated(true);
-        fetchDashboardData();
+        fetchDashboardData(true);
       } else {
-        message.error('Invalid credentials');
+        const err = await res.json().catch(() => ({}));
+        message.error(err.error || 'Invalid credentials');
       }
     } catch {
       message.error('Login request failed');
@@ -129,28 +142,46 @@ const App: React.FC = () => {
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    invalidateCache();
     setAuthenticated(false);
   };
 
-  const handleProjectAction = async (id: string, action: string) => {
+  const handleProjectAction = async (projectId: string, action: string) => {
     try {
       const res = await fetch('/api/projects/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action }),
+        body: JSON.stringify({ projectId, action }),
       });
       if (res.ok) {
         message.success(`Action "${action}" triggered`);
-        fetchDashboardData();
+        invalidateCache('metrics');
+        fetchDashboardData(true);
       } else {
-        message.error(`Failed to ${action} project`);
+        const err = await res.json().catch(() => ({}));
+        message.error(err.error || `Failed to ${action} project`);
       }
     } catch {
       message.error('Action request failed');
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string }) => {
+  const openCreateModal = async () => {
+    setCreateOpen(true);
+    if (metricsPayload.github?.tokenSet && ghRepos.length === 0) {
+      try {
+        const res = await fetch('/api/github/repos');
+        if (res.ok) {
+          const data = await res.json();
+          setGhRepos(data.repos || []);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleCreateProject = async (values: { name: string; repoUrl: string; branch: string; stack: string; host?: string }) => {
     try {
       const res = await fetch('/api/projects', {
         method: 'POST',
@@ -161,9 +192,11 @@ const App: React.FC = () => {
         message.success('Project created');
         setCreateOpen(false);
         createForm.resetFields();
-        fetchDashboardData();
+        invalidateCache('metrics');
+        fetchDashboardData(true);
       } else {
-        message.error('Failed to create project');
+        const err = await res.json().catch(() => ({}));
+        message.error(err.error || 'Failed to create project');
       }
     } catch {
       message.error('Create project failed');
@@ -176,9 +209,10 @@ const App: React.FC = () => {
     setLogsLoading(true);
     setLogsContent('');
     try {
-      const res = await fetch(`/api/projects/logs?id=${encodeURIComponent(project.id)}`);
+      const res = await fetch(`/api/projects/logs?projectId=${encodeURIComponent(project.id)}`);
       if (res.ok) {
-        setLogsContent((await res.text()) || 'No logs available yet.');
+        const data = await res.json();
+        setLogsContent(data.logs || 'No logs available yet.');
       } else {
         setLogsContent('Failed to load logs.');
       }
@@ -207,15 +241,24 @@ const App: React.FC = () => {
               <Text type="secondary">Sign in to manage your deployments</Text>
             </div>
             <Form form={loginForm} layout="vertical" onFinish={handleLogin}>
-              <Form.Item name="username" label="Username" rules={[{ required: true, message: 'Username is required' }]}>
-                <Input placeholder="admin" autoFocus />
+              <Form.Item name="password" label="Control Plane Password" rules={[{ required: true, message: 'Password is required' }]}>
+                <Input.Password placeholder="Password" autoFocus />
               </Form.Item>
-              <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Password is required' }]}>
-                <Input.Password placeholder="Password" />
-              </Form.Item>
-              <Button type="primary" htmlType="submit" block size="large">
-                Sign In
-              </Button>
+              <Space direction="vertical" style={{ width: '100%' }}>
+                <Button type="primary" htmlType="submit" block size="large">
+                  Unlock Control Plane
+                </Button>
+                <Button
+                  block
+                  size="large"
+                  icon={<GithubOutlined />}
+                  onClick={() => {
+                    window.location.href = '/api/auth/github';
+                  }}
+                >
+                  Continue with GitHub
+                </Button>
+              </Space>
             </Form>
           </Card>
         </Layout>
@@ -223,7 +266,7 @@ const App: React.FC = () => {
     );
   }
 
-  const runningCount = projects.filter((p) => p.status === 'running').length;
+  const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
 
   return (
     <ConfigProvider theme={darkTheme}>
@@ -244,94 +287,138 @@ const App: React.FC = () => {
             onClick={(e) => setActiveKey(e.key)}
             items={[
               { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
-              { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
-              { key: 'domains', icon: <GlobalOutlined />, label: 'Domains' },
+              { key: 'projects', icon: <ProjectOutlined />, label: `Projects (${projects.length})` },
+              { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & DNS' },
+              { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
               { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
               { key: 'security', icon: <SafetyOutlined />, label: 'Security' },
             ]}
           />
         </Sider>
+
         <Layout>
           <Header
             style={{
+              background: '#11131a',
+              borderBottom: '1px solid #1f222d',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
               padding: '0 24px',
-              borderBottom: '1px solid #1f222d',
             }}
           >
             <Space>
-              <Text strong style={{ fontSize: 16 }}>
+              <Title level={5} style={{ margin: 0, color: '#fff' }}>
                 {pageTitles[activeKey] || 'Dashboard'}
-              </Text>
-              <Badge status="processing" text={`${runningCount}/${projects.length} running`} />
+              </Title>
+              <Badge status="processing" text={`${runningCount} live`} />
             </Space>
             <Space>
-              <Button icon={<ReloadOutlined />} onClick={fetchDashboardData} loading={loading}>
+              <Button icon={<ReloadOutlined />} onClick={() => fetchDashboardData(true)} loading={loading}>
                 Refresh
               </Button>
               <Button icon={<LogoutOutlined />} onClick={handleLogout}>
-                Logout
+                Sign out
               </Button>
             </Space>
           </Header>
-          <Content style={{ margin: '24px' }}>
-            {activeKey === 'overview' && (
-              <OverviewPage
-                projects={projects}
-                metrics={metrics}
-                onNavigate={setActiveKey}
-                onOpenCreate={() => setCreateOpen(true)}
-              />
-            )}
-            {activeKey === 'projects' && (
-              <ProjectsPage
-                projects={projects}
-                loading={loading}
-                onOpenCreate={() => setCreateOpen(true)}
-                onAction={handleProjectAction}
-                onOpenLogs={openProjectLogs}
-              />
-            )}
-            {activeKey === 'domains' && <DomainsPage />}
-            {activeKey === 'ai' && <AiAssistantPage />}
-            {activeKey === 'security' && <SecurityPage />}
+
+          <Content style={{ padding: 24 }}>
+            <div className="nv-page-container">
+              {activeKey === 'overview' && (
+                <OverviewPage
+                  projects={projects}
+                  metricsPayload={metricsPayload}
+                  onNavigate={setActiveKey}
+                  onOpenCreate={openCreateModal}
+                />
+              )}
+              {activeKey === 'projects' && (
+                <ProjectsPage
+                  projects={projects}
+                  loading={loading}
+                  onOpenCreate={openCreateModal}
+                  onAction={handleProjectAction}
+                  onOpenLogs={openProjectLogs}
+                />
+              )}
+              {activeKey === 'domains' && (
+                <DomainsPage metricsPayload={metricsPayload} onRefresh={() => fetchDashboardData(true)} />
+              )}
+              {activeKey === 'terminal' && <TerminalPage />}
+              {activeKey === 'ai' && (
+                <AiAssistantPage metricsPayload={metricsPayload} onRefresh={() => fetchDashboardData(true)} />
+              )}
+              {activeKey === 'security' && (
+                <SecurityPage metricsPayload={metricsPayload} onRefresh={() => fetchDashboardData(true)} />
+              )}
+            </div>
           </Content>
         </Layout>
+
+        <Modal
+          title="Deploy New Project"
+          open={createOpen}
+          onCancel={() => setCreateOpen(false)}
+          onOk={() => createForm.submit()}
+          okText="Create Project"
+        >
+          <Form form={createForm} layout="vertical" onFinish={handleCreateProject} initialValues={{ branch: 'main', stack: 'nextjs-standalone' }}>
+            {ghRepos.length > 0 && (
+              <Form.Item label="Pick from your GitHub Repositories">
+                <Select
+                  showSearch
+                  placeholder="Select a GitHub repository..."
+                  options={ghRepos.map((r, i) => ({ value: i, label: `${r.full_name} (${r.language || 'repo'})` }))}
+                  onChange={(idx: number) => {
+                    const r = ghRepos[idx];
+                    if (!r) return;
+                    const lang = (r.language || '').toLowerCase();
+                    createForm.setFieldsValue({
+                      name: r.name,
+                      repoUrl: r.clone_url,
+                      branch: r.default_branch || 'main',
+                      stack: lang === 'go' ? 'custom' : lang === 'python' ? 'python' : 'nextjs-standalone',
+                    });
+                  }}
+                />
+              </Form.Item>
+            )}
+            <Form.Item name="name" label="Project Name" rules={[{ required: true, message: 'Name is required' }]}>
+              <Input placeholder="my-app" />
+            </Form.Item>
+            <Form.Item name="repoUrl" label="Git Repository URL" rules={[{ required: true, message: 'Repo URL is required' }]}>
+              <Input placeholder="https://github.com/user/repo" />
+            </Form.Item>
+            <Form.Item name="stack" label="Runtime Stack">
+              <Select
+                options={[
+                  { value: 'nextjs-standalone', label: 'Next.js (Standalone)' },
+                  { value: 'frontend-static', label: 'React / Vite Static (0 MB RAM)' },
+                  { value: 'node', label: 'Node.js / Express' },
+                  { value: 'python', label: 'Python FastAPI / Uvicorn' },
+                  { value: 'custom', label: 'Go / Custom Binary' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="branch" label="Branch">
+              <Input />
+            </Form.Item>
+            <Form.Item name="host" label="Custom Domain (optional)">
+              <Input placeholder="Leave blank for <project>.yupy.run.place" />
+            </Form.Item>
+          </Form>
+        </Modal>
+
+        <Drawer
+          title={logsProject ? `Logs — ${logsProject.name}` : 'Project Logs'}
+          open={logsOpen}
+          onClose={() => setLogsOpen(false)}
+          width={640}
+        >
+          {logsLoading ? <Spin /> : <pre className="nv-logs-pre">{logsContent}</pre>}
+        </Drawer>
       </Layout>
-
-      <Modal
-        title="Create Project"
-        open={createOpen}
-        onCancel={() => setCreateOpen(false)}
-        onOk={() => createForm.submit()}
-        okText="Create"
-      >
-        <Form form={createForm} layout="vertical" onFinish={handleCreateProject}>
-          <Form.Item name="name" label="Project Name" rules={[{ required: true, message: 'Project name is required' }]}>
-            <Input placeholder="my-app" />
-          </Form.Item>
-          <Form.Item name="repo_url" label="Git Repository URL" rules={[{ required: true, message: 'Repository URL is required' }]}>
-            <Input placeholder="https://github.com/user/repo.git" />
-          </Form.Item>
-          <Form.Item name="branch" label="Branch" initialValue="main">
-            <Input />
-          </Form.Item>
-          <Form.Item name="domain" label="Domain (optional)">
-            <Input placeholder="app.example.com" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Drawer
-        title={logsProject ? `Logs — ${logsProject.name}` : 'Logs'}
-        open={logsOpen}
-        onClose={() => setLogsOpen(false)}
-        width={680}
-      >
-        {logsLoading ? <Spin /> : <div className="nv-log-viewer">{logsContent}</div>}
-      </Drawer>
     </ConfigProvider>
   );
 };

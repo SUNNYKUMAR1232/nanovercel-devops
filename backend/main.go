@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -24,7 +25,7 @@ import (
 	"time"
 )
 
-//go:embed web/index.html web/styles.css install.sh
+//go:embed all:web/dist install.sh
 var webFS embed.FS
 
 var (
@@ -279,15 +280,16 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/styles.css", func(w http.ResponseWriter, r *http.Request) {
-		b, err := webFS.ReadFile("web/styles.css")
-		if err != nil {
-			http.Error(w, "Styles missing", 404)
-			return
-		}
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
-		_, _ = w.Write(b)
+	distFS, _ := fs.Sub(webFS, "web/dist")
+	distServer := http.FileServer(http.FS(distFS))
+
+	mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		distServer.ServeHTTP(w, r)
+	})
+
+	mux.HandleFunc("/favicon.svg", func(w http.ResponseWriter, r *http.Request) {
+		distServer.ServeHTTP(w, r)
 	})
 
 	mux.HandleFunc("/install.sh", func(w http.ResponseWriter, r *http.Request) {
@@ -305,12 +307,13 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		b, err := webFS.ReadFile("web/index.html")
+		b, err := webFS.ReadFile("web/dist/index.html")
 		if err != nil {
 			http.Error(w, "UI missing", 500)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		_, _ = w.Write(b)
 	})
 
