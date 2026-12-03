@@ -264,6 +264,15 @@ func stackDefaults(stack string, port int) (string, string) {
 
 func main() {
 	loadState()
+	if os.Getenv("GOCACHE") == "" {
+		_ = os.Setenv("GOCACHE", "/tmp/go-build")
+	}
+	if os.Getenv("GOPATH") == "" {
+		_ = os.Setenv("GOPATH", "/tmp/go")
+	}
+	if os.Getenv("HOME") == "" {
+		_ = os.Setenv("HOME", "/root")
+	}
 	startWatchdog()
 
 	mux := http.NewServeMux()
