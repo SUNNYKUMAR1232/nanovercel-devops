@@ -280,22 +280,22 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card className="nv-interactive-card">
-            <Statistic title="CPU Load (1m)" value={load1m} precision={2} />
-            <Progress percent={cpu} strokeColor={getStrokeColor(cpu)} showInfo={false} />
+            <Statistic title={`CPU Load · ${scopeLabel}`} value={displayLoad} precision={2} />
+            <Progress percent={displayCpuPct} strokeColor={getStrokeColor(displayCpuPct)} showInfo={false} />
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card className="nv-interactive-card">
-            <Statistic title="Memory" value={mem} suffix="%" />
-            <Text type="secondary">{m.memUsedMB ?? 0} / {m.memTotalMB ?? 0} MiB</Text>
-            <Progress percent={mem} strokeColor={getStrokeColor(mem)} showInfo={false} />
+            <Statistic title={`Memory · ${scopeLabel}`} value={displayMemPct} suffix="%" />
+            <Text type="secondary">{displayMemUsed} / {displayMemTotal} MiB</Text>
+            <Progress percent={displayMemPct} strokeColor={getStrokeColor(displayMemPct)} showInfo={false} />
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card className="nv-interactive-card">
-            <Statistic title="Disk" value={disk} suffix="%" />
-            <Text type="secondary">{m.diskUsed || '--'} / {m.diskTotal || '--'}</Text>
-            <Progress percent={disk} strokeColor={getStrokeColor(disk)} showInfo={false} />
+            <Statistic title={`Disk · ${scopeLabel}`} value={displayDiskPct} suffix="%" />
+            <Text type="secondary">{displayDiskUsed} / {displayDiskTotal}</Text>
+            <Progress percent={displayDiskPct} strokeColor={getStrokeColor(displayDiskPct)} showInfo={false} />
           </Card>
         </Col>
       </Row>
