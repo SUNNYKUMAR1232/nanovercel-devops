@@ -27,6 +27,9 @@ import (
 //go:embed install.sh
 var installScript []byte
 
+//go:embed machine-agent-install.sh
+var machineAgentInstallScript []byte
+
 var (
 	stateFile     = envOr("NANOVERCEL_STATE", "/var/lib/nanovercel/state.json")
 	caddyFile     = envOr("NANOVERCEL_CADDYFILE", "/etc/caddy/Caddyfile")
@@ -327,6 +330,17 @@ func main() {
 	mux.HandleFunc("/install.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		_, _ = w.Write(installScript)
+	})
+
+	mux.HandleFunc("/machine-agent.sh", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(machineAgentInstallScript)
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

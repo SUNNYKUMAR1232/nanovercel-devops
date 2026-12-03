@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -261,7 +262,9 @@ func handleTenantMembers(w http.ResponseWriter, r *http.Request) {
 func machineInstallCommand(m Machine, host string) string {
 	base := "https://yupy.run.place"
 	if strings.TrimSpace(host) != "" {
-		base = "https://" + host
+		domain := strings.TrimSpace(host)
+		domain = strings.TrimPrefix(domain, "https://")
+		base = "https://" + strings.TrimRight(domain, "/")
 	}
 	mode := "cloud"
 	if m.Provider == "local" {
@@ -269,7 +272,22 @@ func machineInstallCommand(m Machine, host string) string {
 	} else if m.Provider == "oracle" {
 		mode = "oracle"
 	}
-	return fmt.Sprintf("curl -sSL %s/install.sh | sudo bash -s -- --mode=%s --name=%q --token=%s", base, mode, m.Name, m.AgentToken)
+	scriptURL := shellQuote(base + "/machine-agent.sh")
+	args := []string{
+		"--mode=" + mode,
+		"--name=" + m.Name,
+		"--token=" + m.AgentToken,
+		"--server=" + base,
+	}
+	quotedArgs := make([]string, len(args))
+	for i, arg := range args {
+		quotedArgs[i] = shellQuote(arg)
+	}
+	return fmt.Sprintf("tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -4fsSL %s -o \"$tmp\" && sudo bash \"$tmp\" %s", scriptURL, strings.Join(quotedArgs, " "))
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
 func handleMachines(w http.ResponseWriter, r *http.Request) {
@@ -320,12 +338,18 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = prov + "-node"
 		}
+		agentToken, err := generateMachineAgentToken()
+		if err != nil {
+			log.Printf("could not generate machine agent token: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not generate machine token"})
+			return
+		}
 		m := Machine{
 			ID:         "m_" + randomHex(5),
 			TenantID:   claims.TenantID,
 			Name:       name,
 			Provider:   prov,
-			AgentToken: "nv_m_" + randomHex(12),
+			AgentToken: agentToken,
 			Status:     "pending",
 			CreatedAt:  time.Now().UTC().Format(time.RFC3339),
 		}
