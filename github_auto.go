@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -307,4 +308,42 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"repos": ghRepos})
+}
+
+
+func startGitHubBranchPoller() {
+	go func() {
+		time.Sleep(15 * time.Second)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			mu.RLock()
+			projs := append([]Project(nil), appState.Projects...)
+			mu.RUnlock()
+			for _, p := range projs {
+				if strings.TrimSpace(p.RepoURL) == "" || strings.TrimSpace(p.LastCommit) == "" {
+					continue
+				}
+				if p.LastStatus == "building" {
+					continue
+				}
+				branch := strings.TrimSpace(p.Branch)
+				if branch == "" {
+					branch = "main"
+				}
+				out, err := exec.Command("git", "ls-remote", p.RepoURL, "refs/heads/"+branch).Output()
+				if err != nil {
+					continue
+				}
+				fields := strings.Fields(string(out))
+				if len(fields) == 0 || len(fields[0]) < 7 {
+					continue
+				}
+				remoteShort := fields[0][:7]
+				if remoteShort != p.LastCommit {
+					_, _ = startAsyncDeploy(p.ID, "auto-main-sync", branch)
+				}
+			}
+		}
+	}()
 }

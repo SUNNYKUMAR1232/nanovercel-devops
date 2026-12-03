@@ -274,6 +274,7 @@ func main() {
 		_ = os.Setenv("HOME", "/root")
 	}
 	startWatchdog()
+	startGitHubBranchPoller()
 
 	mux := http.NewServeMux()
 
