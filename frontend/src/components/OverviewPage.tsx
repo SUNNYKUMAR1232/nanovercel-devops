@@ -178,7 +178,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const [savingMachine, setSavingMachine] = useState(false);
   const [machineForm] = Form.useForm();
   const m = metricsPayload.metrics || {};
-  const history = metricsPayload.history || [];
+  const history = isAdmin ? (metricsPayload.history || []) : [];
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
   const load1m = m.load1m ?? m.cpuLoad1 ?? 0;
   const memUsed = m.memUsedMB ?? 0;
@@ -226,19 +226,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     ? disk
     : activeMachine
       ? Math.round(activeMachine.diskPctNum ?? 0)
-      : disk;
+      : (isAdmin ? disk : 0);
   const displayDiskUsed = selectedNode === 'primary'
     ? (m.diskUsed || '--')
     : activeMachine
       ? (activeMachine.diskUsed || '--')
-      : (m.diskUsed || '--');
+      : (isAdmin ? (m.diskUsed || '--') : '--');
   const displayDiskTotal = selectedNode === 'primary'
     ? (m.diskTotal || '--')
     : activeMachine
       ? (activeMachine.diskTotal || '--')
-      : (m.diskTotal || '--');
+      : (isAdmin ? (m.diskTotal || '--') : '--');
   const scopeLabel = selectedNode === 'all'
-    ? `Combined Fleet (${1 + connectedMachines.length} online)`
+    ? `Combined Fleet (${(isAdmin ? 1 : 0) + connectedMachines.length} online)`
     : selectedNode === 'primary'
       ? (m.hostname || 'Primary Host')
       : (activeMachine?.name || 'Node');
