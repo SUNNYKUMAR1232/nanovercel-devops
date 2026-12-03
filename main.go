@@ -360,6 +360,8 @@ func main() {
 		http.SetCookie(w, &http.Cookie{Name: "nv_session", Value: "", Path: "/", MaxAge: -1})
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("/api/auth/github", handleGitHubOAuthStart)
+	mux.HandleFunc("/api/auth/github/callback", handleGitHubOAuthCallback)
 
 	mux.HandleFunc("/api/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie("nv_session")

@@ -197,3 +197,72 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+
+func handleGitHubOAuthStart(w http.ResponseWriter, r *http.Request) {
+	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
+	if cid == "" {
+		http.Error(w, "GitHub OAuth is not configured yet (set GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET on EC2)", http.StatusBadRequest)
+		return
+	}
+	scheme := "https"
+	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "http"
+	}
+	redirectURI := fmt.Sprintf("%s://%s/api/auth/github/callback", scheme, r.Host)
+	authURL := fmt.Sprintf("https://github.com/login/oauth/authorize?client_id=%s&scope=repo,admin:repo_hook&redirect_uri=%s", cid, redirectURI)
+	http.Redirect(w, r, authURL, http.StatusFound)
+}
+
+func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(r.URL.Query().Get("code"))
+	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
+	csec := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET"))
+	if code == "" || cid == "" || csec == "" {
+		http.Error(w, "Missing GitHub OAuth code or credentials", http.StatusBadRequest)
+		return
+	}
+
+	payload, _ := json.Marshal(map[string]string{
+		"client_id":     cid,
+		"client_secret": csec,
+		"code":          code,
+	})
+	req, _ := http.NewRequest(http.MethodPost, "https://github.com/login/oauth/access_token", bytes.NewReader(payload))
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 12 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "GitHub OAuth exchange failed: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	var tokRes struct {
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &tokRes)
+	if tokRes.AccessToken == "" {
+		http.Error(w, "GitHub OAuth failed: "+tokRes.Error, http.StatusUnauthorized)
+		return
+	}
+
+	_ = os.WriteFile(githubTokenFile, []byte(tokRes.AccessToken), 0o600)
+	mu.Lock()
+	appState.GitHub.TokenSet = true
+	appState.GitHub.AutoWebhook = true
+	_ = saveStateLocked()
+	mu.Unlock()
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     "nv_session",
+		Value:    signSession("github"),
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   7 * 24 * 3600,
+	})
+	http.Redirect(w, r, "/", http.StatusFound)
+}
