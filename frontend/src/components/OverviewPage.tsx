@@ -177,6 +177,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const [editingMachine, setEditingMachine] = useState<MachineRecord | null>(null);
   const [savingMachine, setSavingMachine] = useState(false);
   const [machineForm] = Form.useForm();
+  const isAdmin = Boolean(adminMatrix);
   const m = metricsPayload.metrics || {};
   const history = isAdmin ? (metricsPayload.history || []) : [];
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
@@ -185,8 +186,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const memTotal = m.memTotalMB ?? 0;
   const disk = Math.round(m.diskPctNum ?? 0);
   const connectedMachines = machines.filter((mc) => mc.status === 'connected');
-
-  const isAdmin = Boolean(adminMatrix);
   // Combined fleet metrics: Admin includes Primary Control Plane + all connected machines; Tenant users see only their own machines
   const fleetMemUsed = (isAdmin ? memUsed : 0) + connectedMachines.reduce((acc, mc) => acc + (mc.memUsedMB ?? 0), 0);
   const fleetMemTotal = (isAdmin ? memTotal : 0) + connectedMachines.reduce((acc, mc) => acc + (mc.memTotalMB ?? 0), 0);
