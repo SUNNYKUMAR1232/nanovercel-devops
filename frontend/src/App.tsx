@@ -20,6 +20,11 @@ import {
   ConfigProvider,
   theme,
   Spin,
+  Empty,
+  Popconfirm,
+  Drawer,
+  Alert,
+  Badge,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -32,6 +37,10 @@ import {
   RocketOutlined,
   ReloadOutlined,
   StopOutlined,
+  FileTextOutlined,
+  SearchOutlined,
+  SendOutlined,
+  LinkOutlined,
 } from '@ant-design/icons';
 
 const { Header, Sider, Content } = Layout;
@@ -54,6 +63,17 @@ interface Metrics {
   uptime?: string;
 }
 
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+const QUICK_PROMPTS = [
+  'Check server health and resource usage',
+  'Why might a deployment fail?',
+  'How do I connect a custom domain?',
+];
+
 const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -61,10 +81,26 @@ const App: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [metrics, setMetrics] = useState<Metrics>({});
   const [loading, setLoading] = useState(false);
+  const [searchText, setSearchText] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+
+  // Logs drawer
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logsProject, setLogsProject] = useState<Project | null>(null);
+  const [logsContent, setLogsContent] = useState('');
+  const [logsLoading, setLogsLoading] = useState(false);
+
+  // AI Assistant
   const [aiPrompt, setAiPrompt] = useState('');
-  const [aiReply, setAiReply] = useState('');
+  const [aiMessages, setAiMessages] = useState<ChatMessage[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
+
+  // Domains & Security
+  const [mainDomain, setMainDomain] = useState('');
+  const [domainSaving, setDomainSaving] = useState(false);
+  const [blockIp, setBlockIp] = useState('');
+  const [securitySaving, setSecuritySaving] = useState(false);
+
   const [loginForm] = Form.useForm();
   const [createForm] = Form.useForm();
 
@@ -172,21 +208,94 @@ const App: React.FC = () => {
     }
   };
 
-  const handleAiChat = async () => {
-    if (!aiPrompt.trim()) return;
+  const openProjectLogs = async (project: Project) => {
+    setLogsProject(project);
+    setLogsOpen(true);
+    setLogsLoading(true);
+    setLogsContent('');
+    try {
+      const res = await fetch(`/api/projects/logs?id=${encodeURIComponent(project.id)}`);
+      if (res.ok) {
+        const text = await res.text();
+        setLogsContent(text || 'No logs available yet.');
+      } else {
+        setLogsContent('Failed to load logs.');
+      }
+    } catch {
+      setLogsContent('Error fetching logs.');
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
+  const handleAiChat = async (promptOverride?: string) => {
+    const text = (promptOverride ?? aiPrompt).trim();
+    if (!text) return;
+    setAiMessages((prev) => [...prev, { role: 'user', text }]);
+    if (!promptOverride) setAiPrompt('');
     setAiLoading(true);
     try {
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: aiPrompt }),
+        body: JSON.stringify({ message: text }),
       });
       const data = await res.json();
-      setAiReply(data.reply || data.response || JSON.stringify(data));
+      const reply = data.reply || data.response || JSON.stringify(data);
+      setAiMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
     } catch {
       message.error('AI request failed');
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const handleSaveMainDomain = async () => {
+    if (!mainDomain.trim()) {
+      message.warning('Enter a domain name');
+      return;
+    }
+    setDomainSaving(true);
+    try {
+      const res = await fetch('/api/domains/main', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: mainDomain.trim() }),
+      });
+      if (res.ok) {
+        message.success('Main domain updated');
+      } else {
+        message.error('Failed to update main domain');
+      }
+    } catch {
+      message.error('Domain update failed');
+    } finally {
+      setDomainSaving(false);
+    }
+  };
+
+  const handleBlockIp = async () => {
+    if (!blockIp.trim()) {
+      message.warning('Enter an IP address');
+      return;
+    }
+    setSecuritySaving(true);
+    try {
+      const res = await fetch('/api/security/block', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: blockIp.trim() }),
+      });
+      if (res.ok) {
+        message.success(`Blocked IP ${blockIp.trim()}`);
+        setBlockIp('');
+      } else {
+        message.error('Failed to block IP');
+      }
+    } catch {
+      message.error('Security request failed');
+    } finally {
+      setSecuritySaving(false);
     }
   };
 
@@ -201,16 +310,20 @@ const App: React.FC = () => {
   if (!authenticated) {
     return (
       <ConfigProvider theme={{ algorithm: theme.darkAlgorithm }}>
-        <Layout style={{ minHeight: '100vh', justifyContent: 'center', alignItems: 'center' }}>
-          <Card title="NanoVercel Sign In" style={{ width: 380 }}>
+        <Layout style={{ minHeight: '100vh', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+          <Card style={{ width: '100%', maxWidth: 380 }}>
+            <div style={{ textAlign: 'center', marginBottom: 20 }}>
+              <Title level={3} style={{ margin: 0 }}>NanoVercel</Title>
+              <Text type="secondary">Sign in to manage your deployments</Text>
+            </div>
             <Form form={loginForm} layout="vertical" onFinish={handleLogin}>
-              <Form.Item name="username" label="Username" rules={[{ required: true }]}>
-                <Input placeholder="admin" />
+              <Form.Item name="username" label="Username" rules={[{ required: true, message: 'Username is required' }]}>
+                <Input placeholder="admin" autoFocus />
               </Form.Item>
-              <Form.Item name="password" label="Password" rules={[{ required: true }]}>
+              <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Password is required' }]}>
                 <Input.Password placeholder="Password" />
               </Form.Item>
-              <Button type="primary" htmlType="submit" block>
+              <Button type="primary" htmlType="submit" block size="large">
                 Sign In
               </Button>
             </Form>
@@ -220,47 +333,98 @@ const App: React.FC = () => {
     );
   }
 
+  const filteredProjects = projects.filter(
+    (p) =>
+      p.name.toLowerCase().includes(searchText.toLowerCase()) ||
+      (p.domain || '').toLowerCase().includes(searchText.toLowerCase())
+  );
+
+  const runningCount = projects.filter((p) => p.status === 'running').length;
+
   const projectColumns = [
-    { title: 'Name', dataIndex: 'name', key: 'name' },
-    { title: 'Domain', dataIndex: 'domain', key: 'domain', render: (d: string) => d || '-' },
-    { title: 'Branch', dataIndex: 'branch', key: 'branch', render: (b: string) => <Tag>{b || 'main'}</Tag> },
+    {
+      title: 'Project',
+      dataIndex: 'name',
+      key: 'name',
+      render: (name: string) => <Text strong>{name}</Text>,
+    },
+    {
+      title: 'Domain',
+      dataIndex: 'domain',
+      key: 'domain',
+      render: (d: string) =>
+        d ? (
+          <a href={`https://${d}`} target="_blank" rel="noreferrer">
+            <LinkOutlined /> {d}
+          </a>
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
+    },
+    {
+      title: 'Branch',
+      dataIndex: 'branch',
+      key: 'branch',
+      render: (b: string) => <Tag>{b || 'main'}</Tag>,
+    },
     {
       title: 'Status',
       dataIndex: 'status',
       key: 'status',
-      render: (s: string) => (
-        <Tag color={s === 'running' ? 'green' : s === 'failed' ? 'red' : 'blue'}>
-          {s || 'unknown'}
-        </Tag>
-      ),
+      render: (s: string) => {
+        const color = s === 'running' ? 'green' : s === 'failed' ? 'red' : 'blue';
+        return <Tag color={color}>{(s || 'unknown').toUpperCase()}</Tag>;
+      },
     },
     {
       title: 'Actions',
       key: 'actions',
       render: (_: unknown, record: Project) => (
-        <Space>
-          <Button size="small" icon={<RocketOutlined />} onClick={() => handleProjectAction(record.id, 'deploy')}>
+        <Space wrap>
+          <Button size="small" type="primary" icon={<RocketOutlined />} onClick={() => handleProjectAction(record.id, 'deploy')}>
             Deploy
           </Button>
           <Button size="small" icon={<ReloadOutlined />} onClick={() => handleProjectAction(record.id, 'restart')}>
             Restart
           </Button>
-          <Button size="small" danger icon={<StopOutlined />} onClick={() => handleProjectAction(record.id, 'stop')}>
-            Stop
+          <Button size="small" icon={<FileTextOutlined />} onClick={() => openProjectLogs(record)}>
+            Logs
           </Button>
+          <Popconfirm
+            title={`Stop ${record.name}?`}
+            description="This will stop the running service."
+            onConfirm={() => handleProjectAction(record.id, 'stop')}
+            okText="Stop"
+            cancelText="Cancel"
+          >
+            <Button size="small" danger icon={<StopOutlined />}>
+              Stop
+            </Button>
+          </Popconfirm>
         </Space>
       ),
     },
   ];
 
+  const pageTitles: Record<string, string> = {
+    overview: 'System Overview',
+    projects: 'Projects & Deployments',
+    domains: 'Domains & Routing',
+    ai: 'AI DevOps Assistant',
+    security: 'Security & Firewall',
+  };
+
   return (
     <ConfigProvider theme={{ algorithm: theme.darkAlgorithm }}>
       <Layout style={{ minHeight: '100vh' }}>
         <Sider breakpoint="lg" collapsedWidth="0">
-          <div style={{ padding: '16px', textAlign: 'center' }}>
+          <div style={{ padding: '20px 16px', textAlign: 'center' }}>
             <Title level={4} style={{ color: '#fff', margin: 0 }}>
               NanoVercel
             </Title>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              DevOps Host Engine
+            </Text>
           </div>
           <Menu
             theme="dark"
@@ -278,9 +442,12 @@ const App: React.FC = () => {
         </Sider>
         <Layout>
           <Header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 24px' }}>
-            <Text strong style={{ fontSize: 16 }}>
-              {activeKey.toUpperCase()}
-            </Text>
+            <Space>
+              <Text strong style={{ fontSize: 16 }}>
+                {pageTitles[activeKey] || 'Dashboard'}
+              </Text>
+              <Badge status="processing" text={`${runningCount}/${projects.length} running`} />
+            </Space>
             <Space>
               <Button icon={<ReloadOutlined />} onClick={fetchDashboardData} loading={loading}>
                 Refresh
@@ -292,70 +459,171 @@ const App: React.FC = () => {
           </Header>
           <Content style={{ margin: '24px' }}>
             {activeKey === 'overview' && (
-              <Row gutter={[16, 16]}>
-                <Col xs={24} sm={8}>
-                  <Card>
-                    <Statistic title="Projects" value={projects.length} />
-                  </Card>
-                </Col>
-                <Col xs={24} sm={8}>
-                  <Card>
-                    <Statistic title="CPU Usage" value={metrics.cpu_percent ?? 0} suffix="%" />
-                    <Progress percent={Math.round(metrics.cpu_percent ?? 0)} showInfo={false} />
-                  </Card>
-                </Col>
-                <Col xs={24} sm={8}>
-                  <Card>
-                    <Statistic title="Memory Usage" value={metrics.memory_percent ?? 0} suffix="%" />
-                    <Progress percent={Math.round(metrics.memory_percent ?? 0)} showInfo={false} />
-                  </Card>
-                </Col>
-              </Row>
+              <Space direction="vertical" size="large" style={{ width: '100%' }}>
+                <Row gutter={[16, 16]}>
+                  <Col xs={24} sm={12} lg={6}>
+                    <Card>
+                      <Statistic title="Total Projects" value={projects.length} />
+                      <Text type="secondary">{runningCount} active</Text>
+                    </Card>
+                  </Col>
+                  <Col xs={24} sm={12} lg={6}>
+                    <Card>
+                      <Statistic title="CPU Usage" value={metrics.cpu_percent ?? 0} suffix="%" />
+                      <Progress percent={Math.round(metrics.cpu_percent ?? 0)} showInfo={false} />
+                    </Card>
+                  </Col>
+                  <Col xs={24} sm={12} lg={6}>
+                    <Card>
+                      <Statistic title="Memory Usage" value={metrics.memory_percent ?? 0} suffix="%" />
+                      <Progress percent={Math.round(metrics.memory_percent ?? 0)} showInfo={false} />
+                    </Card>
+                  </Col>
+                  <Col xs={24} sm={12} lg={6}>
+                    <Card>
+                      <Statistic title="Disk Usage" value={metrics.disk_percent ?? 0} suffix="%" />
+                      <Progress percent={Math.round(metrics.disk_percent ?? 0)} showInfo={false} />
+                    </Card>
+                  </Col>
+                </Row>
+
+                <Card title="Quick Actions">
+                  <Space wrap>
+                    <Button type="primary" icon={<PlusOutlined />} onClick={() => { setActiveKey('projects'); setCreateOpen(true); }}>
+                      New Project
+                    </Button>
+                    <Button icon={<ProjectOutlined />} onClick={() => setActiveKey('projects')}>
+                      Manage Projects
+                    </Button>
+                    <Button icon={<RobotOutlined />} onClick={() => setActiveKey('ai')}>
+                      Ask AI Assistant
+                    </Button>
+                  </Space>
+                </Card>
+              </Space>
             )}
 
             {activeKey === 'projects' && (
               <Card
                 title="Projects"
                 extra={
-                  <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-                    New Project
-                  </Button>
+                  <Space>
+                    <Input
+                      placeholder="Search projects..."
+                      prefix={<SearchOutlined />}
+                      value={searchText}
+                      onChange={(e) => setSearchText(e.target.value)}
+                      allowClear
+                      style={{ width: 220 }}
+                    />
+                    <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+                      New Project
+                    </Button>
+                  </Space>
                 }
               >
-                <Table rowKey="id" dataSource={projects} columns={projectColumns} loading={loading} />
+                {filteredProjects.length === 0 && !loading ? (
+                  <Empty description="No projects found">
+                    <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+                      Create your first project
+                    </Button>
+                  </Empty>
+                ) : (
+                  <Table
+                    rowKey="id"
+                    dataSource={filteredProjects}
+                    columns={projectColumns}
+                    loading={loading}
+                    pagination={{ pageSize: 10 }}
+                  />
+                )}
               </Card>
             )}
 
             {activeKey === 'domains' && (
-              <Card title="Domains & Cloudflare Tunnel">
-                <Text type="secondary">Manage custom domains, auto-DNS, and Cloudflare Tunnels via /api/domains/*.</Text>
+              <Card title="Primary Domain & SSL">
+                <Space direction="vertical" size="middle" style={{ width: '100%', maxWidth: 480 }}>
+                  <Alert
+                    type="info"
+                    showIcon
+                    message="Configure your server's main domain for automatic Caddy HTTPS routing."
+                  />
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Input
+                      placeholder="deploy.example.com"
+                      value={mainDomain}
+                      onChange={(e) => setMainDomain(e.target.value)}
+                    />
+                    <Button type="primary" loading={domainSaving} onClick={handleSaveMainDomain}>
+                      Save Domain
+                    </Button>
+                  </Space.Compact>
+                </Space>
               </Card>
             )}
 
             {activeKey === 'ai' && (
               <Card title="NanoVercel AI Assistant">
-                <Space.Compact style={{ width: '100%', marginBottom: 16 }}>
-                  <Input
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Ask NanoVercel AI about deployments, logs, or troubleshooting..."
-                    onPressEnter={handleAiChat}
-                  />
-                  <Button type="primary" onClick={handleAiChat} loading={aiLoading}>
-                    Send
-                  </Button>
-                </Space.Compact>
-                {aiReply && (
-                  <Card size="small">
-                    <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{aiReply}</pre>
-                  </Card>
-                )}
+                <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                  <Space wrap>
+                    {QUICK_PROMPTS.map((q) => (
+                      <Button key={q} size="small" onClick={() => handleAiChat(q)}>
+                        {q}
+                      </Button>
+                    ))}
+                  </Space>
+                  <div style={{ maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {aiMessages.length === 0 && (
+                      <Text type="secondary">Ask anything about your deployments, logs, or server health.</Text>
+                    )}
+                    {aiMessages.map((m, idx) => (
+                      <Card
+                        key={idx}
+                        size="small"
+                        style={{
+                          alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+                          maxWidth: '85%',
+                        }}
+                      >
+                        <Text strong>{m.role === 'user' ? 'You' : 'NanoVercel AI'}: </Text>
+                        <pre style={{ whiteSpace: 'pre-wrap', margin: '4px 0 0' }}>{m.text}</pre>
+                      </Card>
+                    ))}
+                  </div>
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Input
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      placeholder="Ask NanoVercel AI..."
+                      onPressEnter={() => handleAiChat()}
+                    />
+                    <Button type="primary" icon={<SendOutlined />} onClick={() => handleAiChat()} loading={aiLoading}>
+                      Send
+                    </Button>
+                  </Space.Compact>
+                </Space>
               </Card>
             )}
 
             {activeKey === 'security' && (
-              <Card title="Security & Firewall">
-                <Text type="secondary">Configure IP blocks, rate limits, and Cloudflare proxy settings via /api/security.</Text>
+              <Card title="Firewall & IP Blocking">
+                <Space direction="vertical" size="middle" style={{ width: '100%', maxWidth: 480 }}>
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="Block abusive IP addresses from accessing your hosted services."
+                  />
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Input
+                      placeholder="e.g. 192.168.1.50"
+                      value={blockIp}
+                      onChange={(e) => setBlockIp(e.target.value)}
+                    />
+                    <Button danger type="primary" loading={securitySaving} onClick={handleBlockIp}>
+                      Block IP
+                    </Button>
+                  </Space.Compact>
+                </Space>
               </Card>
             )}
           </Content>
@@ -367,22 +635,36 @@ const App: React.FC = () => {
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         onOk={() => createForm.submit()}
+        okText="Create"
       >
         <Form form={createForm} layout="vertical" onFinish={handleCreateProject}>
-          <Form.Item name="name" label="Project Name" rules={[{ required: true }]}>
+          <Form.Item name="name" label="Project Name" rules={[{ required: true, message: 'Project name is required' }]}>
             <Input placeholder="my-app" />
           </Form.Item>
-          <Form.Item name="repo_url" label="Git Repository URL" rules={[{ required: true }]}>
+          <Form.Item name="repo_url" label="Git Repository URL" rules={[{ required: true, message: 'Repository URL is required' }]}>
             <Input placeholder="https://github.com/user/repo.git" />
           </Form.Item>
           <Form.Item name="branch" label="Branch" initialValue="main">
             <Input />
           </Form.Item>
-          <Form.Item name="domain" label="Domain">
+          <Form.Item name="domain" label="Domain (optional)">
             <Input placeholder="app.example.com" />
           </Form.Item>
         </Form>
       </Modal>
+
+      <Drawer
+        title={logsProject ? `Logs — ${logsProject.name}` : 'Logs'}
+        open={logsOpen}
+        onClose={() => setLogsOpen(false)}
+        width={640}
+      >
+        {logsLoading ? (
+          <Spin />
+        ) : (
+          <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>{logsContent}</pre>
+        )}
+      </Drawer>
     </ConfigProvider>
   );
 };
