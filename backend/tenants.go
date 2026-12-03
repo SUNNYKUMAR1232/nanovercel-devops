@@ -81,6 +81,33 @@ func tenantOwnsProject(claims SessionClaims, p Project) bool {
 	return p.TenantID == claims.TenantID
 }
 
+func getTenantMainDomainLocked(tenantID string) (string, bool) {
+	if tenantID == "" || tenantID == "default" {
+		return sanitizeDomain(appState.MainDomain), appState.MainDomainSSL
+	}
+	for _, t := range appState.Tenants {
+		if t.ID == tenantID {
+			return sanitizeDomain(t.MainDomain), t.MainDomainSSL
+		}
+	}
+	return "", false
+}
+
+func setTenantMainDomainLocked(tenantID, domain string, ssl bool) {
+	if tenantID == "" || tenantID == "default" {
+		appState.MainDomain = domain
+		appState.MainDomainSSL = ssl
+		return
+	}
+	for i := range appState.Tenants {
+		if appState.Tenants[i].ID == tenantID {
+			appState.Tenants[i].MainDomain = domain
+			appState.Tenants[i].MainDomainSSL = ssl
+			return
+		}
+	}
+}
+
 func ensureDefaultTenantLocked() {
 	hasDefault := false
 	for _, t := range appState.Tenants {

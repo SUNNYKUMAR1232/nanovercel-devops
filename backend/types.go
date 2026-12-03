@@ -112,7 +112,9 @@ type Tenant struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	CreatedAt string `json:"createdAt"`
-	Demo      bool   `json:"demo,omitempty"`
+	Demo          bool   `json:"demo,omitempty"`
+	MainDomain    string `json:"mainDomain,omitempty"`
+	MainDomainSSL bool   `json:"mainDomainSsl,omitempty"`
 }
 
 type TenantUser struct {

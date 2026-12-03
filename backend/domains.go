@@ -313,11 +313,11 @@ func getCachedMainDomainDNS(mainDomain string) (*DomainCheckResult, *DomainCheck
 }
 
 func handleMainDomain(w http.ResponseWriter, r *http.Request) {
+	claims, _ := getRequestClaims(r)
 	switch r.Method {
 	case http.MethodGet:
 		mu.RLock()
-		md := sanitizeDomain(appState.MainDomain)
-		ssl := appState.MainDomainSSL
+		md, ssl := getTenantMainDomainLocked(claims.TenantID)
 		mu.RUnlock()
 
 		var rootRes, wildRes *DomainCheckResult
@@ -360,22 +360,19 @@ func handleMainDomain(w http.ResponseWriter, r *http.Request) {
 
 		mu.Lock()
 		if body.Clear || clean == "" {
-			appState.MainDomain = ""
-			appState.MainDomainSSL = false
+			setTenantMainDomainLocked(claims.TenantID, "", false)
 			clean = ""
 		} else {
-			appState.MainDomain = clean
-			appState.MainDomainSSL = body.SSL
+			setTenantMainDomainLocked(claims.TenantID, clean, body.SSL)
 			// Prevent duplicate Caddy site blocks if a project previously held the root domain.
 			for i := range appState.Projects {
-				if sanitizeDomain(appState.Projects[i].Host) == clean {
+				if tenantOwnsProject(claims, appState.Projects[i]) && sanitizeDomain(appState.Projects[i].Host) == clean {
 					appState.Projects[i].Host = ""
 					appState.Projects[i].DomainSSL = false
 				}
 			}
 		}
-		md := appState.MainDomain
-		ssl := appState.MainDomainSSL
+		md, ssl := getTenantMainDomainLocked(claims.TenantID)
 		projs := append([]Project(nil), appState.Projects...)
 		if err := saveStateLocked(); err != nil {
 			mu.Unlock()

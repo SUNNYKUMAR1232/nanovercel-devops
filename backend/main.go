@@ -492,8 +492,7 @@ func main() {
 		}
 		rawDeps := append([]DeploymentRecord(nil), appState.Deployments...)
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
-		mainDomain := sanitizeDomain(appState.MainDomain)
-		mainDomainSSL := appState.MainDomainSSL
+		mainDomain, mainDomainSSL := getTenantMainDomainLocked(claims.TenantID)
 		dnsAutoSnap := appState.DNSAuto
 		groqSnap := appState.GroqAI
 		ghSnap := appState.GitHub
