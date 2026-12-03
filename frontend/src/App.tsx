@@ -261,6 +261,7 @@ const App: React.FC = () => {
         <Layout style={{ minHeight: '100vh', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
           <Card style={{ width: '100%', maxWidth: 380 }}>
             <div style={{ textAlign: 'center', marginBottom: 20 }}>
+              <img src="/favicon.svg" alt="" width="52" height="52" style={{ display: 'block', margin: '0 auto 10px' }} />
               <Title level={3} style={{ margin: 0 }}>NanoVercel</Title>
               <Text type="secondary">
                 {authMode === 'register' ? 'Create a new tenant workspace' : 'Sign in to manage your deployments'}
@@ -318,12 +319,9 @@ const App: React.FC = () => {
       <Layout style={{ minHeight: '100vh' }}>
         <Sider breakpoint="lg" collapsedWidth="0" style={{ borderRight: '1px solid #1f222d' }}>
           <div style={{ padding: '20px 16px', textAlign: 'center' }}>
-            <Title level={4} style={{ color: '#fff', margin: 0 }}>
-              NanoVercel
-            </Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              DevOps Host Engine
-            </Text>
+            <img src="/favicon.svg" alt="" width="36" height="36" style={{ display: 'block', margin: '0 auto 8px' }} />
+            <Title level={4} style={{ color: '#fff', margin: 0 }}>NanoVercel</Title>
+            <Text type="secondary" style={{ fontSize: 12 }}>DevOps Host Engine</Text>
           </div>
           <Menu
             theme="dark"
