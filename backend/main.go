@@ -340,7 +340,7 @@ func main() {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = w.Write(machineAgentInstallScript)
+		_, _ = io.WriteString(w, strings.ReplaceAll(string(machineAgentInstallScript), "\r\n", "\n"))
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
