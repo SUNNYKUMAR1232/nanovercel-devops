@@ -147,6 +147,13 @@ type Machine struct {
 	ServiceStatuses map[string]string `json:"serviceStatuses,omitempty"`
 	AgentToken string `json:"agentToken,omitempty"`
 	Status     string `json:"status"` // pending | connected
+	Load1m     float64 `json:"load1m,omitempty"`
+	MemUsedMB  int64   `json:"memUsedMB,omitempty"`
+	MemTotalMB int64   `json:"memTotalMB,omitempty"`
+	MemPercent float64 `json:"memPercent,omitempty"`
+	DiskUsed   string  `json:"diskUsed,omitempty"`
+	DiskTotal  string  `json:"diskTotal,omitempty"`
+	DiskPctNum float64 `json:"diskPctNum,omitempty"`
 	LastSeen   string `json:"lastSeen,omitempty"`
 	CreatedAt  string `json:"createdAt"`
 }

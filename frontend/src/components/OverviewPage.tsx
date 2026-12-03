@@ -347,6 +347,25 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   <Tag>{providerLabel(mc.provider)}</Tag>
                   {mc.publicIp && <Tag color="geekblue">{mc.publicIp}</Tag>}
                 </Space>
+                {(mc.memTotalMB || 0) > 0 ? (
+                  <Space direction="vertical" size={4} style={{ width: '100%', marginBottom: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                      <Text type="secondary">CPU Load</Text>
+                      <Text>{(mc.load1m ?? 0).toFixed(2)}</Text>
+                    </div>
+                    <Progress percent={Math.min(100, Math.round((mc.load1m ?? 0) * 50))} size="small" strokeColor={getStrokeColor(Math.min(100, Math.round((mc.load1m ?? 0) * 50)))} showInfo={false} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                      <Text type="secondary">RAM ({mc.memUsedMB ?? 0}/{mc.memTotalMB ?? 0} MiB)</Text>
+                      <Text>{Math.round(mc.memPercent ?? 0)}%</Text>
+                    </div>
+                    <Progress percent={Math.round(mc.memPercent ?? 0)} size="small" strokeColor={getStrokeColor(Math.round(mc.memPercent ?? 0))} showInfo={false} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                      <Text type="secondary">Disk ({mc.diskUsed || '--'}/{mc.diskTotal || '--'})</Text>
+                      <Text>{Math.round(mc.diskPctNum ?? 0)}%</Text>
+                    </div>
+                    <Progress percent={Math.round(mc.diskPctNum ?? 0)} size="small" strokeColor={getStrokeColor(Math.round(mc.diskPctNum ?? 0))} showInfo={false} />
+                  </Space>
+                ) : null}
                 <div style={{ fontSize: 12, color: '#9ca3af' }}>
                   {mc.lastSeen
                     ? `Last heartbeat: ${new Date(mc.lastSeen).toLocaleString()}`

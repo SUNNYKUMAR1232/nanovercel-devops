@@ -66,6 +66,13 @@ export interface MachineRecord {
   status: string;
   lastSeen?: string;
   createdAt: string;
+  load1m?: number;
+  memUsedMB?: number;
+  memTotalMB?: number;
+  memPercent?: number;
+  diskUsed?: string;
+  diskTotal?: string;
+  diskPctNum?: number;
 }
 
 export interface AdminUserMatrixRow {

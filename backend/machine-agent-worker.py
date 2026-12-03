@@ -49,6 +49,42 @@ def public_ip():
     return value
 
 
+def collect_host_metrics():
+    metrics = {}
+    try:
+        metrics["load1m"] = round(os.getloadavg()[0], 2)
+    except Exception:
+        pass
+    try:
+        meminfo = {}
+        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            for line in f:
+                parts = line.split(":", 1)
+                if len(parts) == 2:
+                    val = parts[1].strip().split()[0]
+                    if val.isdigit():
+                        meminfo[parts[0]] = int(val)
+        total_kb = meminfo.get("MemTotal", 0)
+        avail_kb = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
+        if total_kb > 0:
+            used_kb = max(0, total_kb - avail_kb)
+            metrics["memTotalMB"] = total_kb // 1024
+            metrics["memUsedMB"] = used_kb // 1024
+            metrics["memPercent"] = round((used_kb / total_kb) * 100, 1)
+    except Exception:
+        pass
+    try:
+        du = shutil.disk_usage("/")
+        if du.total > 0:
+            gb = 1024 ** 3
+            metrics["diskUsed"] = f"{du.used / gb:.1f}G"
+            metrics["diskTotal"] = f"{du.total / gb:.1f}G"
+            metrics["diskPctNum"] = round((du.used / du.total) * 100, 1)
+    except Exception:
+        pass
+    return metrics
+
+
 def heartbeat_loop():
     while not stop_event.is_set():
         try:
@@ -56,6 +92,7 @@ def heartbeat_loop():
             with active_job_lock:
                 job_id = active_job
             payload = {"publicIp": ip, "jobId": job_id}
+            payload.update(collect_host_metrics())
             api_post("/api/machines/heartbeat", payload)
         except Exception as error:
             print("Machine heartbeat failed: {}".format(error), file=sys.stderr, flush=True)

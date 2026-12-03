@@ -497,9 +497,16 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Token    string `json:"token"`
-		PublicIP string `json:"publicIp"`
-		JobID    string `json:"jobId"`
+		Token      string  `json:"token"`
+		PublicIP   string  `json:"publicIp"`
+		JobID      string  `json:"jobId"`
+		Load1m     float64 `json:"load1m"`
+		MemUsedMB  int64   `json:"memUsedMB"`
+		MemTotalMB int64   `json:"memTotalMB"`
+		MemPercent float64 `json:"memPercent"`
+		DiskUsed   string  `json:"diskUsed"`
+		DiskTotal  string  `json:"diskTotal"`
+		DiskPctNum float64 `json:"diskPctNum"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Token) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Token required"})
@@ -515,6 +522,17 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(appState.Machines[i].AgentToken), []byte(strings.TrimSpace(body.Token))) == 1 {
 			now := time.Now().UTC()
 			oldIP := appState.Machines[i].PublicIP
+			if body.MemTotalMB > 0 {
+				appState.Machines[i].Load1m = body.Load1m
+				appState.Machines[i].MemUsedMB = body.MemUsedMB
+				appState.Machines[i].MemTotalMB = body.MemTotalMB
+				appState.Machines[i].MemPercent = body.MemPercent
+			}
+			if body.DiskTotal != "" {
+				appState.Machines[i].DiskUsed = body.DiskUsed
+				appState.Machines[i].DiskTotal = body.DiskTotal
+				appState.Machines[i].DiskPctNum = body.DiskPctNum
+			}
 			if body.JobID != "" {
 				foundJob := false
 				for j := range appState.Deployments {
