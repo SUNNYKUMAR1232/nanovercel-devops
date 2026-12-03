@@ -13,6 +13,7 @@ import {
   message,
   ConfigProvider,
   theme,
+  type ThemeConfig,
   Spin,
   Drawer,
   Badge,
@@ -66,18 +67,44 @@ const useMediaQuery = (query: string) => {
   return matches;
 };
 
-const darkTheme = {
+const darkTheme: ThemeConfig = {
   algorithm: theme.darkAlgorithm,
   token: {
-    colorBgBase: '#030711',
-    colorBgContainer: '#080f1d',
-    colorBgElevated: '#0b1528',
-    colorBorder: '#1e3352',
-    colorBorderSecondary: '#152641',
-    colorPrimary: '#3b82f6',
-    colorInfo: '#60a5fa',
-    colorTextBase: '#f1f5f9',
-    borderRadius: 12,
+    // L0 / L1 / L3 Surface Ladder
+    colorBgBase: '#0a0a0f',
+    colorBgContainer: '#11131a',
+    colorBgElevated: '#141720',
+    colorBorder: 'rgba(255, 255, 255, 0.08)',
+    colorBorderSecondary: 'rgba(255, 255, 255, 0.05)',
+
+    // Brand & Radii
+    colorPrimary: '#6366f1',
+    borderRadius: 10,
+    borderRadiusLG: 14,
+  },
+  components: {
+    Layout: {
+      bodyBg: '#0a0a0f',
+      headerBg: 'rgba(17, 19, 26, 0.78)',
+      siderBg: 'rgba(17, 19, 26, 0.78)',
+    },
+    Card: {
+      colorBgContainer: '#11131a',
+      colorBorderSecondary: 'rgba(255, 255, 255, 0.06)',
+    },
+    Modal: {
+      contentBg: 'rgba(20, 23, 32, 0.88)',
+      headerBg: 'transparent',
+    },
+    Drawer: {
+      colorBgElevated: 'rgba(20, 23, 32, 0.88)',
+    },
+    Dropdown: {
+      colorBgElevated: 'rgba(20, 23, 32, 0.88)',
+    },
+    Button: {
+      primaryShadow: '0 4px 16px rgba(99, 102, 241, 0.28)',
+    },
   },
 };
 
@@ -414,7 +441,6 @@ const App: React.FC = () => {
             />
           </Sider>
         )}
-
         <Layout className="nv-main-layout">
           <Header className={`nv-header${isCompactHeader ? ' nv-header-compact' : ''}`}>
             <div className="nv-header-heading">
@@ -445,7 +471,8 @@ const App: React.FC = () => {
             )}
             <Space className="nv-header-actions" size={8}>
               <Button
-                className="nv-header-action"
+                className="nv-header-action nv-btn-gradient"
+                type="primary"
                 icon={<CloudServerOutlined />}
                 aria-label="Connect Machine"
                 title="Connect Machine"
@@ -522,30 +549,22 @@ const App: React.FC = () => {
           </Content>
         </Layout>
 
-        {isCompact && (
-          <Drawer
-            className="nv-mobile-nav"
-            title={
-              <Space>
-                <img src="/favicon.svg" alt="" width="28" height="28" />
-                <span>NanoVercel</span>
-              </Space>
-            }
-            placement="left"
-            size="default"
-            open={mobileNavOpen}
-            onClose={() => setMobileNavOpen(false)}
-            styles={{ body: { padding: 0 } }}
-          >
-            <Menu
-              theme="dark"
-              mode="inline"
-              selectedKeys={[activeKey]}
-              onClick={(e) => handleNavigation(e.key)}
-              items={navigationItems}
-            />
-          </Drawer>
-        )}
+        <Drawer
+          className="nv-mobile-nav"
+          title="NanoVercel"
+          placement="left"
+          width={280}
+          open={mobileNavOpen}
+          onClose={() => setMobileNavOpen(false)}
+        >
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[activeKey]}
+            onClick={(event) => handleNavigation(event.key)}
+            items={navigationItems}
+          />
+        </Drawer>
 
         <Modal
           title="Deploy New Project"
