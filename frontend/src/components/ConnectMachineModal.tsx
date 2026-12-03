@@ -26,7 +26,7 @@ const PROVIDERS = [
     id: 'local',
     title: 'Local Laptop',
     subtitle: 'macOS / Linux / WSL2 · Zero port-forwarding (Cloudflare Tunnel)',
-    icon: <LaptopOutlined style={{ fontSize: 22, color: '#a78bfa' }} />,
+    icon: <LaptopOutlined style={{ fontSize: 22, color: '#60a5fa' }} />,
     tip: 'Uses Cloudflare Tunnel outbound-only connection. No router port forwarding or public IP needed.',
   },
   {
@@ -144,11 +144,8 @@ export const ConnectMachineModal: React.FC<ConnectMachineModalProps> = ({ open, 
                 <Card
                   size="small"
                   hoverable
+                  className={active ? 'nv-provider-card nv-provider-card-active' : 'nv-provider-card'}
                   onClick={() => setProvider(p.id)}
-                  style={{
-                    borderColor: active ? '#7c3aed' : undefined,
-                    background: active ? 'rgba(124, 58, 237, 0.14)' : undefined,
-                  }}
                 >
                   <Space align="start">
                     {p.icon}

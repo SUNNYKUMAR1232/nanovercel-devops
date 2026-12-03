@@ -194,8 +194,8 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
                   style={{
                     alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
                     maxWidth: '88%',
-                    background: m.role === 'user' ? 'rgba(124, 58, 237, 0.28)' : 'rgba(255, 255, 255, 0.05)',
-                    border: `1px solid ${m.role === 'user' ? 'rgba(167, 139, 250, 0.45)' : 'rgba(255, 255, 255, 0.08)'}`,
+                    background: m.role === 'user' ? 'rgba(59, 130, 246, 0.14)' : 'rgba(96, 165, 250, 0.035)',
+                    border: `1px solid ${m.role === 'user' ? 'rgba(96, 165, 250, 0.3)' : 'var(--nv-glass-border)'}`,
                     borderRadius: 10,
                     padding: '8px 11px',
                   }}
@@ -225,7 +225,7 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
               ))
             )}
             {loading && (
-              <Tag color="purple" style={{ alignSelf: 'flex-start' }}>
+              <Tag color="blue" style={{ alignSelf: 'flex-start' }}>
                 Thinking...
               </Tag>
             )}

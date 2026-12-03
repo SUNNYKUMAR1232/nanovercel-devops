@@ -165,7 +165,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       title: 'Commit',
       dataIndex: 'commit',
       key: 'commit',
-      render: (c: string) => (c ? <Tag color="purple">{c.slice(0, 8)}</Tag> : <Text type="secondary">--</Text>),
+      render: (c: string) => (c ? <Tag color="blue">{c.slice(0, 8)}</Tag> : <Text type="secondary">--</Text>),
     },
     {
       title: 'Trigger',
@@ -271,9 +271,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       <Card
         title={
           <Space>
-            <HistoryOutlined style={{ color: '#a78bfa' }} />
+            <HistoryOutlined style={{ color: '#60a5fa' }} />
             <span>Deployment &amp; Rollback History</span>
-            <Tag color="purple">{deployments.length}</Tag>
+            <Tag color="blue">{deployments.length}</Tag>
           </Space>
         }
       >

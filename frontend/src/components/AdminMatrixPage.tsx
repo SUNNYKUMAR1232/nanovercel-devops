@@ -60,7 +60,7 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
       dataIndex: 'role',
       key: 'role',
       render: (role: string) => (
-        <Tag color={role === 'super-admin' ? 'gold' : role === 'owner' ? 'purple' : 'blue'}>{role}</Tag>
+        <Tag color={role === 'super-admin' ? 'gold' : 'blue'}>{role}</Tag>
       ),
     },
     {
@@ -102,7 +102,7 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
       render: (_: unknown, m: AdminMachineMatrixRow) => (
         <Space>
           {m.provider === 'local' ? (
-            <LaptopOutlined style={{ color: '#a78bfa' }} />
+            <LaptopOutlined style={{ color: '#60a5fa' }} />
           ) : (
             <CloudServerOutlined style={{ color: '#60a5fa' }} />
           )}
@@ -166,7 +166,7 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
             <Statistic
               title="Users & Workspaces"
               value={s?.totalUsers ?? users.length}
-              prefix={<TeamOutlined style={{ color: '#a78bfa' }} />}
+              prefix={<TeamOutlined style={{ color: '#60a5fa' }} />}
               suffix={<Text type="secondary" style={{ fontSize: 13 }}>/ {s?.totalTenants ?? 1} tenants</Text>}
             />
           </Card>
@@ -216,14 +216,14 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
         size="small"
         title={
           <Space>
-            <ClusterOutlined style={{ color: '#a78bfa' }} />
+            <ClusterOutlined style={{ color: '#60a5fa' }} />
             <span>Infrastructure Provider Matrix</span>
           </Space>
         }
       >
         <Row gutter={[16, 16]}>
           {[
-            { key: 'local', label: 'Local Laptops', color: '#a78bfa' },
+            { key: 'local', label: 'Local Laptops', color: '#60a5fa' },
             { key: 'aws', label: 'AWS EC2', color: '#f59e0b' },
             { key: 'oracle', label: 'Oracle Cloud (OCI)', color: '#ef4444' },
             { key: 'vps', label: 'Any VPS / Bare Metal', color: '#34d399' },
@@ -248,9 +248,9 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
       <Card
         title={
           <Space>
-            <TeamOutlined style={{ color: '#a78bfa' }} />
+            <TeamOutlined style={{ color: '#60a5fa' }} />
             <span>All Users &amp; Tenant Workspaces Matrix</span>
-            <Tag color="purple">{users.length}</Tag>
+            <Tag color="blue">{users.length}</Tag>
           </Space>
         }
       >

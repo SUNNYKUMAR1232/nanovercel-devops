@@ -68,7 +68,7 @@ export const TerminalPage: React.FC = () => {
           </span>
           <CodeOutlined />
           <span>ubuntu@ec2 — bash</span>
-          <Tag color="purple">{cwd}</Tag>
+          <Tag color="blue">{cwd}</Tag>
         </Space>
       }
       extra={
@@ -84,7 +84,7 @@ export const TerminalPage: React.FC = () => {
         ref={surfaceRef}
         onClick={() => inputRef.current?.focus()}
         style={{
-          background: '#07080c',
+          background: 'var(--nv-terminal-bg)',
           height: 520,
           overflowY: 'auto',
           padding: 16,
@@ -99,7 +99,7 @@ export const TerminalPage: React.FC = () => {
             key={i}
             style={{
               whiteSpace: 'pre-wrap',
-              color: l.kind === 'cmd' ? '#a78bfa' : l.kind === 'err' ? '#fb7185' : '#e4e4e7',
+              color: l.kind === 'cmd' ? '#60a5fa' : l.kind === 'err' ? '#fb7185' : '#e4e4e7',
             }}
           >
             {l.text}

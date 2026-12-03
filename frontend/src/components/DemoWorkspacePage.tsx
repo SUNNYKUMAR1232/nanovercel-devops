@@ -157,8 +157,8 @@ export const DemoWorkspacePage: React.FC<DemoWorkspacePageProps> = ({ email, onL
 
   const chatAtLimit = overview.chatbot.messagesUsed >= overview.chatbot.dailyLimit;
   return (
-    <Layout style={{ minHeight: '100vh', background: '#0a0a0f' }}>
-      <Header style={{ background: '#11131a', borderBottom: '1px solid #1f222d', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInline: 24 }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--nv-bg-deep)' }}>
+      <Header style={{ background: 'var(--nv-glass)', borderBottom: '1px solid var(--nv-glass-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInline: 24 }}>
         <Space>
           <Title level={4} style={{ color: '#fff', margin: 0 }}>NanoVercel Demo</Title>
           <Tag color="blue">Shared limited account</Tag>

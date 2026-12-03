@@ -253,7 +253,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             samples={history}
             valueKey="mem"
             unit="%"
-            color="#a78bfa"
+            color="#60a5fa"
             maxValue={100}
             currentValue={String(mem)}
             subtitle={`${m.memUsedMB ?? 0} / ${m.memTotalMB ?? 0} MiB`}
@@ -275,9 +275,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <Card
         title={
           <Space>
-            <CloudServerOutlined style={{ color: '#a78bfa' }} />
+            <CloudServerOutlined style={{ color: '#60a5fa' }} />
             <span>Machine Fleet &amp; Node Matrix</span>
-            <Tag color="purple">{1 + machines.length} Nodes</Tag>
+            <Tag color="blue">{1 + machines.length} Nodes</Tag>
             <Tag color="green">{1 + connectedMachines} Online</Tag>
           </Space>
         }
@@ -328,7 +328,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <Space>
                     {mc.provider === 'local' ? (
-                      <LaptopOutlined style={{ color: '#a78bfa', fontSize: 16 }} />
+                      <LaptopOutlined style={{ color: '#60a5fa', fontSize: 16 }} />
                     ) : (
                       <CloudServerOutlined style={{ color: '#60a5fa', fontSize: 16 }} />
                     )}
@@ -381,14 +381,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 <div className="nv-matrix-tile" style={{ cursor: 'pointer' }} onClick={() => onNavigate('admin')}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                     <Text strong ellipsis style={{ maxWidth: '68%' }}>{u.email}</Text>
-                    <Tag color={u.role === 'super-admin' ? 'gold' : 'purple'}>{u.role}</Tag>
+                    <Tag color={u.role === 'super-admin' ? 'gold' : 'cyan'}>{u.role}</Tag>
                   </div>
                   <Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 6 }}>
                     {u.workspaceName || u.tenantId}
                   </Text>
                   <Space size={6} wrap>
                     <Tag color="green">{u.liveProjects}/{u.projects} apps live</Tag>
-                    <Tag color="cyan">{u.connectedMachines}/{u.machines} machines</Tag>
+                    <Tag color="blue">{u.connectedMachines}/{u.machines} machines</Tag>
                   </Space>
                 </div>
               </Col>

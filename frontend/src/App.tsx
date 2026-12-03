@@ -16,6 +16,7 @@ import {
   Spin,
   Drawer,
   Badge,
+  Grid,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -31,6 +32,7 @@ import {
   ReloadOutlined,
   ClusterOutlined,
   KeyOutlined,
+  MenuUnfoldOutlined,
 } from '@ant-design/icons';
 import type { AdminMatrixPayload, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
@@ -53,10 +55,15 @@ const { Title, Text } = Typography;
 const darkTheme = {
   algorithm: theme.darkAlgorithm,
   token: {
-    colorBgBase: '#0a0a0f',
-    colorBgContainer: '#11131a',
-    colorBorderSecondary: '#1f222d',
-    borderRadius: 10,
+    colorBgBase: '#030711',
+    colorBgContainer: '#080f1d',
+    colorBgElevated: '#0b1528',
+    colorBorder: '#1e3352',
+    colorBorderSecondary: '#152641',
+    colorPrimary: '#3b82f6',
+    colorInfo: '#60a5fa',
+    colorTextBase: '#f1f5f9',
+    borderRadius: 12,
   },
 };
 
@@ -86,7 +93,9 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [machineModalOpen, setMachineModalOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isFirstSignup, setIsFirstSignup] = useState(false);
+  const screens = Grid.useBreakpoint();
 
   const [ghRepos, setGhRepos] = useState<Array<{ name: string; full_name: string; clone_url: string; default_branch: string; language: string }>>([]);
 
@@ -270,7 +279,7 @@ const App: React.FC = () => {
 
   if (!authChecked) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: '#0a0a0f' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', background: 'var(--nv-bg-deep)' }}>
         <Spin size="large" />
       </div>
     );
@@ -352,80 +361,111 @@ const App: React.FC = () => {
   }
 
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
+  const isCompact = !screens.lg;
+  const isCompactHeader = !screens.xl;
+  const navigationItems = [
+    { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
+    { key: 'projects', icon: <ProjectOutlined />, label: `Projects (${projects.length})` },
+    { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & DNS' },
+    { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
+    { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
+    { key: 'security', icon: <SafetyOutlined />, label: 'Security' },
+    ...(adminMatrix
+      ? [
+          { key: 'admin', icon: <ClusterOutlined />, label: 'Admin Matrix' },
+          { key: 'secrets', icon: <KeyOutlined />, label: 'Secret Manager' },
+        ]
+      : []),
+  ];
+  const handleNavigation = (key: string) => {
+    setActiveKey(key);
+    setMobileNavOpen(false);
+  };
 
   return (
     <ConfigProvider theme={darkTheme}>
-      <Layout style={{ minHeight: '100vh' }}>
-        <Sider breakpoint="lg" collapsedWidth="0" style={{ borderRight: '1px solid #1f222d' }}>
-          <div style={{ padding: '20px 16px', textAlign: 'center' }}>
-            <img src="/favicon.svg" alt="" width="36" height="36" style={{ display: 'block', margin: '0 auto 8px' }} />
-            <Title level={4} style={{ color: '#fff', margin: 0 }}>NanoVercel</Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>DevOps Host Engine</Text>
-          </div>
-          <Menu
-            theme="dark"
-            mode="inline"
-            selectedKeys={[activeKey]}
-            onClick={(e) => setActiveKey(e.key)}
-            items={[
-              { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
-              { key: 'projects', icon: <ProjectOutlined />, label: `Projects (${projects.length})` },
-              { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & DNS' },
-              { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
-              { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
-              { key: 'security', icon: <SafetyOutlined />, label: 'Security' },
-              ...(adminMatrix
-                ? [
-                    { key: 'admin', icon: <ClusterOutlined />, label: 'Admin Matrix' },
-                    { key: 'secrets', icon: <KeyOutlined />, label: 'Secret Manager' },
-                  ]
-                : []),
-            ]}
-          />
-        </Sider>
+      <Layout className="nv-app-layout">
+        {screens.lg && (
+          <Sider width={240} className="nv-sider" style={{ borderRight: '1px solid rgba(96, 165, 250, 0.1)' }}>
+            <div style={{ padding: '20px 16px', textAlign: 'center' }}>
+              <img src="/favicon.svg" alt="" width="36" height="36" style={{ display: 'block', margin: '0 auto 8px' }} />
+              <Title level={4} style={{ color: '#fff', margin: 0 }}>NanoVercel</Title>
+              <Text type="secondary" style={{ fontSize: 12 }}>DevOps Host Engine</Text>
+            </div>
+            <Menu
+              theme="dark"
+              mode="inline"
+              selectedKeys={[activeKey]}
+              onClick={(e) => handleNavigation(e.key)}
+              items={navigationItems}
+            />
+          </Sider>
+        )}
 
-        <Layout>
-          <Header
-            style={{
-              background: '#11131a',
-              borderBottom: '1px solid #1f222d',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '0 24px',
-            }}
-          >
-            <Space>
-              <Title level={5} style={{ margin: 0, color: '#fff' }}>
-                {pageTitles[activeKey] || 'Dashboard'}
-              </Title>
-              <Badge status="processing" text={`${runningCount} live`} />
-            </Space>
-            <Space>
-              {workspaceName && (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {workspaceName} ({userEmail})
-                </Text>
+        <Layout className="nv-main-layout">
+          <Header className={`nv-header${isCompactHeader ? ' nv-header-compact' : ''}`}>
+            <div className="nv-header-heading">
+              {isCompact && (
+                <Button
+                  className="nv-mobile-menu-button"
+                  type="text"
+                  icon={<MenuUnfoldOutlined />}
+                  aria-label="Open navigation"
+                  onClick={() => setMobileNavOpen(true)}
+                />
               )}
+              <div className="nv-header-title">
+                <Title level={5} style={{ margin: 0, color: '#fff' }}>
+                  {pageTitles[activeKey] || 'Dashboard'}
+                </Title>
+                <Badge status="processing" text={`${runningCount} live`} />
+              </div>
+            </div>
+            {workspaceName && (
+              <Text
+                className="nv-header-workspace"
+                type="secondary"
+                title={`${workspaceName} (${userEmail})`}
+              >
+                {workspaceName} ({userEmail})
+              </Text>
+            )}
+            <Space className="nv-header-actions" size={8}>
               <Button
+                className="nv-header-action"
                 icon={<CloudServerOutlined />}
+                aria-label="Connect Machine"
+                title="Connect Machine"
                 onClick={() => {
                   setIsFirstSignup(false);
                   setMachineModalOpen(true);
                 }}
               >
-                Connect Machine
+                {!isCompactHeader && 'Connect Machine'}
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={() => fetchDashboardData(true)} loading={loading}>
-                Refresh
+              <Button
+                className="nv-header-action"
+                icon={<ReloadOutlined />}
+                aria-label="Refresh"
+                title="Refresh"
+                onClick={() => fetchDashboardData(true)}
+                loading={loading}
+              >
+                {!isCompactHeader && 'Refresh'}
               </Button>
-              <Button icon={<LogoutOutlined />} onClick={handleLogout}>
-                Sign out
+              <Button
+                className="nv-header-action"
+                icon={<LogoutOutlined />}
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={handleLogout}
+              >
+                {!isCompactHeader && 'Sign out'}
               </Button>
             </Space>
           </Header>
 
-          <Content style={{ padding: 24 }}>
+          <Content className="nv-content">
             <div key={activeKey} className="nv-page-container">
               {activeKey === 'overview' && (
                 <OverviewPage
@@ -468,6 +508,31 @@ const App: React.FC = () => {
             </div>
           </Content>
         </Layout>
+
+        {isCompact && (
+          <Drawer
+            className="nv-mobile-nav"
+            title={
+              <Space>
+                <img src="/favicon.svg" alt="" width="28" height="28" />
+                <span>NanoVercel</span>
+              </Space>
+            }
+            placement="left"
+            size="default"
+            open={mobileNavOpen}
+            onClose={() => setMobileNavOpen(false)}
+            styles={{ body: { padding: 0 } }}
+          >
+            <Menu
+              theme="dark"
+              mode="inline"
+              selectedKeys={[activeKey]}
+              onClick={(e) => handleNavigation(e.key)}
+              items={navigationItems}
+            />
+          </Drawer>
+        )}
 
         <Modal
           title="Deploy New Project"
