@@ -250,13 +250,18 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <Col>
             <Space direction="vertical" size={2}>
               <Title level={4} style={{ margin: 0 }}>
-                <CheckCircleOutlined style={{ color: '#52c41a', marginRight: 8 }} />
-                {m.hostname || 'EC2 Host'} — System Healthy
+                <CheckCircleOutlined style={{ color: isAdmin || connectedMachines.length > 0 ? '#52c41a' : '#faad14', marginRight: 8 }} />
+                {isAdmin
+                  ? `${m.hostname || 'EC2 Host'} — System Healthy`
+                  : machines.length > 0
+                    ? `Workspace Fleet — ${connectedMachines.length} of ${machines.length} Machines Online`
+                    : 'Workspace Ready — Connect Your First Machine'}
               </Title>
               <Text type="secondary">
                 {runningCount} of {projects.length} services live
-                {metricsPayload.mainDomain ? ` · Main Domain: ${metricsPayload.mainDomain}` : ''}
-                {m.uptime ? ` · Uptime ${m.uptime}` : ''}
+                {isAdmin && metricsPayload.mainDomain ? ` · Main Domain: ${metricsPayload.mainDomain}` : ''}
+                {isAdmin && m.uptime ? ` · Uptime ${m.uptime}` : ''}
+                {!isAdmin && machines.length > 0 ? ` · ${machines.length} configured machine(s)` : ''}
               </Text>
             </Space>
           </Col>
