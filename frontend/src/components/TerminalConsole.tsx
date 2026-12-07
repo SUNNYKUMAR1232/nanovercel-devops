@@ -39,7 +39,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cmd: input }),
+        body: JSON.stringify({ command: input }),
       });
       const data = await res.json().catch(() => ({}));
       const out = data.output || data.stdout || data.error || JSON.stringify(data);
