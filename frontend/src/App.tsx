@@ -27,7 +27,7 @@ import {
   PlusOutlined,
 } from '@ant-design/icons';
 import { Card, Popconfirm, Table, Tag } from 'antd';
-import type { DeploymentRecord, MachineRecord, MetricsPayload, Project } from './types';
+import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { DomainsPage } from './components/DomainsPage';
@@ -58,7 +58,6 @@ const pageTitles: Record<string, string> = {
 const App: React.FC = () => {
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
-  const [machines, setMachines] = useState<MachineRecord[]>([]);
   const [deployments, setDeployments] = useState<DeploymentRecord[]>([]);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({} as MetricsPayload);
   const [loading, setLoading] = useState(false);
@@ -76,10 +75,7 @@ const App: React.FC = () => {
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [metRes, machRes] = await Promise.all([
-        fetch('/api/metrics'),
-        fetch('/api/machines'),
-      ]);
+      const metRes = await fetch('/api/metrics');
       if (metRes.ok) {
         const m: MetricsPayload = await metRes.json();
         setMetricsPayload(m);
@@ -89,10 +85,6 @@ const App: React.FC = () => {
         if (Array.isArray(m.deployments)) {
           setDeployments(m.deployments);
         }
-      }
-      if (machRes.ok) {
-        const machData = await machRes.json();
-        setMachines(Array.isArray(machData) ? machData : machData.machines || []);
       }
     } catch {
       message.error('Failed to load dashboard data');
@@ -264,7 +256,7 @@ const App: React.FC = () => {
             {activeKey === 'overview' && (
               <OverviewPage
                 projects={activeProjects}
-                machines={machines}
+                machines={[]}
                 metricsPayload={metricsPayload}
                 onNavigate={setActiveKey}
                 onOpenCreate={() => setCreateOpen(true)}
