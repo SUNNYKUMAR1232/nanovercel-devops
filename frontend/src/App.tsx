@@ -98,6 +98,14 @@ const pageTitles: Record<string, string> = {
   ai: 'AI Deploy Assistant',
 };
 
+const VALID_TABS = new Set(['overview', 'projects', 'history', 'trash', 'terminal', 'settings']);
+
+const getTabFromHash = (): string => {
+  if (typeof window === 'undefined') return 'overview';
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  return VALID_TABS.has(raw) ? raw : 'overview';
+};
+
 const App: React.FC = () => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
@@ -114,7 +122,7 @@ const App: React.FC = () => {
     }
     return 3;
   });
-  const [activeKey, setActiveKey] = useState('overview');
+  const [activeKey, setActiveKey] = useState<string>(getTabFromHash);
   const [projects, setProjects] = useState<Project[]>([]);
   const [deployments, setDeployments] = useState<DeploymentRecord[]>([]);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({} as MetricsPayload);
@@ -151,6 +159,21 @@ const App: React.FC = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/${activeKey}`;
+      if (window.location.hash !== targetHash) {
+        window.history.replaceState(null, '', targetHash);
+      }
+    }
+  }, [activeKey]);
+
+  useEffect(() => {
+    const onHashChange = () => setActiveKey(getTabFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => {
     if (!isMobile) {
