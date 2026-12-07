@@ -120,6 +120,7 @@ const App: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('nv-theme', isDark ? 'dark' : 'light');
     document.body.style.backgroundColor = isDark ? '#0a0a0f' : '#f8fafc';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
   }, [isDark]);
 
   const handleProjectAction = async (id: string, action: string) => {
@@ -254,10 +255,15 @@ const App: React.FC = () => {
           <Header
             style={{
               display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
               justifyContent: 'space-between',
               alignItems: 'center',
-              padding: '0 24px',
-              borderBottom: '1px solid #1f222d',
+              padding: '10px 16px',
+              height: 'auto',
+              minHeight: 64,
+              background: isDark ? '#11131a' : '#ffffff',
+              borderBottom: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}`,
             }}
           >
             <Space>

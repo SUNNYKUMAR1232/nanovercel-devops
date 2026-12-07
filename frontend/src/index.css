@@ -837,3 +837,15 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+[data-theme='light'] .nv-metric-card,
+[data-theme='light'] .nv-matrix-tile {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
+[data-theme='light'] .nv-log-viewer {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #1e293b;
+}
