@@ -46,6 +46,7 @@ const darkTheme = {
   token: {
     colorBgBase: '#0a0a0f',
     colorBgContainer: '#11131a',
+    colorBgElevated: '#11131a',
     colorBorderSecondary: '#1f222d',
     borderRadius: 10,
   },
@@ -67,6 +68,7 @@ const lightTheme = {
   token: {
     colorBgBase: '#f8fafc',
     colorBgContainer: '#ffffff',
+    colorBgElevated: '#ffffff',
     colorBorderSecondary: '#e2e8f0',
     borderRadius: 10,
   },
