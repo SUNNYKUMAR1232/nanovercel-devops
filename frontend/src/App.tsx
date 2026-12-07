@@ -164,6 +164,32 @@ const App: React.FC = () => {
 
   useEffect(() => {
     fetchDashboardData();
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch('/api/metrics');
+        if (!res.ok) return;
+        const m: MetricsPayload = await res.json();
+        setMetricsPayload((prev) => {
+          const prevHist = Array.isArray(prev?.history) ? prev.history : [];
+          const serverHist = Array.isArray(m.history) && m.history.length > 0 ? m.history : prevHist;
+          const nowSample = {
+            ts: new Date().toLocaleTimeString(),
+            memPercent: m.system?.memPercent ?? 0,
+            load1m: m.system?.load1m ?? 0,
+          };
+          const nextHist =
+            Array.isArray(m.history) && m.history.length > 1
+              ? m.history
+              : [...serverHist.slice(-59), nowSample];
+          return { ...m, history: nextHist };
+        });
+        if (Array.isArray(m.projects)) setProjects(m.projects);
+        if (Array.isArray(m.deployments)) setDeployments(m.deployments);
+      } catch {
+        // silent background poll
+      }
+    }, 1000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
