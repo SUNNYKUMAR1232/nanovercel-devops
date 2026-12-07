@@ -32,7 +32,7 @@ import {
   CodeOutlined,
   HistoryOutlined,
 } from '@ant-design/icons';
-import { Card, FloatButton, Grid, Popconfirm, Select, Table, Tabs, Tag } from 'antd';
+import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
