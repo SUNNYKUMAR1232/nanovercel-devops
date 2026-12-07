@@ -861,3 +861,16 @@ body {
   background: #ffffff !important;
   border-color: #e2e8f0 !important;
 }
+
+[data-theme='light'] .nv-workflow-banner,
+[data-theme='light'] .nv-ai-wash,
+[data-theme='light'] .nv-hero-card {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+[data-theme='light'] .nv-workflow-step,
+[data-theme='light'] .nv-workflow-step * {
+  color: #0f172a !important;
+}
