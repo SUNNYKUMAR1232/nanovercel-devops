@@ -13,7 +13,6 @@ import {
   theme,
   Spin,
   Drawer,
-  Badge,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -249,7 +248,6 @@ const App: React.FC = () => {
 
   const activeProjects = projects.filter((p) => !p.deletedAt);
   const trashedProjects = projects.filter((p) => !!p.deletedAt);
-  const runningCount = activeProjects.filter((p) => p.serviceState === 'running' || p.serviceState === 'active').length;
 
   const navItems = [
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
