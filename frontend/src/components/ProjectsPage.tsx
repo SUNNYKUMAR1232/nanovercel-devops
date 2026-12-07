@@ -269,7 +269,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const renderProjectActions = (record: Project) => {
     if (record.id === '__control_plane__') {
-      return <Tag color="purple">System · Protected (Non-Deletable)</Tag>;
+      return (
+        <Space className="nv-responsive-record-actions" wrap>
+          <Button size="small" icon={<HistoryOutlined />} onClick={() => setHistoryProject(record)}>
+            History
+          </Button>
+          <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
+            Logs
+          </Button>
+          <Tag color="purple">System · Protected</Tag>
+        </Space>
+      );
     }
     return (
     <Space className="nv-responsive-record-actions" wrap>
