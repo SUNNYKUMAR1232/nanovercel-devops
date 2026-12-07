@@ -24,7 +24,7 @@ import {
   GithubOutlined,
   CloudServerOutlined,
 } from '@ant-design/icons';
-import type { DeploymentRecord, MetricsPayload, Project } from './types';
+import type { DeploymentRecord, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { MachinesPage } from './components/MachinesPage';
@@ -56,6 +56,7 @@ const pageTitles: Record<string, string> = {
 const App: React.FC = () => {
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
+  const [machines, setMachines] = useState<MachineRecord[]>([]);
   const [deployments, setDeployments] = useState<DeploymentRecord[]>([]);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({} as MetricsPayload);
   const [loading, setLoading] = useState(false);
@@ -73,20 +74,23 @@ const App: React.FC = () => {
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [projRes, metRes] = await Promise.all([
-        fetch('/api/projects'),
+      const [metRes, machRes] = await Promise.all([
         fetch('/api/metrics'),
+        fetch('/api/machines'),
       ]);
-      if (projRes.ok) {
-        const data = await projRes.json();
-        setProjects(Array.isArray(data) ? data : data.projects || []);
-      }
       if (metRes.ok) {
         const m: MetricsPayload = await metRes.json();
         setMetricsPayload(m);
+        if (Array.isArray(m.projects)) {
+          setProjects(m.projects);
+        }
         if (Array.isArray(m.deployments)) {
           setDeployments(m.deployments);
         }
+      }
+      if (machRes.ok) {
+        const machData = await machRes.json();
+        setMachines(Array.isArray(machData) ? machData : machData.machines || []);
       }
     } catch {
       message.error('Failed to load dashboard data');
@@ -253,7 +257,7 @@ const App: React.FC = () => {
             {activeKey === 'overview' && (
               <OverviewPage
                 projects={projects}
-                machines={[]}
+                machines={machines}
                 metricsPayload={metricsPayload}
                 onNavigate={setActiveKey}
                 onOpenCreate={() => setCreateOpen(true)}
