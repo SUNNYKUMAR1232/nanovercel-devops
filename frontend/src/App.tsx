@@ -31,6 +31,7 @@ import {
   SettingOutlined,
   CodeOutlined,
   HistoryOutlined,
+  CloseOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -677,20 +678,38 @@ const App: React.FC = () => {
         {logsLoading ? <Spin /> : <div className="nv-log-viewer">{logsContent}</div>}
       </Drawer>
 
-      <Drawer
-        title="AI Deploy Assistant"
-        open={aiOpen}
-        onClose={() => setAiOpen(false)}
-        width={isMobile ? '100%' : 560}
-      >
-        <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
-      </Drawer>
+      {aiOpen && (
+        <Card
+          size="small"
+          title={
+            <Space>
+              <RobotOutlined style={{ color: '#60a5fa' }} />
+              <span>AI Deploy Assistant</span>
+            </Space>
+          }
+          extra={
+            <Button type="text" size="small" icon={<CloseOutlined />} onClick={() => setAiOpen(false)} />
+          }
+          style={{
+            position: 'fixed',
+            right: isMobile ? 12 : 24,
+            bottom: isMobile ? 76 : 84,
+            width: isMobile ? 'calc(100vw - 24px)' : 420,
+            maxHeight: '72vh',
+            overflowY: 'auto',
+            zIndex: 1001,
+            boxShadow: '0 18px 48px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
+        </Card>
+      )}
 
       <FloatButton
         type="primary"
-        icon={<RobotOutlined />}
+        icon={aiOpen ? <CloseOutlined /> : <RobotOutlined />}
         tooltip="AI Deploy Assistant"
-        onClick={() => setAiOpen(true)}
+        onClick={() => setAiOpen((v) => !v)}
         style={{ right: 24, bottom: 24, zIndex: 1000 }}
       />
     </ConfigProvider>
