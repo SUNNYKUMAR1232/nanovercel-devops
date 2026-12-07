@@ -41,10 +41,24 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: input }),
       });
-      const data = await res.json().catch(() => ({}));
-      const out = data.output || data.stdout || data.error || JSON.stringify(data);
-      if (out) {
-        setLogs((prev) => [...prev, String(out).trimEnd()]);
+      const raw = await res.text();
+      const lines = raw
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l) => {
+          try {
+            const obj = JSON.parse(l);
+            if (obj.type === 'out' || obj.type === 'err') return String(obj.text || '').trimEnd();
+            if (obj.error) return String(obj.error);
+            return '';
+          } catch {
+            return l;
+          }
+        })
+        .filter(Boolean);
+      if (lines.length > 0) {
+        setLogs((prev) => [...prev, ...lines]);
       }
     } catch {
       setLogs((prev) => [...prev, 'Error: failed to execute command']);
