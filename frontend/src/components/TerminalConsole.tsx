@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Button, Input, Space } from 'antd';
+import type { InputRef } from 'antd';
 
 interface TerminalConsoleProps {
   pathLabel?: string;
@@ -19,6 +20,7 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
   const [logs, setLogs] = useState<string[]>([
     `NanoVercel VM Terminal — connected (${endpoint})`,
   ]);
+  const inputRef = useRef<InputRef>(null);
 
   const runCmd = async (override?: string) => {
     const input = (override ?? cmd).trim();
@@ -48,16 +50,19 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
       setLogs((prev) => [...prev, 'Error: failed to execute command']);
     } finally {
       setRunning(false);
+      setTimeout(() => inputRef.current?.focus(), 0);
     }
   };
 
   return (
     <div
+      onClick={() => inputRef.current?.focus()}
       style={{
         background: '#1e222a',
         border: '1px solid #2c313c',
         borderRadius: 10,
         overflow: 'hidden',
+        cursor: 'text',
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       }}
     >
@@ -87,13 +92,13 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
           <span style={{ background: '#e2e8f0', color: '#0f172a', padding: '2px 8px', borderRadius: 4, fontWeight: 600 }}>
             at {new Date().toLocaleTimeString()}
           </span>
-          <Button size="small" onClick={() => setLogs([])}>
+          <Button size="small" onClick={(e) => { e.stopPropagation(); setLogs([]); }}>
             Clear
           </Button>
         </Space>
       </div>
 
-      <div style={{ padding: '10px 14px', minHeight: 340, maxHeight: 480, overflowY: 'auto', color: '#e5e7eb', fontSize: 13, lineHeight: 1.6 }}>
+      <div style={{ padding: '12px 14px', minHeight: 380, maxHeight: 520, overflowY: 'auto', color: '#e5e7eb', fontSize: 13, lineHeight: 1.6 }}>
         {logs.map((line, i) => (
           <div key={i} style={{ display: 'flex', gap: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
             <span style={{ color: '#6b7280', minWidth: 28, textAlign: 'right', userSelect: 'none' }}>{i + 1}</span>
@@ -102,40 +107,38 @@ export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
             </span>
           </div>
         ))}
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderTop: '1px solid #2c313c', background: '#161920' }}>
-        <span style={{ color: '#22c55e', fontWeight: 700 }}>&gt;</span>
-        <Input
-          variant="borderless"
-          style={{ color: '#f8fafc', fontFamily: 'inherit', padding: 0 }}
-          value={cmd}
-          onChange={(e) => setCmd(e.target.value)}
-          onPressEnter={() => runCmd()}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowUp' && history.length > 0) {
-              e.preventDefault();
-              const nextIdx = Math.min(histIdx + 1, history.length - 1);
-              setHistIdx(nextIdx);
-              setCmd(history[nextIdx]);
-            } else if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              const nextIdx = histIdx - 1;
-              if (nextIdx < 0) {
-                setHistIdx(-1);
-                setCmd('');
-              } else {
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+          <span style={{ color: '#22c55e', fontWeight: 700 }}>&gt;</span>
+          <Input
+            ref={inputRef}
+            autoFocus
+            variant="borderless"
+            style={{ color: '#f8fafc', fontFamily: 'inherit', padding: 0, fontSize: 13 }}
+            value={cmd}
+            onChange={(e) => setCmd(e.target.value)}
+            onPressEnter={() => runCmd()}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowUp' && history.length > 0) {
+                e.preventDefault();
+                const nextIdx = Math.min(histIdx + 1, history.length - 1);
                 setHistIdx(nextIdx);
                 setCmd(history[nextIdx]);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                const nextIdx = histIdx - 1;
+                if (nextIdx < 0) {
+                  setHistIdx(-1);
+                  setCmd('');
+                } else {
+                  setHistIdx(nextIdx);
+                  setCmd(history[nextIdx]);
+                }
               }
-            }
-          }}
-          placeholder="Type command and press Enter (Up/Down for history)..."
-          disabled={running}
-        />
-        <Button type="primary" size="small" loading={running} onClick={() => runCmd()}>
-          Run
-        </Button>
+            }}
+            placeholder={running ? 'Running...' : ''}
+            disabled={running}
+          />
+        </div>
       </div>
     </div>
   );
