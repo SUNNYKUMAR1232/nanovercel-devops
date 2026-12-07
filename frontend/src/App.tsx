@@ -92,7 +92,7 @@ const lightTheme = {
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects',
-  history: 'Deployment & Rollback History',
+  history: 'Deployment History',
   trash: 'Trash',
   terminal: 'Terminal',
   settings: 'Settings',
