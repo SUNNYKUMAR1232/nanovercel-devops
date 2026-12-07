@@ -560,7 +560,7 @@ const App: React.FC = () => {
                     key: 'domains',
                     label: (
                       <span>
-                        <GlobalOutlined /> Domains &amp; SSL
+                        <GlobalOutlined /> Domains
                       </span>
                     ),
                     children: <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />,
@@ -569,7 +569,7 @@ const App: React.FC = () => {
                     key: 'keys',
                     label: (
                       <span>
-                        <KeyOutlined /> Integrations &amp; Keys
+                        <KeyOutlined /> API Keys
                       </span>
                     ),
                     children: (
