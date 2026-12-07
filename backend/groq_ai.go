@@ -17,13 +17,13 @@ import (
 var groqKeyFile = envOr("NANOVERCEL_GROQ_KEY_FILE", filepath.Join(filepath.Dir(stateFile), "groq_api_key"))
 
 func defaultGroqAIConfig() GroqAIConfig {
-	return GroqAIConfig{Provider: "groq", Model: "llama-3.3-70b-versatile"}
+	return GroqAIConfig{Provider: "opencode", Model: "kimi-k3"}
 }
 
 func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 	p := strings.ToLower(strings.TrimSpace(cfg.Provider))
-	if p != "openai" && p != "anthropic" {
-		p = "groq"
+	if p != "openai" && p != "anthropic" && p != "groq" {
+		p = "opencode"
 	}
 	cfg.Provider = p
 	if strings.TrimSpace(cfg.Model) == "" || cfg.Model == "mixtral-8x7b-32768" {
@@ -32,8 +32,10 @@ func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 			cfg.Model = "gpt-4o"
 		case "anthropic":
 			cfg.Model = "claude-sonnet-4-5"
-		default:
+		case "groq":
 			cfg.Model = "llama-3.3-70b-versatile"
+		default:
+			cfg.Model = "kimi-k3"
 		}
 	}
 	cfg.KeySet = readGroqAPIKey() != ""
@@ -278,6 +280,8 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 	endpoint := "https://api.groq.com/openai/v1/chat/completions"
 	if provider == "openai" {
 		endpoint = "https://api.openai.com/v1/chat/completions"
+	} else if provider == "opencode" {
+		endpoint = "https://opencode.ai/inference/openai/v1/chat/completions"
 	}
 
 	var raw []byte
@@ -682,6 +686,8 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 	url := "https://api.groq.com/openai/v1/models"
 	if provider == "openai" {
 		url = "https://api.openai.com/v1/models"
+	} else if provider == "opencode" {
+		url = "https://opencode.ai/inference/openai/v1/models"
 	}
 	req, _ := http.NewRequest(http.MethodGet, url, nil)
 	req.Header.Set("Authorization", "Bearer "+apiKey)
