@@ -661,24 +661,36 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 		provider = "groq"
 	}
 
+	defaultModels := map[string][]string{
+		"groq":      {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"},
+		"opencode":  {"deepseek-v4.1-flash-free", "kimi-k3", "mimo-v2.6-flash-free", "claude-sonnet-4-5", "gpt-5"},
+		"openai":    {"gpt-4o", "gpt-4o-mini", "o3-mini"},
+		"anthropic": {"claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"},
+	}
+
 	if provider == "anthropic" {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"provider": provider,
 			"live":     false,
-			"models":   []string{"claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"},
+			"models":   defaultModels["anthropic"],
 		})
 		return
 	}
 
 	apiKey := strings.TrimSpace(body.ApiKey)
 	if apiKey == "" {
-		apiKey = readGroqAPIKey()
+		mu.RLock()
+		savedProvider := appState.GroqAI.Provider
+		mu.RUnlock()
+		if savedProvider == provider {
+			apiKey = readGroqAPIKey()
+		}
 	}
 	if apiKey == "" {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"provider": provider,
 			"live":     false,
-			"models":   []string{},
+			"models":   defaultModels[provider],
 		})
 		return
 	}
