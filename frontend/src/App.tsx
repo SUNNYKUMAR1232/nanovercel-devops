@@ -301,9 +301,10 @@ const App: React.FC = () => {
     setLogsLoading(true);
     setLogsContent('');
     try {
-      const res = await fetch(`/api/projects/logs?id=${encodeURIComponent(project.id)}`);
+      const res = await fetch(`/api/projects/logs?projectId=${encodeURIComponent(project.id)}`);
       if (res.ok) {
-        setLogsContent((await res.text()) || 'No logs available yet.');
+        const data = await res.json().catch(() => null);
+        setLogsContent((data && data.logs) || 'No logs available yet.');
       } else {
         setLogsContent('Failed to load logs.');
       }
@@ -690,7 +691,7 @@ const App: React.FC = () => {
         icon={<RobotOutlined />}
         tooltip="AI Deploy Assistant"
         onClick={() => setAiOpen(true)}
-        style={{ right: 24, bottom: 24 }}
+        style={{ right: 24, bottom: 24, zIndex: 1000 }}
       />
     </ConfigProvider>
   );

@@ -1449,15 +1449,22 @@ func main() {
 
 	mux.HandleFunc("/api/projects/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		projectID := r.URL.Query().Get("projectId")
-		mu.RLock()
-		var svc string
-		for _, p := range appState.Projects {
-			if p.ID == projectID {
-				svc = p.ServiceName
-				break
-			}
+		if projectID == "" {
+			projectID = r.URL.Query().Get("id")
 		}
-		mu.RUnlock()
+		var svc string
+		if projectID == "__control_plane__" {
+			svc = "nanovercel"
+		} else {
+			mu.RLock()
+			for _, p := range appState.Projects {
+				if p.ID == projectID {
+					svc = p.ServiceName
+					break
+				}
+			}
+			mu.RUnlock()
+		}
 		if svc == "" {
 			writeJSON(w, 404, map[string]string{"error": "Project not found"})
 			return

@@ -179,7 +179,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const [machineForm] = Form.useForm();
   const isAdmin = Boolean(adminMatrix);
   const m = metricsPayload.metrics || {};
-  const history = isAdmin ? (metricsPayload.history || []) : [];
+  const history = metricsPayload.history || [];
   const runningCount = projects.filter((p) => p.serviceState === 'active' || p.httpCode === 200).length;
   const load1m = m.load1m ?? m.cpuLoad1 ?? 0;
   const memUsed = m.memUsedMB ?? 0;

@@ -104,7 +104,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     branch: 'main',
     host: typeof window !== 'undefined' ? window.location.hostname : '',
     publicUrl: typeof window !== 'undefined' ? window.location.origin : '',
-    serviceState: 'running',
+    serviceState: 'active',
     httpCode: 200,
     port: 9090,
   };
