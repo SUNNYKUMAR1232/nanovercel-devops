@@ -139,6 +139,38 @@ const App: React.FC = () => {
 
   const [createForm] = Form.useForm();
   const [githubForm] = Form.useForm();
+  const [aiKeyForm] = Form.useForm();
+
+  const [aiModels, setAiModels] = useState<string[]>(['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
+  const [aiModelsLoading, setAiModelsLoading] = useState(false);
+
+  const loadAiModels = async (providerVal?: string, keyVal?: string) => {
+    const provider = providerVal || aiKeyForm.getFieldValue('provider') || 'groq';
+    const apiKey = keyVal !== undefined ? keyVal : aiKeyForm.getFieldValue('apiKey') || '';
+    setAiModelsLoading(true);
+    try {
+      const res = await fetch('/api/ai/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, apiKey }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data.models) ? data.models : [];
+        if (list.length > 0) {
+          setAiModels(list);
+          const cur = aiKeyForm.getFieldValue('model');
+          if (!cur || !list.includes(cur)) {
+            aiKeyForm.setFieldValue('model', list[0]);
+          }
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setAiModelsLoading(false);
+    }
+  };
 
   const fetchDashboardData = async () => {
     setLoading(true);
@@ -544,8 +576,9 @@ const App: React.FC = () => {
                       <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 600 }}>
                         <Card title="AI Provider & API Key">
                           <Form
+                            form={aiKeyForm}
                             layout="vertical"
-                            initialValues={{ provider: 'groq', model: 'llama-3.3-70b-versatile', apiKey: '' }}
+                            initialValues={{ provider: 'groq', model: 'openai/gpt-oss-120b', apiKey: '' }}
                             onFinish={async (vals) => {
                               const res = await fetch('/api/ai/config', {
                                 method: 'POST',
@@ -558,6 +591,7 @@ const App: React.FC = () => {
                           >
                             <Form.Item name="provider" label="Provider">
                               <Select
+                                onChange={(val) => loadAiModels(val)}
                                 options={[
                                   { value: 'groq', label: 'Groq (Free Tier)' },
                                   { value: 'opencode', label: 'OpenCode' },
@@ -566,13 +600,26 @@ const App: React.FC = () => {
                                 ]}
                               />
                             </Form.Item>
-                            <Form.Item name="model" label="Model">
-                              <Input placeholder="llama-3.3-70b-versatile" />
-                            </Form.Item>
                             <Form.Item name="apiKey" label="API Key">
-                              <Input.Password placeholder="gsk_... or sk_..." />
+                              <Input.Password
+                                placeholder="gsk_... or sk_..."
+                                onBlur={(e) => loadAiModels(undefined, e.target.value)}
+                              />
                             </Form.Item>
-                            <Button type="primary" htmlType="submit">Save AI Key</Button>
+                            <Form.Item name="model" label="Active Model">
+                              <Select
+                                showSearch
+                                loading={aiModelsLoading}
+                                placeholder="Select active model"
+                                options={aiModels.map((m) => ({ value: m, label: m }))}
+                              />
+                            </Form.Item>
+                            <Space>
+                              <Button onClick={() => loadAiModels()} loading={aiModelsLoading}>
+                                Refresh Models
+                              </Button>
+                              <Button type="primary" htmlType="submit">Save AI Key</Button>
+                            </Space>
                           </Form>
                         </Card>
                         <Card title="GitHub Personal Access Token">
