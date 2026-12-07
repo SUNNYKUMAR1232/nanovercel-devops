@@ -28,8 +28,9 @@ import {
   KeyOutlined,
   SunOutlined,
   MoonOutlined,
+  MenuOutlined,
 } from '@ant-design/icons';
-import { Card, Popconfirm, Select, Table, Tag } from 'antd';
+import { Card, Grid, Popconfirm, Select, Table, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -48,6 +49,13 @@ const darkTheme = {
     colorBorderSecondary: '#1f222d',
     borderRadius: 10,
   },
+  components: {
+    Layout: {
+      headerBg: '#11131a',
+      siderBg: '#11131a',
+      bodyBg: '#0a0a0f',
+    },
+  },
 };
 
 const lightTheme = {
@@ -57,6 +65,13 @@ const lightTheme = {
     colorBgContainer: '#ffffff',
     colorBorderSecondary: '#e2e8f0',
     borderRadius: 10,
+  },
+  components: {
+    Layout: {
+      headerBg: '#ffffff',
+      siderBg: '#ffffff',
+      bodyBg: '#f8fafc',
+    },
   },
 };
 
@@ -70,6 +85,9 @@ const pageTitles: Record<string, string> = {
 };
 
 const App: React.FC = () => {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.lg;
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('nv-theme') !== 'light';
@@ -224,33 +242,56 @@ const App: React.FC = () => {
   const trashedProjects = projects.filter((p) => !!p.deletedAt);
   const runningCount = activeProjects.filter((p) => p.serviceState === 'running' || p.serviceState === 'active').length;
 
+  const navItems = [
+    { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
+    { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
+    { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
+    { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & Caddy' },
+    { key: 'keys', icon: <KeyOutlined />, label: 'Secrets & Keys' },
+    { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
+  ];
+
   return (
     <ConfigProvider theme={isDark ? darkTheme : lightTheme}>
       <Layout style={{ minHeight: '100vh' }}>
-        <Sider theme={isDark ? 'dark' : 'light'} breakpoint="lg" collapsedWidth="0" style={{ borderRight: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}` }}>
-          <div style={{ padding: '20px 16px', textAlign: 'center' }}>
-            <Title level={4} style={{ margin: 0 }}>
-              NanoVercel
-            </Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              Open Self-Hosted Deploy
-            </Text>
-          </div>
+        {!isMobile && (
+          <Sider theme={isDark ? 'dark' : 'light'} width={220} style={{ borderRight: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}` }}>
+            <div style={{ padding: '20px 16px', textAlign: 'center' }}>
+              <Title level={4} style={{ margin: 0 }}>
+                NanoVercel
+              </Title>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                Open Self-Hosted Deploy
+              </Text>
+            </div>
+            <Menu
+              theme={isDark ? 'dark' : 'light'}
+              mode="inline"
+              selectedKeys={[activeKey]}
+              onClick={(e) => setActiveKey(e.key)}
+              items={navItems}
+            />
+          </Sider>
+        )}
+        <Drawer
+          title="NanoVercel"
+          placement="left"
+          open={isMobile && mobileNavOpen}
+          onClose={() => setMobileNavOpen(false)}
+          width={240}
+          styles={{ body: { padding: 0 } }}
+        >
           <Menu
             theme={isDark ? 'dark' : 'light'}
             mode="inline"
             selectedKeys={[activeKey]}
-            onClick={(e) => setActiveKey(e.key)}
-            items={[
-              { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
-              { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
-              { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
-              { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & Caddy' },
-              { key: 'keys', icon: <KeyOutlined />, label: 'Secrets & Keys' },
-              { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
-            ]}
+            onClick={(e) => {
+              setActiveKey(e.key);
+              setMobileNavOpen(false);
+            }}
+            items={navItems}
           />
-        </Sider>
+        </Drawer>
         <Layout>
           <Header
             style={{
@@ -267,12 +308,15 @@ const App: React.FC = () => {
             }}
           >
             <Space>
+              {isMobile && (
+                <Button icon={<MenuOutlined />} onClick={() => setMobileNavOpen(true)} />
+              )}
               <Text strong style={{ fontSize: 16 }}>
                 {pageTitles[activeKey] || 'Dashboard'}
               </Text>
               <Badge status="processing" text={`${runningCount}/${activeProjects.length} running`} />
             </Space>
-            <Space>
+            <Space wrap size="small">
               <Button
                 icon={isDark ? <SunOutlined /> : <MoonOutlined />}
                 onClick={() => setIsDark((d) => !d)}
@@ -317,6 +361,7 @@ const App: React.FC = () => {
                   rowKey="id"
                   dataSource={trashedProjects}
                   loading={loading}
+                  scroll={{ x: 'max-content' }}
                   locale={{ emptyText: 'Trash is empty' }}
                   columns={[
                     { title: 'Project', dataIndex: 'name', key: 'name', render: (n: string) => <Text strong>{n}</Text> },
