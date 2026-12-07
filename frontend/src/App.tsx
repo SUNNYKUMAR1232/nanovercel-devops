@@ -25,8 +25,9 @@ import {
   DeleteOutlined,
   UndoOutlined,
   PlusOutlined,
+  KeyOutlined,
 } from '@ant-design/icons';
-import { Card, Popconfirm, Table, Tag } from 'antd';
+import { Card, Popconfirm, Select, Table, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -52,6 +53,7 @@ const pageTitles: Record<string, string> = {
   projects: 'Projects & Deployments',
   trash: 'Trash (Auto-purged after 3 days)',
   domains: 'Domains & Caddy SSL',
+  keys: 'Secrets & API Keys',
   ai: 'AI Deploy Assistant',
 };
 
@@ -220,6 +222,7 @@ const App: React.FC = () => {
               { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
               { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
               { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & Caddy' },
+              { key: 'keys', icon: <KeyOutlined />, label: 'Secrets & Keys' },
               { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
             ]}
           />
@@ -323,6 +326,51 @@ const App: React.FC = () => {
             )}
             {activeKey === 'domains' && (
               <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
+            )}
+            {activeKey === 'keys' && (
+              <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 600 }}>
+                <Card title="AI Provider & API Key">
+                  <Form
+                    layout="vertical"
+                    initialValues={{ provider: 'groq', model: 'llama-3.3-70b-versatile', apiKey: '' }}
+                    onFinish={async (vals) => {
+                      const res = await fetch('/api/ai/config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(vals),
+                      });
+                      if (res.ok) message.success('AI key & config saved');
+                      else message.error('Failed to save AI config');
+                    }}
+                  >
+                    <Form.Item name="provider" label="Provider">
+                      <Select
+                        options={[
+                          { value: 'groq', label: 'Groq (Free Tier)' },
+                          { value: 'opencode', label: 'OpenCode' },
+                          { value: 'openai', label: 'OpenAI' },
+                          { value: 'anthropic', label: 'Anthropic' },
+                        ]}
+                      />
+                    </Form.Item>
+                    <Form.Item name="model" label="Model">
+                      <Input placeholder="llama-3.3-70b-versatile" />
+                    </Form.Item>
+                    <Form.Item name="apiKey" label="API Key">
+                      <Input.Password placeholder="gsk_... or sk_..." />
+                    </Form.Item>
+                    <Button type="primary" htmlType="submit">Save AI Key</Button>
+                  </Form>
+                </Card>
+                <Card title="GitHub Personal Access Token">
+                  <Form layout="vertical" onFinish={handleConnectGithub}>
+                    <Form.Item name="token" label="GitHub Token" rules={[{ required: true }]}>
+                      <Input.Password placeholder="ghp_..." />
+                    </Form.Item>
+                    <Button type="primary" htmlType="submit">Save GitHub Token</Button>
+                  </Form>
+                </Card>
+              </Space>
             )}
             {activeKey === 'ai' && (
               <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
