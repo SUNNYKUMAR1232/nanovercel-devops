@@ -123,14 +123,6 @@ const App: React.FC = () => {
   const [githubOpen, setGithubOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
 
-  const [termCmd, setTermCmd] = useState('');
-  const [termRunning, setTermRunning] = useState(false);
-  const [termHistory, setTermHistory] = useState<string[]>([]);
-  const [termHistIdx, setTermHistIdx] = useState(-1);
-  const [termLog, setTermLog] = useState<string[]>([
-    'NanoVercel VM Terminal — connected to host shell (/api/terminal/exec)',
-  ]);
-
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsProject, setLogsProject] = useState<Project | null>(null);
   const [logsContent, setLogsContent] = useState('');
@@ -301,37 +293,6 @@ const App: React.FC = () => {
 
   const activeProjects = projects.filter((p) => !p.deletedAt);
   const trashedProjects = projects.filter((p) => !!p.deletedAt);
-
-  const runTerminalCmd = async (override?: string) => {
-    const cmd = (override ?? termCmd).trim();
-    if (!cmd) return;
-    if (cmd === 'clear') {
-      setTermLog([]);
-      if (!override) setTermCmd('');
-      return;
-    }
-    setTermHistory((prev) => [cmd, ...prev.slice(0, 49)]);
-    setTermHistIdx(-1);
-    setTermLog((prev) => [...prev, `> ${cmd}`]);
-    if (!override) setTermCmd('');
-    setTermRunning(true);
-    try {
-      const res = await fetch('/api/terminal/exec', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cmd }),
-      });
-      const data = await res.json().catch(() => ({}));
-      const out = data.output || data.stdout || data.error || JSON.stringify(data);
-      if (out) {
-        setTermLog((prev) => [...prev, String(out).trimEnd()]);
-      }
-    } catch {
-      setTermLog((prev) => [...prev, 'Error: failed to execute command']);
-    } finally {
-      setTermRunning(false);
-    }
-  };
 
   const navItems = [
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
