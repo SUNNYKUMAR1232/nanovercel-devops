@@ -29,6 +29,7 @@ import {
   MoonOutlined,
   MenuOutlined,
   SettingOutlined,
+  CodeOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Table, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -88,6 +89,7 @@ const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects & Deployments',
   trash: 'Trash',
+  terminal: 'VM Terminal',
   settings: 'Settings',
   ai: 'AI Deploy Assistant',
 };
@@ -116,6 +118,12 @@ const App: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+
+  const [termCmd, setTermCmd] = useState('');
+  const [termRunning, setTermRunning] = useState(false);
+  const [termLog, setTermLog] = useState<string[]>([
+    'NanoVercel VM Terminal — connected to host shell (/api/terminal/exec)',
+  ]);
 
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsProject, setLogsProject] = useState<Project | null>(null);
@@ -262,10 +270,40 @@ const App: React.FC = () => {
   const activeProjects = projects.filter((p) => !p.deletedAt);
   const trashedProjects = projects.filter((p) => !!p.deletedAt);
 
+  const runTerminalCmd = async (override?: string) => {
+    const cmd = (override ?? termCmd).trim();
+    if (!cmd) return;
+    if (cmd === 'clear') {
+      setTermLog([]);
+      if (!override) setTermCmd('');
+      return;
+    }
+    setTermLog((prev) => [...prev, `$ ${cmd}`]);
+    if (!override) setTermCmd('');
+    setTermRunning(true);
+    try {
+      const res = await fetch('/api/terminal/exec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cmd }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const out = data.output || data.stdout || data.error || JSON.stringify(data);
+      if (out) {
+        setTermLog((prev) => [...prev, String(out).trimEnd()]);
+      }
+    } catch {
+      setTermLog((prev) => [...prev, 'Error: failed to execute command']);
+    } finally {
+      setTermRunning(false);
+    }
+  };
+
   const navItems = [
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
     { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
+    { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
     { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
   ];
 
@@ -445,6 +483,47 @@ const App: React.FC = () => {
                     },
                   ]}
                 />
+              </Card>
+            )}
+            {activeKey === 'terminal' && (
+              <Card
+                title={
+                  <Space>
+                    <CodeOutlined />
+                    <span>VM Command Prompt</span>
+                  </Space>
+                }
+                extra={
+                  <Button size="small" onClick={() => setTermLog([])}>
+                    Clear
+                  </Button>
+                }
+              >
+                <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                  <Space wrap>
+                    {['uptime', 'df -h', 'free -m', 'systemctl status nanovercel --no-pager'].map((q) => (
+                      <Button key={q} size="small" onClick={() => runTerminalCmd(q)}>
+                        {q}
+                      </Button>
+                    ))}
+                  </Space>
+                  <div className="nv-log-viewer" style={{ minHeight: 320, maxHeight: 460 }}>
+                    {termLog.join('\n')}
+                  </div>
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Input
+                      prefix={<Text type="secondary">$</Text>}
+                      value={termCmd}
+                      onChange={(e) => setTermCmd(e.target.value)}
+                      onPressEnter={() => runTerminalCmd()}
+                      placeholder="Enter shell command (e.g. ls -la, docker ps, journalctl -n 30)..."
+                      disabled={termRunning}
+                    />
+                    <Button type="primary" loading={termRunning} onClick={() => runTerminalCmd()}>
+                      Run
+                    </Button>
+                  </Space.Compact>
+                </Space>
               </Card>
             )}
             {activeKey === 'settings' && (
