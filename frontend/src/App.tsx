@@ -173,9 +173,9 @@ const App: React.FC = () => {
           const prevHist = Array.isArray(prev?.history) ? prev.history : [];
           const serverHist = Array.isArray(m.history) && m.history.length > 0 ? m.history : prevHist;
           const nowSample = {
-            ts: new Date().toLocaleTimeString(),
-            memPercent: m.system?.memPercent ?? 0,
-            load1m: m.system?.load1m ?? 0,
+            t: new Date().toLocaleTimeString(),
+            mem: m.metrics?.memPercent ?? 0,
+            load: m.metrics?.load1m ?? 0,
           };
           const nextHist =
             Array.isArray(m.history) && m.history.length > 1
