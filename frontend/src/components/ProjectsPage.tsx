@@ -68,6 +68,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [historySearch, setHistorySearch] = useState('');
   const [debouncedHistorySearch, setDebouncedHistorySearch] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchText), 250);
@@ -665,7 +666,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                 (d.summary || '').toLowerCase().includes(q) ||
                 (d.trigger || '').toLowerCase().includes(q)
               );
-            }).map((deployment) => (
+            }).slice((historyPage - 1) * 10, historyPage * 10).map((deployment) => (
               <article className="nv-responsive-record" key={deployment.id}>
                 <div className="nv-responsive-record-heading">
                   <Text strong className="nv-responsive-record-title">
@@ -702,6 +703,25 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           ) : (
             <Empty description="No deployments recorded yet" />
           )}
+          <Pagination
+            current={historyPage}
+            pageSize={10}
+            total={deployments.filter((d) => {
+              const q = debouncedHistorySearch.toLowerCase();
+              if (!q) return true;
+              const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
+              return (
+                pName.includes(q) ||
+                (d.commit || '').toLowerCase().includes(q) ||
+                (d.summary || '').toLowerCase().includes(q) ||
+                (d.trigger || '').toLowerCase().includes(q)
+              );
+            }).length}
+            onChange={(p) => setHistoryPage(p)}
+            size="small"
+            hideOnSinglePage
+            style={{ marginTop: 12, textAlign: 'right' }}
+          />
         </div>
         <Table
           className="nv-responsive-desktop-table"
