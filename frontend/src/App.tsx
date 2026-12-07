@@ -560,7 +560,7 @@ const App: React.FC = () => {
                     key: 'domains',
                     label: (
                       <span>
-                        <GlobalOutlined /> Domains &amp; Caddy
+                        <GlobalOutlined /> Domains &amp; SSL
                       </span>
                     ),
                     children: <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />,
@@ -569,7 +569,7 @@ const App: React.FC = () => {
                     key: 'keys',
                     label: (
                       <span>
-                        <KeyOutlined /> Secrets &amp; Keys
+                        <KeyOutlined /> Integrations &amp; Keys
                       </span>
                     ),
                     children: (
@@ -637,7 +637,7 @@ const App: React.FC = () => {
                     key: 'trash-retention',
                     label: (
                       <span>
-                        <DeleteOutlined /> Trash Retention
+                        <DeleteOutlined /> Auto-Cleanup
                       </span>
                     ),
                     children: (
