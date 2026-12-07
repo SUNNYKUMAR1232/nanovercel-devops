@@ -30,6 +30,7 @@ import {
   MenuOutlined,
   SettingOutlined,
   CodeOutlined,
+  HistoryOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Table, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -87,7 +88,8 @@ const lightTheme = {
 
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
-  projects: 'Projects & Deployments',
+  projects: 'Projects',
+  history: 'Deployment & Rollback History',
   trash: 'Trash',
   terminal: 'VM Terminal',
   settings: 'Settings',
@@ -302,6 +304,7 @@ const App: React.FC = () => {
   const navItems = [
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
     { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
+    { key: 'history', icon: <HistoryOutlined />, label: 'History' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
     { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
     { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
@@ -435,6 +438,19 @@ const App: React.FC = () => {
                 onAction={handleProjectAction}
                 onOpenLogs={openProjectLogs}
                 onUpdateProject={handleUpdateProject}
+                mode="projects"
+              />
+            )}
+            {activeKey === 'history' && (
+              <ProjectsPage
+                projects={activeProjects}
+                deployments={deployments}
+                loading={loading}
+                onOpenCreate={() => setCreateOpen(true)}
+                onAction={handleProjectAction}
+                onOpenLogs={openProjectLogs}
+                onUpdateProject={handleUpdateProject}
+                mode="history"
               />
             )}
             {activeKey === 'trash' && (

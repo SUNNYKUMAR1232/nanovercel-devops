@@ -31,6 +31,7 @@ interface ProjectsPageProps {
   onAction: (id: string, action: string, commit?: string) => void;
   onUpdateProject: (id: string, settings: Record<string, unknown>) => Promise<boolean>;
   onOpenLogs: (project: Project) => void;
+  mode?: 'projects' | 'history';
 }
 
 const deploymentSteps = [
@@ -61,6 +62,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   onAction,
   onUpdateProject,
   onOpenLogs,
+  mode = 'projects',
 }) => {
   const [searchText, setSearchText] = useState('');
   const [historyProject, setHistoryProject] = useState<Project | null>(null);
@@ -540,7 +542,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Card
+      {mode === 'projects' && <Card
         title="Deployed Projects"
         extra={
           <Space wrap>
@@ -613,9 +615,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             ),
           }}
         />
-      </Card>
+      </Card>}
 
-      <Card
+      {mode === 'history' && <Card
         title={
           <Space>
             <HistoryOutlined style={{ color: '#60a5fa' }} />
@@ -676,7 +678,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           scroll={{ x: 'max-content' }}
           locale={{ emptyText: <Empty description="No deployments recorded yet" /> }}
         />
-      </Card>
+      </Card>}
 
       <Drawer
         title={historyProject ? `Rollback History — ${historyProject.name}` : 'Rollback History'}
