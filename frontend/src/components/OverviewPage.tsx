@@ -173,7 +173,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onOpenCreate,
   onOpenConnectMachine,
 }) => {
-  const [selectedNode, setSelectedNode] = useState<string>('all');
+  const [selectedNode, setSelectedNode] = useState<string>('primary');
   const [editingMachine, setEditingMachine] = useState<MachineRecord | null>(null);
   const [savingMachine, setSavingMachine] = useState(false);
   const [machineForm] = Form.useForm();
