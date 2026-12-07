@@ -28,8 +28,9 @@ import {
   SunOutlined,
   MoonOutlined,
   MenuOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
-import { Card, Grid, Popconfirm, Select, Table, Tag } from 'antd';
+import { Card, Grid, Popconfirm, Select, Table, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -86,9 +87,8 @@ const lightTheme = {
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects & Deployments',
-  trash: 'Trash (Auto-purged after 3 days)',
-  domains: 'Domains & Caddy SSL',
-  keys: 'Secrets & API Keys',
+  trash: 'Trash',
+  settings: 'Settings',
   ai: 'AI Deploy Assistant',
 };
 
@@ -101,6 +101,12 @@ const App: React.FC = () => {
       return localStorage.getItem('nv-theme') !== 'light';
     }
     return true;
+  });
+  const [trashRetentionDays, setTrashRetentionDays] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      return Number(localStorage.getItem('nv-trash-retention') || '3');
+    }
+    return 3;
   });
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
@@ -259,8 +265,7 @@ const App: React.FC = () => {
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
     { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
-    { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & Caddy' },
-    { key: 'keys', icon: <KeyOutlined />, label: 'Secrets & Keys' },
+    { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
     { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
   ];
 
@@ -392,7 +397,7 @@ const App: React.FC = () => {
               />
             )}
             {activeKey === 'trash' && (
-              <Card title="Trash (3-day retention)">
+              <Card title="Trash">
                 <Table
                   rowKey="id"
                   dataSource={trashedProjects}
@@ -439,53 +444,105 @@ const App: React.FC = () => {
                 />
               </Card>
             )}
-            {activeKey === 'domains' && (
-              <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
-            )}
-            {activeKey === 'keys' && (
-              <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 600 }}>
-                <Card title="AI Provider & API Key">
-                  <Form
-                    layout="vertical"
-                    initialValues={{ provider: 'groq', model: 'llama-3.3-70b-versatile', apiKey: '' }}
-                    onFinish={async (vals) => {
-                      const res = await fetch('/api/ai/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(vals),
-                      });
-                      if (res.ok) message.success('AI key & config saved');
-                      else message.error('Failed to save AI config');
-                    }}
-                  >
-                    <Form.Item name="provider" label="Provider">
-                      <Select
-                        options={[
-                          { value: 'groq', label: 'Groq (Free Tier)' },
-                          { value: 'opencode', label: 'OpenCode' },
-                          { value: 'openai', label: 'OpenAI' },
-                          { value: 'anthropic', label: 'Anthropic' },
-                        ]}
-                      />
-                    </Form.Item>
-                    <Form.Item name="model" label="Model">
-                      <Input placeholder="llama-3.3-70b-versatile" />
-                    </Form.Item>
-                    <Form.Item name="apiKey" label="API Key">
-                      <Input.Password placeholder="gsk_... or sk_..." />
-                    </Form.Item>
-                    <Button type="primary" htmlType="submit">Save AI Key</Button>
-                  </Form>
-                </Card>
-                <Card title="GitHub Personal Access Token">
-                  <Form layout="vertical" onFinish={handleConnectGithub}>
-                    <Form.Item name="token" label="GitHub Token" rules={[{ required: true }]}>
-                      <Input.Password placeholder="ghp_..." />
-                    </Form.Item>
-                    <Button type="primary" htmlType="submit">Save GitHub Token</Button>
-                  </Form>
-                </Card>
-              </Space>
+            {activeKey === 'settings' && (
+              <Tabs
+                items={[
+                  {
+                    key: 'domains',
+                    label: (
+                      <span>
+                        <GlobalOutlined /> Domains &amp; Caddy
+                      </span>
+                    ),
+                    children: <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />,
+                  },
+                  {
+                    key: 'keys',
+                    label: (
+                      <span>
+                        <KeyOutlined /> Secrets &amp; Keys
+                      </span>
+                    ),
+                    children: (
+                      <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 600 }}>
+                        <Card title="AI Provider & API Key">
+                          <Form
+                            layout="vertical"
+                            initialValues={{ provider: 'groq', model: 'llama-3.3-70b-versatile', apiKey: '' }}
+                            onFinish={async (vals) => {
+                              const res = await fetch('/api/ai/config', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(vals),
+                              });
+                              if (res.ok) message.success('AI key & config saved');
+                              else message.error('Failed to save AI config');
+                            }}
+                          >
+                            <Form.Item name="provider" label="Provider">
+                              <Select
+                                options={[
+                                  { value: 'groq', label: 'Groq (Free Tier)' },
+                                  { value: 'opencode', label: 'OpenCode' },
+                                  { value: 'openai', label: 'OpenAI' },
+                                  { value: 'anthropic', label: 'Anthropic' },
+                                ]}
+                              />
+                            </Form.Item>
+                            <Form.Item name="model" label="Model">
+                              <Input placeholder="llama-3.3-70b-versatile" />
+                            </Form.Item>
+                            <Form.Item name="apiKey" label="API Key">
+                              <Input.Password placeholder="gsk_... or sk_..." />
+                            </Form.Item>
+                            <Button type="primary" htmlType="submit">Save AI Key</Button>
+                          </Form>
+                        </Card>
+                        <Card title="GitHub Personal Access Token">
+                          <Form layout="vertical" onFinish={handleConnectGithub}>
+                            <Form.Item name="token" label="GitHub Token" rules={[{ required: true }]}>
+                              <Input.Password placeholder="ghp_..." />
+                            </Form.Item>
+                            <Button type="primary" htmlType="submit">Save GitHub Token</Button>
+                          </Form>
+                        </Card>
+                      </Space>
+                    ),
+                  },
+                  {
+                    key: 'trash-retention',
+                    label: (
+                      <span>
+                        <DeleteOutlined /> Trash Retention
+                      </span>
+                    ),
+                    children: (
+                      <Card title="Trash Retention Policy" style={{ maxWidth: 480 }}>
+                        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                          <Text type="secondary">
+                            Automatically purge trashed projects after:
+                          </Text>
+                          <Select
+                            value={trashRetentionDays}
+                            style={{ width: 220 }}
+                            onChange={(val) => {
+                              setTrashRetentionDays(val);
+                              localStorage.setItem('nv-trash-retention', String(val));
+                              message.success(`Trash retention set to ${val} day(s)`);
+                            }}
+                            options={[
+                              { value: 1, label: '1 day' },
+                              { value: 3, label: '3 days' },
+                              { value: 7, label: '7 days' },
+                              { value: 30, label: '30 days' },
+                            ]}
+                          />
+                        </Space>
+                      </Card>
+                    ),
+                  },
+                ]}
+              />
             )}
             {activeKey === 'ai' && (
               <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
