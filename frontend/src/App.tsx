@@ -176,17 +176,25 @@ const App: React.FC = () => {
     setLoading(true);
     try {
       const metRes = await fetch('/api/metrics');
-      if (metRes.ok) {
-        const m: MetricsPayload = await metRes.json();
-        setMetricsPayload(m);
-        if (Array.isArray(m.projects)) {
-          setProjects(m.projects);
-        }
-        if (Array.isArray(m.deployments)) {
-          setDeployments(m.deployments);
-        }
+      if (!metRes.ok) {
+        message.error(
+          metRes.status === 429
+            ? 'Dashboard refresh rate-limited. Try again shortly.'
+            : `Failed to load dashboard data (HTTP ${metRes.status})`,
+        );
+        return;
       }
-    } catch {
+
+      const m: MetricsPayload = await metRes.json();
+      setMetricsPayload(m);
+      if (Array.isArray(m.projects)) {
+        setProjects(m.projects);
+      }
+      if (Array.isArray(m.deployments)) {
+        setDeployments(m.deployments);
+      }
+    } catch (error) {
+      console.error('Failed to load dashboard data', error);
       message.error('Failed to load dashboard data');
     } finally {
       setLoading(false);
@@ -216,10 +224,33 @@ const App: React.FC = () => {
 
   useEffect(() => {
     fetchDashboardData();
-    const timer = setInterval(async () => {
+    const pollIntervalMs = 10_000;
+    const maxPollIntervalMs = 60_000;
+    let nextPollIntervalMs = pollIntervalMs;
+    let timer: ReturnType<typeof setTimeout>;
+    let disposed = false;
+
+    const poll = async () => {
       try {
         const res = await fetch('/api/metrics');
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (res.status === 429) {
+            const retryAfterSeconds = Number(res.headers.get('Retry-After'));
+            const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+              ? retryAfterSeconds * 1000
+              : pollIntervalMs;
+            nextPollIntervalMs = Math.min(
+              maxPollIntervalMs,
+              Math.max(pollIntervalMs, nextPollIntervalMs * 2, retryAfterMs),
+            );
+            console.warn(`Dashboard metrics polling rate-limited; retrying in ${nextPollIntervalMs}ms`);
+          } else {
+            console.error(`Dashboard metrics polling failed with HTTP ${res.status}`);
+            nextPollIntervalMs = Math.min(maxPollIntervalMs, nextPollIntervalMs * 2);
+          }
+          return;
+        }
+
         const m: MetricsPayload = await res.json();
         setMetricsPayload((prev) => {
           const prevHist = Array.isArray(prev?.history) ? prev.history : [];
@@ -237,11 +268,22 @@ const App: React.FC = () => {
         });
         if (Array.isArray(m.projects)) setProjects(m.projects);
         if (Array.isArray(m.deployments)) setDeployments(m.deployments);
-      } catch {
-        // silent background poll
+        nextPollIntervalMs = pollIntervalMs;
+      } catch (error) {
+        console.error('Dashboard metrics polling failed', error);
+        nextPollIntervalMs = Math.min(maxPollIntervalMs, nextPollIntervalMs * 2);
+      } finally {
+        if (!disposed) {
+          timer = window.setTimeout(poll, nextPollIntervalMs);
+        }
       }
-    }, 1000);
-    return () => clearInterval(timer);
+    };
+
+    timer = window.setTimeout(poll, pollIntervalMs);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {

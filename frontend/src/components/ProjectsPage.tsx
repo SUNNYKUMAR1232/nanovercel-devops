@@ -214,7 +214,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         source.close();
         logStreamRef.current = null;
         setDepLogConnection('polling');
+        let logRefreshInFlight = false;
         const refreshLog = async () => {
+          if (logRefreshInFlight) return;
+          logRefreshInFlight = true;
           try {
             const logRes = await fetch(`/api/deployments/log?id=${encodeURIComponent(dep.id)}`);
             const logData = await logRes.json().catch(() => ({}));
@@ -239,13 +242,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             setDepLogText((current) => current ? `${current}\n[${message}]` : message);
             if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
             recoveryPollRef.current = null;
+          } finally {
+            logRefreshInFlight = false;
           }
         };
         void refreshLog();
-        recoveryPollRef.current = window.setInterval(() => void refreshLog(), 1500);
+        recoveryPollRef.current = window.setInterval(() => void refreshLog(), 5000);
       };
 
+      let statusRefreshInFlight = false;
       const refreshStatus = async () => {
+        if (statusRefreshInFlight) return;
+        statusRefreshInFlight = true;
         try {
           const statusRes = await fetch(`/api/deployments/log?id=${encodeURIComponent(dep.id)}&metadata=1`);
           const statusData = await statusRes.json().catch(() => ({}));
@@ -263,9 +271,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           }
         } catch {
           if (generation === logGenerationRef.current) setDepLogConnection('polling');
+        } finally {
+          statusRefreshInFlight = false;
         }
       };
-      statusPollRef.current = window.setInterval(() => void refreshStatus(), 900);
+      statusPollRef.current = window.setInterval(() => void refreshStatus(), 5000);
       void refreshStatus();
     } catch (error) {
       if (generation !== logGenerationRef.current) return;
