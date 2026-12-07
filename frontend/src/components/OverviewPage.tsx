@@ -338,6 +338,43 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </Col>
       </Row>
 
+      <Card
+        size="small"
+        title={
+          <Space>
+            <HddOutlined style={{ color: '#34d399' }} />
+            <span>Machine Health Matrix</span>
+            <Tag color="blue">{m.hostname || 'Primary Host'}</Tag>
+            <Tag color={m.caddyUp !== false ? 'green' : 'red'}>Caddy {m.caddyUp !== false ? 'UP' : 'DOWN'}</Tag>
+            <Tag color={m.postgresUp !== false ? 'green' : 'red'}>PostgreSQL {m.postgresUp !== false ? 'UP' : 'DOWN'}</Tag>
+          </Space>
+        }
+      >
+        <Row gutter={[16, 16]}>
+          <Col xs={24} md={8}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+              <Text type="secondary">CPU Load (1m)</Text>
+              <Text strong>{load1m.toFixed(2)}</Text>
+            </div>
+            <Progress percent={Math.min(100, Math.round(load1m * 50))} size="small" strokeColor={getStrokeColor(Math.min(100, Math.round(load1m * 50)))} showInfo={false} />
+          </Col>
+          <Col xs={24} md={8}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+              <Text type="secondary">RAM ({m.memUsedMB ?? 0}/{m.memTotalMB ?? 0} MiB)</Text>
+              <Text strong>{Math.round(m.memPercent ?? 0)}%</Text>
+            </div>
+            <Progress percent={Math.round(m.memPercent ?? 0)} size="small" strokeColor={getStrokeColor(Math.round(m.memPercent ?? 0))} showInfo={false} />
+          </Col>
+          <Col xs={24} md={8}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+              <Text type="secondary">Disk ({m.diskUsed || '--'}/{m.diskTotal || '--'})</Text>
+              <Text strong>{disk}%</Text>
+            </div>
+            <Progress percent={disk} size="small" strokeColor={getStrokeColor(disk)} showInfo={false} />
+          </Col>
+        </Row>
+      </Card>
+
       {false && <Card
         title={
           <Space>
