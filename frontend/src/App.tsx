@@ -22,7 +22,6 @@ import {
   RobotOutlined,
   ReloadOutlined,
   GithubOutlined,
-  CloudServerOutlined,
   DeleteOutlined,
   UndoOutlined,
 } from '@ant-design/icons';
@@ -30,7 +29,6 @@ import { Card, Popconfirm, Table, Tag } from 'antd';
 import type { DeploymentRecord, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
-import { MachinesPage } from './components/MachinesPage';
 import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
 import './index.css';
@@ -52,7 +50,6 @@ const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects & Deployments',
   trash: 'Trash (Auto-purged after 3 days)',
-  machines: 'Connected Machines',
   domains: 'Domains & Caddy SSL',
   ai: 'AI Deploy Assistant',
 };
@@ -229,7 +226,6 @@ const App: React.FC = () => {
               { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
               { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
               { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
-              { key: 'machines', icon: <CloudServerOutlined />, label: 'Machines' },
               { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & Caddy' },
               { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
             ]}
@@ -329,7 +325,6 @@ const App: React.FC = () => {
                 />
               </Card>
             )}
-            {activeKey === 'machines' && <MachinesPage />}
             {activeKey === 'domains' && (
               <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
             )}
