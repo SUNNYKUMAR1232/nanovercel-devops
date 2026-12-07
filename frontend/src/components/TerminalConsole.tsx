@@ -289,6 +289,14 @@ export const TerminalConsole: React.FC = () => {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (status !== 'connected' || running) return;
 
+    if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+      const sel = window.getSelection()?.toString();
+      if (sel) {
+        navigator.clipboard?.writeText(sel);
+        return;
+      }
+    }
+
     if (e.ctrlKey && e.key.toLowerCase() === 'r') {
       e.preventDefault();
       setIsReverseSearch((p) => !p);
@@ -445,7 +453,11 @@ export const TerminalConsole: React.FC = () => {
 
       <div
         ref={scrollRef}
-        onClick={() => hiddenInputRef.current?.focus()}
+        onClick={() => {
+          if (!window.getSelection()?.toString()) {
+            hiddenInputRef.current?.focus();
+          }
+        }}
         style={{
           fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
           minHeight: 440,
@@ -470,6 +482,13 @@ export const TerminalConsole: React.FC = () => {
             else setCommandInput(e.target.value);
           }}
           onKeyDown={handleKeyDown}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text');
+            if (!text || status !== 'connected') return;
+            e.preventDefault();
+            if (isReverseSearch) setSearchQuery((p) => p + text);
+            else setCommandInput((p) => p + text);
+          }}
           style={{ opacity: 0, position: 'absolute', pointerEvents: 'none', width: 0, height: 0 }}
           autoFocus
           aria-label="Terminal Input"
