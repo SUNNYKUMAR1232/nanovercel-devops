@@ -717,7 +717,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                 (d.trigger || '').toLowerCase().includes(q)
               );
             }).length}
-            onChange={(p) => setHistoryPage(p)}
+            onChange={(p: number) => setHistoryPage(p)}
             size="small"
             hideOnSinglePage
             style={{ marginTop: 12, textAlign: 'right' }}
