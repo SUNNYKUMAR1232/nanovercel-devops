@@ -1,158 +1,179 @@
-import React, { useRef, useState } from 'react';
-import { Button, Input, Space } from 'antd';
-import type { InputRef } from 'antd';
+import React, { useEffect, useRef, useState } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
+import { Badge, Button, Space, Tooltip } from 'antd';
+import {
+  ClearOutlined,
+  CloudServerOutlined,
+  DisconnectOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons';
 
 interface TerminalConsoleProps {
-  pathLabel?: string;
-  branchLabel?: string;
-  endpoint?: string;
+  wsPath?: string;
 }
 
 export const TerminalConsole: React.FC<TerminalConsoleProps> = ({
-  pathLabel = '~/nanovercel',
-  branchLabel = 'on main',
-  endpoint = '/api/terminal/exec',
+  wsPath = '/api/terminal/ws',
 }) => {
-  const [cmd, setCmd] = useState('');
-  const [running, setRunning] = useState(false);
-  const [history, setHistory] = useState<string[]>([]);
-  const [histIdx, setHistIdx] = useState(-1);
-  const [logs, setLogs] = useState<string[]>([
-    `NanoVercel VM Terminal — connected (${endpoint})`,
-  ]);
-  const inputRef = useRef<InputRef>(null);
+  const terminalRef = useRef<HTMLDivElement | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const termInstance = useRef<Terminal | null>(null);
+  const [status, setStatus] = useState<'connected' | 'connecting' | 'disconnected'>('disconnected');
 
-  const runCmd = async (override?: string) => {
-    const input = (override ?? cmd).trim();
-    if (!input) return;
-    if (input === 'clear') {
-      setLogs([]);
-      if (!override) setCmd('');
-      return;
-    }
-    setHistory((prev) => [input, ...prev.slice(0, 49)]);
-    setHistIdx(-1);
-    setLogs((prev) => [...prev, `> ${input}`]);
-    if (!override) setCmd('');
-    setRunning(true);
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: input }),
-      });
-      const raw = await res.text();
-      const lines = raw
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .map((l) => {
-          try {
-            const obj = JSON.parse(l);
-            if (obj.type === 'out' || obj.type === 'err') return String(obj.text || '').trimEnd();
-            if (obj.error) return String(obj.error);
-            return '';
-          } catch {
-            return l;
-          }
-        })
-        .filter(Boolean);
-      if (lines.length > 0) {
-        setLogs((prev) => [...prev, ...lines]);
+  const connectTerminal = () => {
+    if (!terminalRef.current) return undefined;
+
+    wsRef.current?.close();
+    termInstance.current?.dispose();
+    setStatus('connecting');
+
+    const term = new Terminal({
+      cursorBlink: true,
+      cursorStyle: 'block',
+      fontFamily: "'MesloLGS NF', 'JetBrainsMono Nerd Font', ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontSize: 14,
+      lineHeight: 1.25,
+      theme: {
+        background: '#1e2124',
+        foreground: '#e5e7eb',
+        cursor: '#e5e7eb',
+        selectionBackground: '#374151',
+        black: '#1e2124',
+        red: '#ef4444',
+        green: '#22c55e',
+        yellow: '#eab308',
+        blue: '#3b82f6',
+        magenta: '#ec4899',
+        cyan: '#06b6d4',
+        white: '#f3f4f6',
+      },
+    });
+
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(terminalRef.current);
+    fitAddon.fit();
+    termInstance.current = term;
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}${wsPath}`);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      setStatus('connected');
+      ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+      term.focus();
+    };
+
+    ws.onmessage = (event) => {
+      term.write(event.data);
+    };
+
+    ws.onclose = () => {
+      setStatus('disconnected');
+      term.write('\r\n\x1b[33m[Session Disconnected]\x1b[0m\r\n');
+    };
+
+    term.onData((data) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'input', data }));
       }
-    } catch {
-      setLogs((prev) => [...prev, 'Error: failed to execute command']);
-    } finally {
-      setRunning(false);
-      setTimeout(() => inputRef.current?.focus(), 0);
-    }
+    });
+
+    const handleResize = () => {
+      fitAddon.fit();
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      ws.close();
+      term.dispose();
+    };
   };
 
+  useEffect(() => {
+    const cleanup = connectTerminal();
+    return cleanup;
+  }, [wsPath]);
+
   return (
-    <div
-      onClick={() => inputRef.current?.focus()}
-      style={{
-        background: '#1e222a',
-        border: '1px solid #2c313c',
-        borderRadius: 10,
-        overflow: 'hidden',
-        cursor: 'text',
-        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      }}
-    >
+    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 140px)', minHeight: 420 }}>
       <div
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
+          justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: 8,
-          padding: '6px 12px',
-          background: '#161920',
-          borderBottom: '1px solid #2c313c',
-          fontSize: 12,
+          background: '#25282c',
+          padding: '8px 14px',
+          borderRadius: '10px 10px 0 0',
+          border: '1px solid #374151',
         }}
       >
-        <Space size={0}>
-          <span style={{ background: '#3b82f6', color: '#fff', padding: '2px 10px', borderRadius: '4px 0 0 4px', fontWeight: 600 }}>
-            {pathLabel}
+        <Space size="middle">
+          <CloudServerOutlined style={{ color: '#60a5fa', fontSize: 16 }} />
+          <span style={{ fontWeight: 600, fontSize: 13, color: '#f3f4f6' }}>
+            VM PTY Terminal
           </span>
-          <span style={{ background: '#d97706', color: '#fff', padding: '2px 10px', borderRadius: '0 4px 4px 0', fontWeight: 600 }}>
-            {branchLabel}
-          </span>
+          <Badge
+            status={
+              status === 'connected'
+                ? 'success'
+                : status === 'connecting'
+                ? 'processing'
+                : 'error'
+            }
+            text={<span style={{ fontSize: 12, color: '#d1d5db', textTransform: 'capitalize' }}>{status}</span>}
+          />
         </Space>
-        <Space size={8}>
-          <span style={{ color: '#22c55e' }}>✓</span>
-          <span style={{ background: '#e2e8f0', color: '#0f172a', padding: '2px 8px', borderRadius: 4, fontWeight: 600 }}>
-            at {new Date().toLocaleTimeString()}
-          </span>
-          <Button size="small" onClick={(e) => { e.stopPropagation(); setLogs([]); }}>
-            Clear
+
+        <Space size="small">
+          <Tooltip title="Clear Terminal">
+            <Button
+              size="small"
+              icon={<ClearOutlined />}
+              onClick={() => termInstance.current?.clear()}
+            />
+          </Tooltip>
+          <Button
+            size="small"
+            type="primary"
+            icon={<ReloadOutlined />}
+            onClick={connectTerminal}
+          >
+            Reconnect
           </Button>
+          <Tooltip title="Disconnect">
+            <Button
+              size="small"
+              danger
+              icon={<DisconnectOutlined />}
+              onClick={() => wsRef.current?.close()}
+              disabled={status !== 'connected'}
+            />
+          </Tooltip>
         </Space>
       </div>
 
-      <div style={{ padding: '12px 14px', minHeight: 380, maxHeight: 520, overflowY: 'auto', color: '#e5e7eb', fontSize: 13, lineHeight: 1.6 }}>
-        {logs.map((line, i) => (
-          <div key={i} style={{ display: 'flex', gap: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-            <span style={{ color: '#6b7280', minWidth: 28, textAlign: 'right', userSelect: 'none' }}>{i + 1}</span>
-            <span style={{ color: line.startsWith('>') ? '#f8fafc' : '#cbd5e1', fontWeight: line.startsWith('>') ? 600 : 400 }}>
-              {line}
-            </span>
-          </div>
-        ))}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-          <span style={{ color: '#22c55e', fontWeight: 700 }}>&gt;</span>
-          <Input
-            ref={inputRef}
-            autoFocus
-            variant="borderless"
-            style={{ color: '#f8fafc', fontFamily: 'inherit', padding: 0, fontSize: 13 }}
-            value={cmd}
-            onChange={(e) => setCmd(e.target.value)}
-            onPressEnter={() => runCmd()}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowUp' && history.length > 0) {
-                e.preventDefault();
-                const nextIdx = Math.min(histIdx + 1, history.length - 1);
-                setHistIdx(nextIdx);
-                setCmd(history[nextIdx]);
-              } else if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                const nextIdx = histIdx - 1;
-                if (nextIdx < 0) {
-                  setHistIdx(-1);
-                  setCmd('');
-                } else {
-                  setHistIdx(nextIdx);
-                  setCmd(history[nextIdx]);
-                }
-              }
-            }}
-            placeholder={running ? 'Running...' : ''}
-            disabled={running}
-          />
-        </div>
+      <div
+        style={{
+          flex: 1,
+          background: '#1e2124',
+          padding: 10,
+          borderRadius: '0 0 10px 10px',
+          border: '1px solid #374151',
+          borderTop: 'none',
+          overflow: 'hidden',
+        }}
+      >
+        <div ref={terminalRef} style={{ width: '100%', height: '100%' }} />
       </div>
     </div>
   );

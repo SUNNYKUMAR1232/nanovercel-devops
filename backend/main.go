@@ -1605,6 +1605,7 @@ func main() {
 	mux.HandleFunc("/api/security/block", requireAuth(handleSecurityBlock))
 	mux.HandleFunc("/api/security/cloudflare", requireAuth(handleSecurityCloudflare))
 	mux.HandleFunc("/api/terminal/exec", requireAuth(handleTerminalExec))
+	mux.HandleFunc("/api/terminal/ws", requireAuth(handleTerminalWS))
 
 	mux.HandleFunc("/api/system/cleanup", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -1764,6 +1765,8 @@ func withGzip(next http.Handler) http.Handler {
 		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
 			strings.Contains(r.URL.Path, "/stream") ||
 			r.URL.Path == "/api/terminal/exec" ||
+			r.URL.Path == "/api/terminal/ws" ||
+			strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
 			r.URL.Path == "/api/backups/download" {
 			next.ServeHTTP(w, r)
 			return

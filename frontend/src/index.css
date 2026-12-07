@@ -878,3 +878,7 @@ body {
 [data-theme='light'] .ant-layout-sider {
   background: #ffffff !important;
 }
+
+.xterm-rows {
+  font-family: 'MesloLGS NF', 'JetBrainsMono Nerd Font', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+}
