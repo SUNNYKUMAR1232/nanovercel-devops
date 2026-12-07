@@ -49,6 +49,11 @@ const isActiveDeployment = (status: string) =>
 
 const isSuccessfulDeployment = (status: string) => status === 'ready' || status === 'success';
 
+const missingDeploymentLogMessage = (deployment: DeploymentRecord) =>
+  deployment.projectId === '__control_plane__'
+    ? 'No self-update output was captured for this deployment.'
+    : 'No build log recorded.';
+
 const deployStatusColor = (status: string) => {
   if (isSuccessfulDeployment(status)) return 'green';
   if (isActiveDeployment(status)) return 'processing';
@@ -178,7 +183,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       setDepLogLoading(false);
 
       if (!isActiveDeployment(record.status)) {
-        setDepLogText(record.log || 'No build log recorded.');
+        setDepLogText(record.log || missingDeploymentLogMessage(record));
         setDepLogConnection('complete');
         return;
       }
@@ -230,7 +235,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             setSelectedDeployment(latest);
             setDepLogStatus(latest.status);
             setDepLogStage(latest.stage || 'git');
-            setDepLogText(latest.log || 'No build log recorded.');
+            setDepLogText(latest.log || missingDeploymentLogMessage(latest));
             if (!isActiveDeployment(latest.status)) {
               if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
               recoveryPollRef.current = null;
