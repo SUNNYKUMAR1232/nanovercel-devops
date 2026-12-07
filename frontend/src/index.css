@@ -849,3 +849,15 @@ body {
   border-color: #e2e8f0;
   color: #1e293b;
 }
+
+[data-theme='light'] .ant-layout-header {
+  background: #ffffff !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+[data-theme='light'] .ant-card,
+[data-theme='light'] .nv-metric-card,
+[data-theme='light'] .nv-matrix-tile {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
