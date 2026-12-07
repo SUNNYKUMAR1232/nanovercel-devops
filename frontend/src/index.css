@@ -874,3 +874,7 @@ body {
 [data-theme='light'] .nv-workflow-step * {
   color: #0f172a !important;
 }
+
+[data-theme='light'] .ant-layout-sider {
+  background: #ffffff !important;
+}

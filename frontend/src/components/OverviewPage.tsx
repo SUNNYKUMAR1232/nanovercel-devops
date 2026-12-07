@@ -341,7 +341,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <Card
         size="small"
         title={
-          <Space>
+          <Space wrap size={[6, 4]}>
             <HddOutlined style={{ color: '#34d399' }} />
             <span>Machine Health Matrix</span>
             <Tag color="blue">{m.hostname || 'Primary Host'}</Tag>

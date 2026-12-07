@@ -365,7 +365,7 @@ const App: React.FC = () => {
               />
             )}
             {activeKey === 'trash' && (
-              <Card title="Trashed Projects (Auto-deleted after 3 days)">
+              <Card title="Trash (3-day retention)">
                 <Table
                   rowKey="id"
                   dataSource={trashedProjects}
