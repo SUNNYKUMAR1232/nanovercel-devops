@@ -38,6 +38,7 @@ import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
+import { DataTable } from './components/DataTable';
 import './index.css';
 
 const { Header, Sider, Content } = Layout;
@@ -480,53 +481,53 @@ const App: React.FC = () => {
               />
             )}
             {activeKey === 'trash' && (
-              <Card title="Trash">
-                <Table
-                  rowKey="id"
-                  dataSource={trashedProjects}
-                  loading={loading}
-                  scroll={{ x: 'max-content' }}
-                  pagination={{ pageSize: 10, showSizeChanger: true }}
-                  locale={{ emptyText: 'Trash is empty' }}
-                  columns={[
-                    { title: 'Project', dataIndex: 'name', key: 'name', render: (n: string) => <Text strong>{n}</Text> },
-                    { title: 'Domain', dataIndex: 'host', key: 'host', render: (h: string) => h || '—' },
-                    {
-                      title: 'Deleted At',
-                      dataIndex: 'deletedAt',
-                      key: 'deletedAt',
-                      render: (d: string) => (d ? new Date(d).toLocaleString() : '—'),
-                    },
-                    {
-                      title: 'Status',
-                      key: 'status',
-                      render: () => <Tag color="orange">TRASHED</Tag>,
-                    },
-                    {
-                      title: 'Actions',
-                      key: 'actions',
-                      render: (_: unknown, record: Project) => (
-                        <Space>
-                          <Button size="small" icon={<UndoOutlined />} onClick={() => handleProjectAction(record.id, 'restore')}>
-                            Restore
+              <DataTable<Project>
+                rowKey="id"
+                dataSource={trashedProjects}
+                loading={loading}
+                searchPlaceholder="Search trash..."
+                filterFn={(p, q) =>
+                  p.name.toLowerCase().includes(q) || (p.host || '').toLowerCase().includes(q)
+                }
+                emptyText="Trash is empty"
+                columns={[
+                  { title: 'Project', dataIndex: 'name', key: 'name', render: (n: string) => <Text strong>{n}</Text> },
+                  { title: 'Domain', dataIndex: 'host', key: 'host', render: (h: string) => h || '—' },
+                  {
+                    title: 'Deleted At',
+                    dataIndex: 'deletedAt',
+                    key: 'deletedAt',
+                    render: (d: string) => (d ? new Date(d).toLocaleString() : '—'),
+                  },
+                  {
+                    title: 'Status',
+                    key: 'status',
+                    render: () => <Tag color="orange">TRASHED</Tag>,
+                  },
+                  {
+                    title: 'Actions',
+                    key: 'actions',
+                    render: (_: unknown, record: Project) => (
+                      <Space>
+                        <Button size="small" icon={<UndoOutlined />} onClick={() => handleProjectAction(record.id, 'restore')}>
+                          Restore
+                        </Button>
+                        <Popconfirm
+                          title={`Permanently delete ${record.name}?`}
+                          description="This will remove all project files, systemd service, and Caddy config from the VM."
+                          onConfirm={() => handleProjectAction(record.id, 'purge')}
+                          okText="Delete Permanently"
+                          okButtonProps={{ danger: true }}
+                        >
+                          <Button size="small" danger icon={<DeleteOutlined />}>
+                            Delete Permanently
                           </Button>
-                          <Popconfirm
-                            title={`Permanently delete ${record.name}?`}
-                            description="This will remove all project files, systemd service, and Caddy config from the VM."
-                            onConfirm={() => handleProjectAction(record.id, 'purge')}
-                            okText="Delete Permanently"
-                            okButtonProps={{ danger: true }}
-                          >
-                            <Button size="small" danger icon={<DeleteOutlined />}>
-                              Delete Permanently
-                            </Button>
-                          </Popconfirm>
-                        </Space>
-                      ),
-                    },
-                  ]}
-                />
-              </Card>
+                        </Popconfirm>
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
             )}
             {activeKey === 'terminal' && (
               <Card
