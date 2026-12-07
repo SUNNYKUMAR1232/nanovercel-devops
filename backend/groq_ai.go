@@ -17,7 +17,7 @@ import (
 var groqKeyFile = envOr("NANOVERCEL_GROQ_KEY_FILE", filepath.Join(filepath.Dir(stateFile), "groq_api_key"))
 
 func defaultGroqAIConfig() GroqAIConfig {
-	return GroqAIConfig{Provider: "opencode", Model: "kimi-k3"}
+	return GroqAIConfig{Provider: "opencode", Model: "deepseek-v4.1-flash-free"}
 }
 
 func normalizeGroqAIConfig(cfg *GroqAIConfig) {
@@ -35,7 +35,7 @@ func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 		case "groq":
 			cfg.Model = "llama-3.3-70b-versatile"
 		default:
-			cfg.Model = "kimi-k3"
+			cfg.Model = "deepseek-v4.1-flash-free"
 		}
 	}
 	cfg.KeySet = readGroqAPIKey() != ""
