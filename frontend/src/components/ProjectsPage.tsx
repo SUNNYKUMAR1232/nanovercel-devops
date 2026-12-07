@@ -65,7 +65,19 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   mode = 'projects',
 }) => {
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [historySearch, setHistorySearch] = useState('');
+  const [debouncedHistorySearch, setDebouncedHistorySearch] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText), 250);
+    return () => clearTimeout(t);
+  }, [searchText]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedHistorySearch(historySearch), 250);
+    return () => clearTimeout(t);
+  }, [historySearch]);
   const [historyProject, setHistoryProject] = useState<Project | null>(null);
   const [depLogOpen, setDepLogOpen] = useState(false);
   const [depLogLoading, setDepLogLoading] = useState(false);
@@ -98,8 +110,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const filtered = [controlPlaneRow, ...projects].filter(
     (p) =>
-      p.name.toLowerCase().includes(searchText.toLowerCase()) ||
-      (p.publicUrl || p.host || '').toLowerCase().includes(searchText.toLowerCase())
+      p.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+      (p.publicUrl || p.host || '').toLowerCase().includes(debouncedSearch.toLowerCase())
   );
 
   const projectMap = new Map(projects.map((p) => [p.id, p]));
@@ -634,7 +646,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           {loading ? (
             <div className="nv-responsive-loading"><Spin size="small" /></div>
           ) : deployments.filter((d) => {
-            const q = historySearch.toLowerCase();
+            const q = debouncedHistorySearch.toLowerCase();
             if (!q) return true;
             const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
             return (
@@ -645,7 +657,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             );
           }).length > 0 ? (
             deployments.filter((d) => {
-              const q = historySearch.toLowerCase();
+              const q = debouncedHistorySearch.toLowerCase();
               if (!q) return true;
               const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
               return (
@@ -697,7 +709,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           rowKey="id"
           loading={loading}
           dataSource={deployments.filter((d) => {
-            const q = historySearch.toLowerCase();
+            const q = debouncedHistorySearch.toLowerCase();
             if (!q) return true;
             const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
             return (

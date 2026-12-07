@@ -460,6 +460,7 @@ const App: React.FC = () => {
                   dataSource={trashedProjects}
                   loading={loading}
                   scroll={{ x: 'max-content' }}
+                  pagination={{ pageSize: 10, showSizeChanger: true }}
                   locale={{ emptyText: 'Trash is empty' }}
                   columns={[
                     { title: 'Project', dataIndex: 'name', key: 'name', render: (n: string) => <Text strong>{n}</Text> },
