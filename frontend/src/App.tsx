@@ -23,7 +23,10 @@ import {
   ReloadOutlined,
   GithubOutlined,
   CloudServerOutlined,
+  DeleteOutlined,
+  UndoOutlined,
 } from '@ant-design/icons';
+import { Card, Popconfirm, Table, Tag } from 'antd';
 import type { DeploymentRecord, MachineRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -48,6 +51,7 @@ const darkTheme = {
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects & Deployments',
+  trash: 'Trash (Auto-purged after 3 days)',
   machines: 'Connected Machines',
   domains: 'Domains & Caddy SSL',
   ai: 'AI Deploy Assistant',
@@ -200,7 +204,9 @@ const App: React.FC = () => {
     }
   };
 
-  const runningCount = projects.filter((p) => p.serviceState === 'running' || p.serviceState === 'active').length;
+  const activeProjects = projects.filter((p) => !p.deletedAt);
+  const trashedProjects = projects.filter((p) => !!p.deletedAt);
+  const runningCount = activeProjects.filter((p) => p.serviceState === 'running' || p.serviceState === 'active').length;
 
   return (
     <ConfigProvider theme={darkTheme}>
@@ -222,6 +228,7 @@ const App: React.FC = () => {
             items={[
               { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
               { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
+              { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
               { key: 'machines', icon: <CloudServerOutlined />, label: 'Machines' },
               { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & Caddy' },
               { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
@@ -242,7 +249,7 @@ const App: React.FC = () => {
               <Text strong style={{ fontSize: 16 }}>
                 {pageTitles[activeKey] || 'Dashboard'}
               </Text>
-              <Badge status="processing" text={`${runningCount}/${projects.length} running`} />
+              <Badge status="processing" text={`${runningCount}/${activeProjects.length} running`} />
             </Space>
             <Space>
               <Button icon={<GithubOutlined />} onClick={() => setGithubOpen(true)}>
@@ -256,7 +263,7 @@ const App: React.FC = () => {
           <Content style={{ margin: '24px' }}>
             {activeKey === 'overview' && (
               <OverviewPage
-                projects={projects}
+                projects={activeProjects}
                 machines={machines}
                 metricsPayload={metricsPayload}
                 onNavigate={setActiveKey}
@@ -266,7 +273,7 @@ const App: React.FC = () => {
             )}
             {activeKey === 'projects' && (
               <ProjectsPage
-                projects={projects}
+                projects={activeProjects}
                 deployments={deployments}
                 loading={loading}
                 onOpenCreate={() => setCreateOpen(true)}
@@ -274,6 +281,53 @@ const App: React.FC = () => {
                 onOpenLogs={openProjectLogs}
                 onUpdateProject={handleUpdateProject}
               />
+            )}
+            {activeKey === 'trash' && (
+              <Card title="Trashed Projects (Auto-deleted after 3 days)">
+                <Table
+                  rowKey="id"
+                  dataSource={trashedProjects}
+                  loading={loading}
+                  locale={{ emptyText: 'Trash is empty' }}
+                  columns={[
+                    { title: 'Project', dataIndex: 'name', key: 'name', render: (n: string) => <Text strong>{n}</Text> },
+                    { title: 'Domain', dataIndex: 'host', key: 'host', render: (h: string) => h || '—' },
+                    {
+                      title: 'Deleted At',
+                      dataIndex: 'deletedAt',
+                      key: 'deletedAt',
+                      render: (d: string) => (d ? new Date(d).toLocaleString() : '—'),
+                    },
+                    {
+                      title: 'Status',
+                      key: 'status',
+                      render: () => <Tag color="orange">TRASHED</Tag>,
+                    },
+                    {
+                      title: 'Actions',
+                      key: 'actions',
+                      render: (_: unknown, record: Project) => (
+                        <Space>
+                          <Button size="small" icon={<UndoOutlined />} onClick={() => handleProjectAction(record.id, 'restore')}>
+                            Restore
+                          </Button>
+                          <Popconfirm
+                            title={`Permanently delete ${record.name}?`}
+                            description="This will remove all project files, systemd service, and Caddy config from the VM."
+                            onConfirm={() => handleProjectAction(record.id, 'purge')}
+                            okText="Delete Permanently"
+                            okButtonProps={{ danger: true }}
+                          >
+                            <Button size="small" danger icon={<DeleteOutlined />}>
+                              Delete Permanently
+                            </Button>
+                          </Popconfirm>
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
             )}
             {activeKey === 'machines' && <MachinesPage />}
             {activeKey === 'domains' && (
