@@ -39,6 +39,7 @@ type DeploymentRecord struct {
 	StartedAt         string `json:"startedAt"`
 	FinishedAt        string `json:"finishedAt"`
 	Commit            string `json:"commit"`
+	Summary           string `json:"summary,omitempty"`
 	Trigger           string `json:"trigger"`
 	Log               string `json:"log"`
 	MachineID         string `json:"machineId,omitempty"`

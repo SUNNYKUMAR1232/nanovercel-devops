@@ -622,7 +622,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               <article className="nv-responsive-record" key={deployment.id}>
                 <div className="nv-responsive-record-heading">
                   <Text strong className="nv-responsive-record-title">
-                    {projectMap.get(deployment.projectId)?.name || deployment.projectId}
+                    {projectMap.get(deployment.projectId)?.name ||
+                      (deployment.projectId === '__control_plane__' ? 'NanoVercel Control Plane' : deployment.projectId)}
+                    {' '}
+                    <Tag>{projectMap.get(deployment.projectId)?.branch || 'main'}</Tag>
+                    {deployment.summary && (
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                        {deployment.summary}
+                      </div>
+                    )}
                   </Text>
                   <Tag color={deployStatusColor(deployment.status)}>
                     {(deployment.status === 'running' || deployment.status === 'building') && deployment.stage

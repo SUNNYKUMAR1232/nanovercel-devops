@@ -1627,8 +1627,11 @@ func main() {
 			return
 		}
 		var payload struct {
-			Ref   string `json:"ref"`
-			After string `json:"after"`
+			Ref        string `json:"ref"`
+			After      string `json:"after"`
+			HeadCommit struct {
+				Message string `json:"message"`
+			} `json:"head_commit"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		if payload.Ref != "" && payload.Ref != "refs/heads/main" {
@@ -1646,6 +1649,7 @@ func main() {
 			Trigger:    "github-webhook",
 			Status:     "ready",
 			Commit:     shortCommit,
+			Summary:    strings.Split(strings.TrimSpace(payload.HeadCommit.Message), "\n")[0],
 			StartedAt:  time.Now().UTC().Format(time.RFC3339),
 			FinishedAt: time.Now().UTC().Format(time.RFC3339),
 		}

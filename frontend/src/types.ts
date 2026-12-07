@@ -55,6 +55,7 @@ export interface DeploymentRecord {
   startedAt: string;
   finishedAt?: string;
   commit?: string;
+  summary?: string;
   trigger?: string;
 }
 
