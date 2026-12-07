@@ -22,10 +22,12 @@ import {
   RobotOutlined,
   ReloadOutlined,
   GithubOutlined,
+  CloudServerOutlined,
 } from '@ant-design/icons';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
+import { MachinesPage } from './components/MachinesPage';
 import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
 import './index.css';
@@ -46,6 +48,7 @@ const darkTheme = {
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects & Deployments',
+  machines: 'Connected Machines',
   domains: 'Domains & Caddy SSL',
   ai: 'AI Deploy Assistant',
 };
@@ -215,6 +218,7 @@ const App: React.FC = () => {
             items={[
               { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
               { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
+              { key: 'machines', icon: <CloudServerOutlined />, label: 'Machines' },
               { key: 'domains', icon: <GlobalOutlined />, label: 'Domains & Caddy' },
               { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
             ]}
@@ -267,6 +271,7 @@ const App: React.FC = () => {
                 onUpdateProject={handleUpdateProject}
               />
             )}
+            {activeKey === 'machines' && <MachinesPage />}
             {activeKey === 'domains' && (
               <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
             )}
