@@ -42,7 +42,8 @@ var (
 	listenAddr    = envOr("NANOVERCEL_ADDR", "127.0.0.1:9090")
 	publicIP      = envOr("NANOVERCEL_PUBLIC_IP", "3.107.163.227")
 
-	nonIDCharsRe = regexp.MustCompile(`[^a-z0-9-]+`)
+	nonIDCharsRe           = regexp.MustCompile(`[^a-z0-9-]+`)
+	controlPlaneDeployIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 	mu       sync.RWMutex
 	appState State
@@ -65,6 +66,55 @@ func randomHex(nBytes int) string {
 	b := make([]byte, nBytes)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func controlPlaneDeploymentLogPath(deploymentID string) (string, bool) {
+	if !controlPlaneDeployIDRe.MatchString(deploymentID) {
+		return "", false
+	}
+	logDir := envOr("NANOVERCEL_DEPLOY_LOG_DIR", filepath.Join(filepath.Dir(stateFile), "deployment-logs"))
+	return filepath.Join(logDir, "control-plane-"+deploymentID+".log"), true
+}
+
+func openControlPlaneDeploymentLog(deploymentID string) (*os.File, error) {
+	path, ok := controlPlaneDeploymentLogPath(deploymentID)
+	if !ok {
+		return nil, fmt.Errorf("invalid control-plane deployment ID")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create deployment log directory: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open deployment log: %w", err)
+	}
+	return file, nil
+}
+
+func deploymentRecordLog(record DeploymentRecord) (string, error) {
+	if record.ProjectID != "__control_plane__" {
+		return record.Log, nil
+	}
+	path, ok := controlPlaneDeploymentLogPath(record.ID)
+	if !ok {
+		return record.Log, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return record.Log, nil
+		}
+		return "", err
+	}
+	fileLog := strings.TrimLeft(string(data), "\n")
+	storedLog := strings.TrimRight(record.Log, "\n")
+	if storedLog == "" {
+		return fileLog, nil
+	}
+	if fileLog == "" {
+		return storedLog, nil
+	}
+	return storedLog + "\n" + fileLog, nil
 }
 
 func resolveWebDir() (string, error) {
@@ -1353,6 +1403,14 @@ func main() {
 		}
 		if r.URL.Query().Get("metadata") == "1" {
 			found.Log = ""
+		} else {
+			deploymentLog, err := deploymentRecordLog(*found)
+			if err != nil {
+				log.Printf("read deployment log %s: %v", depID, err)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to read deployment log"})
+				return
+			}
+			found.Log = deploymentLog
 		}
 		writeJSON(w, 200, map[string]any{"deployment": found})
 	}))
@@ -1650,26 +1708,68 @@ func main() {
 		if len(shortCommit) > 7 {
 			shortCommit = shortCommit[:7]
 		}
-		mu.Lock()
 		rec := DeploymentRecord{
 			ID:         randomHex(8),
 			ProjectID:  "__control_plane__",
 			Trigger:    "github-webhook",
 			Status:     "ready",
+			Stage:      "done",
 			Commit:     shortCommit,
 			Summary:    strings.Split(strings.TrimSpace(payload.HeadCommit.Message), "\n")[0],
+			Log:        "GitHub webhook accepted; starting control-plane self-update.\n",
 			StartedAt:  time.Now().UTC().Format(time.RFC3339),
 			FinishedAt: time.Now().UTC().Format(time.RFC3339),
 		}
+		deploymentLog, logErr := openControlPlaneDeploymentLog(rec.ID)
+		if logErr != nil {
+			log.Printf("open control-plane deployment log %s: %v", rec.ID, logErr)
+			rec.Log += "WARNING: build output could not be persisted: " + logErr.Error() + "\n"
+		}
+		mu.Lock()
+		oldDeployments := append([]DeploymentRecord(nil), appState.Deployments...)
 		appState.Deployments = append([]DeploymentRecord{rec}, appState.Deployments...)
 		if len(appState.Deployments) > 50 {
 			appState.Deployments = appState.Deployments[:50]
 		}
-		_ = saveStateLocked()
+		if err := saveStateLocked(); err != nil {
+			appState.Deployments = oldDeployments
+			mu.Unlock()
+			if deploymentLog != nil {
+				if closeErr := deploymentLog.Close(); closeErr != nil {
+					log.Printf("close control-plane deployment log %s: %v", rec.ID, closeErr)
+				}
+			}
+			log.Printf("save control-plane deployment history %s: %v", rec.ID, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save deployment history"})
+			return
+		}
 		mu.Unlock()
-		go func() {
-			_ = exec.Command("bash", "/opt/nanovercel/self-update.sh").Run()
-		}()
+		go func(deploymentID string, outputFile *os.File) {
+			if outputFile != nil {
+				defer func() {
+					if err := outputFile.Close(); err != nil {
+						log.Printf("close control-plane deployment log %s: %v", deploymentID, err)
+					}
+				}()
+			}
+			repoDir := envOr("NANOVERCEL_REPO_DIR", "/opt/nanovercel")
+			cmd := exec.Command("bash", filepath.Join(repoDir, "self-update.sh"))
+			if outputFile != nil {
+				cmd.Stdout = outputFile
+				cmd.Stderr = outputFile
+			} else {
+				cmd.Stdout = os.Stdout
+				cmd.Stderr = os.Stderr
+			}
+			if err := cmd.Run(); err != nil {
+				if outputFile != nil {
+					if _, writeErr := fmt.Fprintf(outputFile, "ERROR: control-plane self-update failed: %v\n", err); writeErr != nil {
+						log.Printf("write control-plane deployment log %s: %v", deploymentID, writeErr)
+					}
+				}
+				log.Printf("control-plane self-update %s failed: %v", deploymentID, err)
+			}
+		}(rec.ID, deploymentLog)
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "updating"})
 	})
 
