@@ -93,7 +93,7 @@ const pageTitles: Record<string, string> = {
   projects: 'Projects',
   history: 'Deployment & Rollback History',
   trash: 'Trash',
-  terminal: 'VM Terminal',
+  terminal: 'Terminal',
   settings: 'Settings',
   ai: 'AI Deploy Assistant',
 };
