@@ -24,6 +24,7 @@ import {
   GithubOutlined,
   DeleteOutlined,
   UndoOutlined,
+  PlusOutlined,
 } from '@ant-design/icons';
 import { Card, Popconfirm, Table, Tag } from 'antd';
 import type { DeploymentRecord, MachineRecord, MetricsPayload, Project } from './types';
@@ -248,6 +249,9 @@ const App: React.FC = () => {
               <Badge status="processing" text={`${runningCount}/${activeProjects.length} running`} />
             </Space>
             <Space>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+                Deploy Project
+              </Button>
               <Button icon={<GithubOutlined />} onClick={() => setGithubOpen(true)}>
                 Connect GitHub
               </Button>

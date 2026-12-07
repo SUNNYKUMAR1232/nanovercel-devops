@@ -244,7 +244,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Card className="nv-ai-wash">
+      {false && <Card className="nv-ai-wash">
         <Row align="middle" justify="space-between" gutter={[16, 16]}>
           <Col>
             <Space direction="vertical" size={2}>
@@ -281,7 +281,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </Space>
           </Col>
         </Row>
-      </Card>
+      </Card>}
 
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
