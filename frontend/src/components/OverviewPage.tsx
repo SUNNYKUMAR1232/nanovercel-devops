@@ -269,9 +269,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <Button type="primary" className="nv-btn-gradient" icon={<PlusOutlined />} onClick={onOpenCreate}>
                 Deploy Project
               </Button>
-              <Button type="primary" className="nv-btn-gradient" icon={<CloudServerOutlined />} onClick={onOpenConnectMachine}>
-                Connect Machine
-              </Button>
               <Button icon={<ProjectOutlined />} onClick={() => onNavigate('projects')}>
                 View Projects
               </Button>
@@ -284,7 +281,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </Space>
           </Col>
         </Row>
-      </Card>
+      </Card>}
 
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
@@ -341,7 +338,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </Col>
       </Row>
 
-      <Card
+      {false && <Card
         title={
           <Space>
             <CloudServerOutlined style={{ color: '#60a5fa' }} />
