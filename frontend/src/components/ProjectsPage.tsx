@@ -65,6 +65,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   mode = 'projects',
 }) => {
   const [searchText, setSearchText] = useState('');
+  const [historySearch, setHistorySearch] = useState('');
   const [historyProject, setHistoryProject] = useState<Project | null>(null);
   const [depLogOpen, setDepLogOpen] = useState(false);
   const [depLogLoading, setDepLogLoading] = useState(false);
