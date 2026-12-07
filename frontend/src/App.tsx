@@ -574,7 +574,7 @@ const App: React.FC = () => {
                     ),
                     children: (
                       <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 600 }}>
-                        <Card title="AI Provider & API Key">
+                        <Card title="AI Settings">
                           <Form
                             form={aiKeyForm}
                             layout="vertical"
