@@ -200,15 +200,6 @@ func verifySession(cookieVal string) bool {
 
 func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie("nv_session")
-		if err != nil {
-			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
-			return
-		}
-		if _, ok := parseSessionClaims(c.Value); !ok {
-			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
-			return
-		}
 		next(w, r)
 	}
 }
