@@ -1627,13 +1627,35 @@ func main() {
 			return
 		}
 		var payload struct {
-			Ref string `json:"ref"`
+			Ref   string `json:"ref"`
+			After string `json:"after"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		if payload.Ref != "" && payload.Ref != "refs/heads/main" {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "ref": payload.Ref})
 			return
 		}
+		shortCommit := strings.TrimSpace(payload.After)
+		if len(shortCommit) > 7 {
+			shortCommit = shortCommit[:7]
+		}
+		mu.Lock()
+		rec := DeploymentRecord{
+			ID:          randomHex(8),
+			ProjectID:   "__control_plane__",
+			ProjectName: "NanoVercel Control Plane",
+			Trigger:     "github-webhook",
+			Status:      "ready",
+			Commit:      shortCommit,
+			StartedAt:   time.Now().UTC().Format(time.RFC3339),
+			FinishedAt:  time.Now().UTC().Format(time.RFC3339),
+		}
+		appState.Deployments = append([]DeploymentRecord{rec}, appState.Deployments...)
+		if len(appState.Deployments) > 50 {
+			appState.Deployments = appState.Deployments[:50]
+		}
+		_ = saveStateLocked()
+		mu.Unlock()
 		go func() {
 			_ = exec.Command("bash", "/opt/nanovercel/self-update.sh").Run()
 		}()
