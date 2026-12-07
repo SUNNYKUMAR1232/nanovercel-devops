@@ -22,8 +22,8 @@ npm run build
 cd "$REPO_DIR/backend"
 go build -o "$REPO_DIR/nanovercel" .
 
-sudo systemctl stop nanovercel
-sudo cp "$REPO_DIR/nanovercel" "$BIN_PATH"
+sudo cp "$REPO_DIR/nanovercel" "$BIN_PATH.tmp"
+sudo mv -f "$BIN_PATH.tmp" "$BIN_PATH"
 sudo rm -rf "$WEB_DIR"
 sudo cp -r "$REPO_DIR/frontend/dist" "$WEB_DIR"
-sudo systemctl start nanovercel
+sudo systemctl restart nanovercel
