@@ -325,20 +325,34 @@ const App: React.FC = () => {
                 {pageTitles[activeKey] || 'Dashboard'}
               </Text>
             </Space>
-            <Space wrap size="small">
+            <Space size={isMobile ? 4 : 'small'}>
               <Button
                 icon={isDark ? <SunOutlined /> : <MoonOutlined />}
                 onClick={() => setIsDark((d) => !d)}
                 title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               />
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-                Deploy Project
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => setCreateOpen(true)}
+                title="Deploy Project"
+              >
+                {!isMobile && 'Deploy Project'}
               </Button>
-              <Button icon={<GithubOutlined />} onClick={() => setGithubOpen(true)}>
-                Connect GitHub
+              <Button
+                icon={<GithubOutlined />}
+                onClick={() => setGithubOpen(true)}
+                title="Connect GitHub"
+              >
+                {!isMobile && 'Connect GitHub'}
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={fetchDashboardData} loading={loading}>
-                Refresh
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={fetchDashboardData}
+                loading={loading}
+                title="Refresh"
+              >
+                {!isMobile && 'Refresh'}
               </Button>
             </Space>
           </Header>
