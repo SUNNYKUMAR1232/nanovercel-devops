@@ -19,6 +19,7 @@ interface AiAssistantPageProps {
 
 export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload, onRefresh, onClose }) => {
   const groqCfg = metricsPayload.groqAi || {};
+  const isAiConfigured = Boolean(groqCfg.keySet);
   const [provider, setProvider] = useState(groqCfg.provider || 'groq');
   const [model, setModel] = useState(groqCfg.model || '');
   const [models, setModels] = useState<string[]>([]);
@@ -117,6 +118,12 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload
   const send = async (override?: string) => {
     const text = (override ?? prompt).trim();
     if (!text) return;
+    if (!isAiConfigured) {
+      setShowSettings(true);
+      message.info('Connect an AI provider before starting a chat.');
+      return;
+    }
+    if (loading) return;
     const nextUser: ChatMessage[] = [...messages, { role: 'user', text }];
     setMessages(nextUser);
     localStorage.setItem('nv_ai_chat_history', JSON.stringify(nextUser.slice(-30)));
@@ -207,16 +214,19 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload
                 onChange={setModel}
                 options={models.map((m) => ({ value: m, label: m }))}
               />
-              <Button type="primary" onClick={saveConfig}>
+              <Button type="primary" onClick={saveConfig} disabled={!apiKey.trim() && !isAiConfigured}>
                 Save &amp; Chat
               </Button>
             </Space>
           </Card>
         )}
 
+        {!isAiConfigured && (
+          <Text type="secondary">Connect and save an AI provider to enable chat and suggested prompts.</Text>
+        )}
         <Space wrap>
           {QUICK_PROMPTS.map((q) => (
-            <Button key={q} size="small" onClick={() => send(q)}>
+            <Button key={q} size="small" disabled={!isAiConfigured || loading} onClick={() => send(q)}>
               {q}
             </Button>
           ))}
@@ -260,10 +270,11 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload
           <Input
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask NanoVercel AI..."
+            placeholder={isAiConfigured ? 'Ask NanoVercel AI...' : 'Connect an AI provider to start chatting'}
+            disabled={!isAiConfigured || loading}
             onPressEnter={() => send()}
           />
-          <Button type="primary" icon={<SendOutlined />} onClick={() => send()} loading={loading}>
+          <Button type="primary" icon={<SendOutlined />} onClick={() => send()} loading={loading} disabled={!isAiConfigured}>
             Send
           </Button>
         </Space.Compact>

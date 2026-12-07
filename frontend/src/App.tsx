@@ -127,6 +127,8 @@ const App: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [deployments, setDeployments] = useState<DeploymentRecord[]>([]);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({} as MetricsPayload);
+  const [metricsLoaded, setMetricsLoaded] = useState(false);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
@@ -177,16 +179,20 @@ const App: React.FC = () => {
     try {
       const metRes = await fetch('/api/metrics');
       if (!metRes.ok) {
+        const errorMessage = metRes.status === 429
+          ? 'Dashboard refresh is rate-limited. Try again shortly.'
+          : `Dashboard data is unavailable (HTTP ${metRes.status}).`;
+        setMetricsError(errorMessage);
         message.error(
-          metRes.status === 429
-            ? 'Dashboard refresh rate-limited. Try again shortly.'
-            : `Failed to load dashboard data (HTTP ${metRes.status})`,
+          metRes.status === 429 ? 'Dashboard refresh rate-limited. Try again shortly.' : errorMessage,
         );
         return;
       }
 
       const m: MetricsPayload = await metRes.json();
       setMetricsPayload(m);
+      setMetricsLoaded(true);
+      setMetricsError(null);
       if (Array.isArray(m.projects)) {
         setProjects(m.projects);
       }
@@ -195,6 +201,7 @@ const App: React.FC = () => {
       }
     } catch (error) {
       console.error('Failed to load dashboard data', error);
+      setMetricsError('Dashboard data could not be reached. Try again shortly.');
       message.error('Failed to load dashboard data');
     } finally {
       setLoading(false);
@@ -243,8 +250,10 @@ const App: React.FC = () => {
               maxPollIntervalMs,
               Math.max(pollIntervalMs, nextPollIntervalMs * 2, retryAfterMs),
             );
+            setMetricsError('Dashboard updates are rate-limited. Retrying automatically.');
             console.warn(`Dashboard metrics polling rate-limited; retrying in ${nextPollIntervalMs}ms`);
           } else {
+            setMetricsError(`Dashboard updates failed (HTTP ${res.status}). Retrying automatically.`);
             console.error(`Dashboard metrics polling failed with HTTP ${res.status}`);
             nextPollIntervalMs = Math.min(maxPollIntervalMs, nextPollIntervalMs * 2);
           }
@@ -266,10 +275,13 @@ const App: React.FC = () => {
               : [...serverHist.slice(-59), nowSample];
           return { ...m, history: nextHist };
         });
+        setMetricsLoaded(true);
+        setMetricsError(null);
         if (Array.isArray(m.projects)) setProjects(m.projects);
         if (Array.isArray(m.deployments)) setDeployments(m.deployments);
         nextPollIntervalMs = pollIntervalMs;
       } catch (error) {
+        setMetricsError('Dashboard updates could not reach the server. Retrying automatically.');
         console.error('Dashboard metrics polling failed', error);
         nextPollIntervalMs = Math.min(maxPollIntervalMs, nextPollIntervalMs * 2);
       } finally {
@@ -513,6 +525,9 @@ const App: React.FC = () => {
                 projects={activeProjects}
                 machines={[]}
                 metricsPayload={metricsPayload}
+                metricsAvailable={metricsLoaded}
+                metricsError={metricsError}
+                onRefresh={fetchDashboardData}
                 onNavigate={(key) => {
                   if (key === 'ai') setAiOpen(true);
                   else setActiveKey(key);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, Row, Col, Statistic, Progress, Space, Button, Typography, Tag, Badge, Tooltip, Modal, Form, Input, Select, Popconfirm, message } from 'antd';
+import { Alert, Card, Row, Col, Statistic, Progress, Space, Button, Typography, Tag, Badge, Tooltip, Modal, Form, Input, Select, Popconfirm, message, Empty } from 'antd';
 import {
   PlusOutlined,
   ProjectOutlined,
@@ -23,6 +23,8 @@ interface OverviewPageProps {
   projects: Project[];
   machines: MachineRecord[];
   metricsPayload: MetricsPayload;
+  metricsAvailable: boolean;
+  metricsError: string | null;
   adminMatrix?: AdminMatrixPayload | null;
   onRefresh?: () => void;
   onNavigate: (key: string) => void;
@@ -58,6 +60,7 @@ interface SparkChartProps {
   maxValue?: number;
   currentValue: string;
   subtitle: string;
+  available: boolean;
 }
 
 const TelemetryAreaChart: React.FC<SparkChartProps> = ({
@@ -69,13 +72,9 @@ const TelemetryAreaChart: React.FC<SparkChartProps> = ({
   maxValue,
   currentValue,
   subtitle,
+  available,
 }) => {
-  const data = samples.length >= 2
-    ? samples
-    : [
-        { t: '--', mem: 0, load: 0 },
-        { t: 'now', mem: 0, load: 0 },
-      ];
+  const data = samples.length >= 2 ? samples : [];
   const values = data.map((d) => (valueKey === 'mem' ? d.mem : d.load));
   const peak = Math.max(...values, maxValue ? maxValue * 0.25 : 0.1);
   const ceiling = maxValue ?? Math.max(1, Math.ceil(peak * 1.25 * 10) / 10);
@@ -95,7 +94,9 @@ const TelemetryAreaChart: React.FC<SparkChartProps> = ({
   });
 
   const linePath = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-  const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(h - padY).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(h - padY).toFixed(1)} Z`;
+  const areaPath = pts.length > 0
+    ? `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(h - padY).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(h - padY).toFixed(1)} Z`
+    : '';
   const gradId = `grad-${valueKey}`;
 
   return (
@@ -111,54 +112,61 @@ const TelemetryAreaChart: React.FC<SparkChartProps> = ({
         <Space size={8}>
           <Text strong style={{ color, fontSize: 15 }}>
             {currentValue}
-            {unit}
+            {available ? unit : ''}
           </Text>
         </Space>
       }
     >
-      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 130, display: 'block' }}>
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.38" />
-            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        {[0.25, 0.5, 0.75].map((g) => {
-          const gy = padY + innerH * g;
-          return (
-            <line
-              key={g}
-              x1={padX}
-              y1={gy}
-              x2={w - padX}
-              y2={gy}
-              stroke="rgba(255,255,255,0.07)"
-              strokeDasharray="3 4"
+      {data.length >= 2 ? (
+        <>
+          <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 130, display: 'block' }}>
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity="0.38" />
+                <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            {[0.25, 0.5, 0.75].map((g) => {
+              const gy = padY + innerH * g;
+              return (
+                <line
+                  key={g}
+                  x1={padX}
+                  y1={gy}
+                  x2={w - padX}
+                  y2={gy}
+                  stroke="rgba(255,255,255,0.07)"
+                  strokeDasharray="3 4"
+                />
+              );
+            })}
+            <path d={areaPath} fill={`url(#${gradId})`} />
+            <path d={linePath} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <circle
+              cx={pts[pts.length - 1].x}
+              cy={pts[pts.length - 1].y}
+              r="4"
+              fill={color}
+              stroke="#0b0d14"
+              strokeWidth="2"
             />
-          );
-        })}
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path d={linePath} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        {pts.length > 0 && (
-          <circle
-            cx={pts[pts.length - 1].x}
-            cy={pts[pts.length - 1].y}
-            r="4"
-            fill={color}
-            stroke="#0b0d14"
-            strokeWidth="2"
-          />
-        )}
-      </svg>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-        <Text type="secondary" style={{ fontSize: 11 }}>
-          {data[0]?.t || '--'} → {data[data.length - 1]?.t || 'now'}
-        </Text>
-        <Text type="secondary" style={{ fontSize: 11 }}>
-          {subtitle} · Peak {Math.max(...values).toFixed(valueKey === 'mem' ? 0 : 2)}
-          {unit}
-        </Text>
-      </div>
+          </svg>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              {data[0]?.t || '--'} → {data[data.length - 1]?.t || 'now'}
+            </Text>
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              {subtitle} · Peak {Math.max(...values).toFixed(valueKey === 'mem' ? 0 : 2)}
+              {unit}
+            </Text>
+          </div>
+        </>
+      ) : (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={available ? 'Waiting for telemetry samples' : 'Telemetry unavailable'}
+        />
+      )}
     </Card>
   );
 };
@@ -167,6 +175,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   projects,
   machines,
   metricsPayload,
+  metricsAvailable,
+  metricsError,
   adminMatrix,
   onRefresh,
   onNavigate,
@@ -236,6 +246,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     : activeMachine
       ? (activeMachine.diskTotal || '--')
       : (isAdmin ? (m.diskTotal || '--') : '--');
+  const caddyUp = metricsAvailable && typeof m.caddyUp === 'boolean' ? m.caddyUp : null;
+  const postgresUp = metricsAvailable && typeof m.postgresUp === 'boolean' ? m.postgresUp : null;
   const scopeLabel = selectedNode === 'all'
     ? `Combined Fleet (${(isAdmin ? 1 : 0) + connectedMachines.length} online)`
     : selectedNode === 'primary'
@@ -244,6 +256,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      {metricsError && (
+        <Alert
+          type="warning"
+          showIcon
+          message={metricsAvailable ? 'Showing the last successful metrics snapshot' : 'Live metrics are unavailable'}
+          description={metricsError}
+          action={onRefresh && <Button size="small" onClick={onRefresh}>Retry</Button>}
+        />
+      )}
       {false && <Card className="nv-ai-wash">
         <Row align="middle" justify="space-between" gutter={[16, 16]}>
           <Col>
@@ -286,28 +307,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
           <Card className="nv-interactive-card">
-            <Statistic title="Live Services" value={runningCount} suffix={`/ ${projects.length}`} />
-            <Text type="secondary">Auto-main-sync active</Text>
+            <Statistic title="Live Services" value={metricsAvailable ? runningCount : '—'} suffix={metricsAvailable ? `/ ${projects.length}` : undefined} />
+            <Text type="secondary">{metricsAvailable ? 'Auto-main-sync active' : 'Waiting for server metrics'}</Text>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card className="nv-interactive-card">
-            <Statistic title="CPU Load" value={displayLoad} precision={2} />
-            <Progress percent={displayCpuPct} strokeColor={getStrokeColor(displayCpuPct)} showInfo={false} />
+            <Statistic title="CPU Load" value={metricsAvailable ? displayLoad : '—'} precision={metricsAvailable ? 2 : undefined} />
+            {metricsAvailable && <Progress percent={displayCpuPct} strokeColor={getStrokeColor(displayCpuPct)} showInfo={false} />}
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card className="nv-interactive-card">
-            <Statistic title="Memory" value={displayMemPct} suffix="%" />
-            <Text type="secondary">{displayMemUsed} / {displayMemTotal} MiB</Text>
-            <Progress percent={displayMemPct} strokeColor={getStrokeColor(displayMemPct)} showInfo={false} />
+            <Statistic title="Memory" value={metricsAvailable ? displayMemPct : '—'} suffix={metricsAvailable ? '%' : undefined} />
+            <Text type="secondary">{metricsAvailable ? `${displayMemUsed} / ${displayMemTotal} MiB` : 'Waiting for server metrics'}</Text>
+            {metricsAvailable && <Progress percent={displayMemPct} strokeColor={getStrokeColor(displayMemPct)} showInfo={false} />}
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <Card className="nv-interactive-card">
-            <Statistic title="Disk" value={displayDiskPct} suffix="%" />
-            <Text type="secondary">{displayDiskUsed} / {displayDiskTotal}</Text>
-            <Progress percent={displayDiskPct} strokeColor={getStrokeColor(displayDiskPct)} showInfo={false} />
+            <Statistic title="Disk" value={metricsAvailable ? displayDiskPct : '—'} suffix={metricsAvailable ? '%' : undefined} />
+            <Text type="secondary">{metricsAvailable ? `${displayDiskUsed} / ${displayDiskTotal}` : 'Waiting for server metrics'}</Text>
+            {metricsAvailable && <Progress percent={displayDiskPct} strokeColor={getStrokeColor(displayDiskPct)} showInfo={false} />}
           </Card>
         </Col>
       </Row>
@@ -321,8 +342,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             unit="%"
             color="#60a5fa"
             maxValue={100}
-            currentValue={String(displayMemPct)}
-            subtitle={`${displayMemUsed} / ${displayMemTotal} MiB`}
+            currentValue={metricsAvailable ? String(displayMemPct) : '—'}
+            subtitle={metricsAvailable ? `${displayMemUsed} / ${displayMemTotal} MiB` : 'No data yet'}
+            available={metricsAvailable}
           />
         </Col>
         <Col xs={24} lg={12}>
@@ -332,8 +354,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             valueKey="load"
             unit=""
             color="#34d399"
-            currentValue={displayLoad.toFixed(2)}
-            subtitle={`${history.length} samples`}
+            currentValue={metricsAvailable ? displayLoad.toFixed(2) : '—'}
+            subtitle={metricsAvailable ? `${history.length} samples` : 'No data yet'}
+            available={metricsAvailable}
           />
         </Col>
       </Row>
@@ -345,8 +368,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <HddOutlined style={{ color: '#34d399' }} />
             <span>Machine Health Matrix</span>
             <Tag color="blue">{m.hostname || 'Primary Host'}</Tag>
-            <Tag color={m.caddyUp !== false ? 'green' : 'red'}>Caddy {m.caddyUp !== false ? 'UP' : 'DOWN'}</Tag>
-            <Tag color={m.postgresUp !== false ? 'green' : 'red'}>PostgreSQL {m.postgresUp !== false ? 'UP' : 'DOWN'}</Tag>
+            <Tag color={caddyUp === null ? 'default' : caddyUp ? 'green' : 'red'}>Caddy {caddyUp === null ? 'UNKNOWN' : caddyUp ? 'UP' : 'DOWN'}</Tag>
+            <Tag color={postgresUp === null ? 'default' : postgresUp ? 'green' : 'red'}>PostgreSQL {postgresUp === null ? 'UNKNOWN' : postgresUp ? 'UP' : 'DOWN'}</Tag>
           </Space>
         }
       >
@@ -354,23 +377,23 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <Col xs={24} md={8}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
               <Text type="secondary">CPU Load (1m)</Text>
-              <Text strong>{load1m.toFixed(2)}</Text>
+              <Text strong>{metricsAvailable ? load1m.toFixed(2) : '—'}</Text>
             </div>
-            <Progress percent={Math.min(100, Math.round(load1m * 50))} size="small" strokeColor={getStrokeColor(Math.min(100, Math.round(load1m * 50)))} showInfo={false} />
+            {metricsAvailable && <Progress percent={Math.min(100, Math.round(load1m * 50))} size="small" strokeColor={getStrokeColor(Math.min(100, Math.round(load1m * 50)))} showInfo={false} />}
           </Col>
           <Col xs={24} md={8}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-              <Text type="secondary">RAM ({m.memUsedMB ?? 0}/{m.memTotalMB ?? 0} MiB)</Text>
-              <Text strong>{Math.round(m.memPercent ?? 0)}%</Text>
+              <Text type="secondary">RAM ({metricsAvailable ? `${m.memUsedMB ?? 0}/${m.memTotalMB ?? 0} MiB` : '—'})</Text>
+              <Text strong>{metricsAvailable ? `${Math.round(m.memPercent ?? 0)}%` : '—'}</Text>
             </div>
-            <Progress percent={Math.round(m.memPercent ?? 0)} size="small" strokeColor={getStrokeColor(Math.round(m.memPercent ?? 0))} showInfo={false} />
+            {metricsAvailable && <Progress percent={Math.round(m.memPercent ?? 0)} size="small" strokeColor={getStrokeColor(Math.round(m.memPercent ?? 0))} showInfo={false} />}
           </Col>
           <Col xs={24} md={8}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-              <Text type="secondary">Disk ({m.diskUsed || '--'}/{m.diskTotal || '--'})</Text>
-              <Text strong>{disk}%</Text>
+              <Text type="secondary">Disk ({metricsAvailable ? `${m.diskUsed || '--'}/${m.diskTotal || '--'}` : '—'})</Text>
+              <Text strong>{metricsAvailable ? `${disk}%` : '—'}</Text>
             </div>
-            <Progress percent={disk} size="small" strokeColor={getStrokeColor(disk)} showInfo={false} />
+            {metricsAvailable && <Progress percent={disk} size="small" strokeColor={getStrokeColor(disk)} showInfo={false} />}
           </Col>
         </Row>
       </Card>
