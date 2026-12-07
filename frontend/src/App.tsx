@@ -233,6 +233,7 @@ const App: React.FC = () => {
     fetchDashboardData();
     const pollIntervalMs = 10_000;
     const maxPollIntervalMs = 60_000;
+    const maxRetryAfterMs = 30 * 60_000;
     let nextPollIntervalMs = pollIntervalMs;
     let timer: ReturnType<typeof setTimeout>;
     let disposed = false;
@@ -246,9 +247,11 @@ const App: React.FC = () => {
             const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
               ? retryAfterSeconds * 1000
               : pollIntervalMs;
-            nextPollIntervalMs = Math.min(
-              maxPollIntervalMs,
-              Math.max(pollIntervalMs, nextPollIntervalMs * 2, retryAfterMs),
+            const backoffMs = Math.min(maxPollIntervalMs, nextPollIntervalMs * 2);
+            nextPollIntervalMs = Math.max(
+              pollIntervalMs,
+              backoffMs,
+              Math.min(maxRetryAfterMs, retryAfterMs),
             );
             setMetricsError('Dashboard updates are rate-limited. Retrying automatically.');
             console.warn(`Dashboard metrics polling rate-limited; retrying in ${nextPollIntervalMs}ms`);
