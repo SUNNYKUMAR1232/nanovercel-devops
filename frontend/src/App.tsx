@@ -26,6 +26,8 @@ import {
   UndoOutlined,
   PlusOutlined,
   KeyOutlined,
+  SunOutlined,
+  MoonOutlined,
 } from '@ant-design/icons';
 import { Card, Popconfirm, Select, Table, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -48,6 +50,16 @@ const darkTheme = {
   },
 };
 
+const lightTheme = {
+  algorithm: theme.defaultAlgorithm,
+  token: {
+    colorBgBase: '#f8fafc',
+    colorBgContainer: '#ffffff',
+    colorBorderSecondary: '#e2e8f0',
+    borderRadius: 10,
+  },
+};
+
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects & Deployments',
@@ -58,6 +70,12 @@ const pageTitles: Record<string, string> = {
 };
 
 const App: React.FC = () => {
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('nv-theme') !== 'light';
+    }
+    return true;
+  });
   const [activeKey, setActiveKey] = useState('overview');
   const [projects, setProjects] = useState<Project[]>([]);
   const [deployments, setDeployments] = useState<DeploymentRecord[]>([]);
@@ -98,6 +116,11 @@ const App: React.FC = () => {
   useEffect(() => {
     fetchDashboardData();
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem('nv-theme', isDark ? 'dark' : 'light');
+    document.body.style.backgroundColor = isDark ? '#0a0a0f' : '#f8fafc';
+  }, [isDark]);
 
   const handleProjectAction = async (id: string, action: string) => {
     try {
@@ -201,11 +224,11 @@ const App: React.FC = () => {
   const runningCount = activeProjects.filter((p) => p.serviceState === 'running' || p.serviceState === 'active').length;
 
   return (
-    <ConfigProvider theme={darkTheme}>
+    <ConfigProvider theme={isDark ? darkTheme : lightTheme}>
       <Layout style={{ minHeight: '100vh' }}>
-        <Sider breakpoint="lg" collapsedWidth="0" style={{ borderRight: '1px solid #1f222d' }}>
+        <Sider theme={isDark ? 'dark' : 'light'} breakpoint="lg" collapsedWidth="0" style={{ borderRight: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}` }}>
           <div style={{ padding: '20px 16px', textAlign: 'center' }}>
-            <Title level={4} style={{ color: '#fff', margin: 0 }}>
+            <Title level={4} style={{ margin: 0 }}>
               NanoVercel
             </Title>
             <Text type="secondary" style={{ fontSize: 12 }}>
@@ -213,7 +236,7 @@ const App: React.FC = () => {
             </Text>
           </div>
           <Menu
-            theme="dark"
+            theme={isDark ? 'dark' : 'light'}
             mode="inline"
             selectedKeys={[activeKey]}
             onClick={(e) => setActiveKey(e.key)}
@@ -244,6 +267,11 @@ const App: React.FC = () => {
               <Badge status="processing" text={`${runningCount}/${activeProjects.length} running`} />
             </Space>
             <Space>
+              <Button
+                icon={isDark ? <SunOutlined /> : <MoonOutlined />}
+                onClick={() => setIsDark((d) => !d)}
+                title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              />
               <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
                 Deploy Project
               </Button>
