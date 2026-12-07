@@ -326,7 +326,6 @@ const App: React.FC = () => {
               <Text strong style={{ fontSize: 16 }}>
                 {pageTitles[activeKey] || 'Dashboard'}
               </Text>
-              <Badge status="processing" text={`${runningCount}/${activeProjects.length} running`} />
             </Space>
             <Space wrap size="small">
               <Button
