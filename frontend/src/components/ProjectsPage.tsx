@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Spin, Form, Switch, Pagination } from 'antd';
+import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Spin, Form, Switch, Pagination, Dropdown } from 'antd';
 import {
   PlusOutlined,
   RocketOutlined,
@@ -7,6 +7,7 @@ import {
   FileTextOutlined,
   StopOutlined,
   DeleteOutlined,
+  EllipsisOutlined,
   SearchOutlined,
   LinkOutlined,
   HistoryOutlined,
@@ -315,15 +316,26 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       <Button size="small" type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
         Deploy
       </Button>
-      <Button size="small" icon={<HistoryOutlined />} onClick={() => setHistoryProject(record)}>
-        History
-      </Button>
-      <Button size="small" icon={<ReloadOutlined />} onClick={() => onAction(record.id, 'restart')}>
-        Restart
-      </Button>
-      <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
-        Logs
-      </Button>
+      <Dropdown
+        trigger={['click']}
+        placement="bottomRight"
+        menu={{
+          items: [
+            { key: 'history', label: 'History', icon: <HistoryOutlined /> },
+            { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
+            { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
+          ],
+          onClick: ({ key }) => {
+            if (key === 'history') setHistoryProject(record);
+            if (key === 'restart') onAction(record.id, 'restart');
+            if (key === 'logs') onOpenLogs(record);
+          },
+        }}
+      >
+        <Button size="small" icon={<EllipsisOutlined />} aria-label={`More actions for ${record.name}`}>
+          More
+        </Button>
+      </Dropdown>
       <Popconfirm
         title={`Stop ${record.name}?`}
         description="This will stop the running service."
@@ -552,6 +564,21 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const historyRows = historyProject
     ? deployments.filter((d) => d.projectId === historyProject.id)
     : [];
+  const filteredDeployments = deployments.filter((deployment) => {
+    const query = debouncedHistorySearch.toLowerCase();
+    if (!query) return true;
+    const projectName = (projectMap.get(deployment.projectId)?.name || deployment.projectId).toLowerCase();
+    return (
+      projectName.includes(query) ||
+      (deployment.commit || '').toLowerCase().includes(query) ||
+      (deployment.summary || '').toLowerCase().includes(query) ||
+      (deployment.trigger || '').toLowerCase().includes(query)
+    );
+  });
+  const currentHistoryPage = Math.min(historyPage, Math.max(1, Math.ceil(filteredDeployments.length / 10)));
+  const historyEmptyDescription = debouncedHistorySearch
+    ? 'No deployments match your search'
+    : 'No deployments recorded yet';
   const activeStepIndex = isSuccessfulDeployment(depLogStatus)
     ? deploymentSteps.length - 1
     : Math.max(0, deploymentSteps.findIndex((step) => step.stage === depLogStage));
@@ -646,7 +673,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             placeholder="Search history..."
             prefix={<SearchOutlined />}
             value={historySearch}
-            onChange={(e) => setHistorySearch(e.target.value)}
+            onChange={(e) => {
+              setHistorySearch(e.target.value);
+              setHistoryPage(1);
+            }}
             allowClear
             style={{ width: 240 }}
           />
@@ -655,28 +685,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         <div className="nv-responsive-record-list">
           {loading ? (
             <div className="nv-responsive-loading"><Spin size="small" /></div>
-          ) : deployments.filter((d) => {
-            const q = debouncedHistorySearch.toLowerCase();
-            if (!q) return true;
-            const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
-            return (
-              pName.includes(q) ||
-              (d.commit || '').toLowerCase().includes(q) ||
-              (d.summary || '').toLowerCase().includes(q) ||
-              (d.trigger || '').toLowerCase().includes(q)
-            );
-          }).length > 0 ? (
-            deployments.filter((d) => {
-              const q = debouncedHistorySearch.toLowerCase();
-              if (!q) return true;
-              const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
-              return (
-                pName.includes(q) ||
-                (d.commit || '').toLowerCase().includes(q) ||
-                (d.summary || '').toLowerCase().includes(q) ||
-                (d.trigger || '').toLowerCase().includes(q)
-              );
-            }).slice((historyPage - 1) * 10, historyPage * 10).map((deployment) => (
+          ) : filteredDeployments.length > 0 ? (
+            filteredDeployments.slice((currentHistoryPage - 1) * 10, currentHistoryPage * 10).map((deployment) => (
               <article className="nv-responsive-record" key={deployment.id}>
                 <div className="nv-responsive-record-heading">
                   <Text strong className="nv-responsive-record-title">
@@ -711,22 +721,12 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               </article>
             ))
           ) : (
-            <Empty description="No deployments recorded yet" />
+            <Empty description={historyEmptyDescription} />
           )}
           <Pagination
-            current={historyPage}
+            current={currentHistoryPage}
             pageSize={10}
-            total={deployments.filter((d) => {
-              const q = debouncedHistorySearch.toLowerCase();
-              if (!q) return true;
-              const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
-              return (
-                pName.includes(q) ||
-                (d.commit || '').toLowerCase().includes(q) ||
-                (d.summary || '').toLowerCase().includes(q) ||
-                (d.trigger || '').toLowerCase().includes(q)
-              );
-            }).length}
+            total={filteredDeployments.length}
             onChange={(p: number) => setHistoryPage(p)}
             size="small"
             hideOnSinglePage
@@ -737,21 +737,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           className="nv-responsive-desktop-table"
           rowKey="id"
           loading={loading}
-          dataSource={deployments.filter((d) => {
-            const q = debouncedHistorySearch.toLowerCase();
-            if (!q) return true;
-            const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
-            return (
-              pName.includes(q) ||
-              (d.commit || '').toLowerCase().includes(q) ||
-              (d.summary || '').toLowerCase().includes(q) ||
-              (d.trigger || '').toLowerCase().includes(q)
-            );
-          })}
+          dataSource={filteredDeployments}
           columns={renderDeployColumns(true)}
           pagination={{ pageSize: 6, hideOnSinglePage: true }}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <Empty description="No deployments recorded yet" /> }}
+          locale={{ emptyText: <Empty description={historyEmptyDescription} /> }}
         />
       </Card>}
 

@@ -137,7 +137,7 @@ func builtinProductFeatureDocs() []DocChunk {
 		{
 			ID:    "feature:security",
 			Title: "Security, Rate Limiting & IP Lockouts",
-			Content: "NanoVercel includes built-in rate limiting (requestsPerMin, burstSize), security headers (HSTS, X-Frame-Options, etc.), HMAC cookie authentication, and automatic IP lockouts after failed login attempts. Use clear_lockouts to unblock locked-out IPs.",
+			Content: "NanoVercel includes built-in rate limiting (requestsPerMin, burstSize), security headers (HSTS, X-Frame-Options, etc.), HMAC cookie authentication, and automatic IP lockouts after failed login attempts. Use clear_lockouts to clear login lockouts. The read-only GET /api/metrics endpoint has a separate, higher request budget so dashboard polling does not consume the general API quota.",
 		},
 		{
 			ID:    "feature:postgres",

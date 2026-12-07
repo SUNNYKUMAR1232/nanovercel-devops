@@ -50,7 +50,8 @@ NanoVercel manages application lifecycles via `systemd` and Caddy (`deployer.go`
 - **Authentication (`main.go`)**:
   - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` using HMAC-signed HTTP-only cookies.
 - **Security Controls (`security.go`)**:
-  - `GET/POST /api/security`: Configure rate limiting (`requestsPerMin`, `burstSize`), security headers (HSTS, X-Frame-Options, etc.), and view/clear IP lockouts.
+  - `GET/POST /api/security`: Configure rate limiting (`requestsPerMin`, `burstSize`), security headers (HSTS, X-Frame-Options, etc.), and view/clear login lockouts.
+  - `GET /api/metrics` uses a separate, higher-capacity rate-limit bucket so dashboard polling does not consume the general API quota.
   - `POST /api/security/block`: Block or unblock specific IP addresses.
   - `POST /api/security/cloudflare`: Configure Cloudflare integration/IP trust settings.
 

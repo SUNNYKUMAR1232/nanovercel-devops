@@ -47,8 +47,6 @@ var secEngine = struct {
 	mu           sync.Mutex
 	buckets      map[string]*ipBucket
 	loginFails   map[string]*loginTracker
-	abuseHits    map[string]int
-	autoBans     map[string]time.Time
 	events       []SecurityEvent
 	totalAllowed uint64
 	totalBlocked uint64
@@ -56,8 +54,6 @@ var secEngine = struct {
 }{
 	buckets:     make(map[string]*ipBucket),
 	loginFails:  make(map[string]*loginTracker),
-	abuseHits:   make(map[string]int),
-	autoBans:    make(map[string]time.Time),
 	events:      make([]SecurityEvent, 0, 40),
 	lastCleanup: time.Now(),
 }
@@ -186,6 +182,27 @@ func recordSecurityEvent(ip, path, reason string) {
 	}
 }
 
+const metricsRateLimitMultiplier = 5
+
+func rateLimitScope(ip, method, path string, cfg SecurityConfig) (string, SecurityConfig) {
+	if ip == "" || method != http.MethodGet || path != "/api/metrics" {
+		return ip, cfg
+	}
+
+	// Dashboard polling gets an independent budget so shared-IP tabs don't starve API actions.
+	if cfg.RequestsPerMin > 10000/metricsRateLimitMultiplier {
+		cfg.RequestsPerMin = 10000
+	} else {
+		cfg.RequestsPerMin *= metricsRateLimitMultiplier
+	}
+	if cfg.BurstSize > 2000/metricsRateLimitMultiplier {
+		cfg.BurstSize = 2000
+	} else {
+		cfg.BurstSize *= metricsRateLimitMultiplier
+	}
+	return ip + "\x00metrics", cfg
+}
+
 func allowRateLimit(ip string, cfg SecurityConfig) (allowed bool, remaining int, retryAfter int) {
 	if !cfg.RateLimitEnabled || ip == "" {
 		return true, cfg.BurstSize, 0
@@ -208,17 +225,7 @@ func allowRateLimit(ip string, cfg SecurityConfig) (allowed bool, remaining int,
 				delete(secEngine.loginFails, k)
 			}
 		}
-		for k, exp := range secEngine.autoBans {
-			if now.After(exp) {
-				delete(secEngine.autoBans, k)
-				delete(secEngine.abuseHits, k)
-			}
-		}
 		secEngine.lastCleanup = now
-	}
-
-	if exp, banned := secEngine.autoBans[ip]; banned && now.Before(exp) {
-		return false, 0, int(exp.Sub(now).Seconds()) + 1
 	}
 
 	b, ok := secEngine.buckets[ip]
@@ -239,10 +246,6 @@ func allowRateLimit(ip string, cfg SecurityConfig) (allowed bool, remaining int,
 		ra := int(need) + 1
 		if ra < 1 {
 			ra = 1
-		}
-		secEngine.abuseHits[ip]++
-		if secEngine.abuseHits[ip] >= 6 {
-			secEngine.autoBans[ip] = now.Add(30 * time.Minute)
 		}
 		return false, 0, ra
 	}
@@ -343,8 +346,9 @@ func withSecurityMiddleware(next http.Handler) http.Handler {
 		// Rate limit API and webhook paths; never throttle static UI assets or SSE log streams.
 		isAPI := strings.HasPrefix(r.URL.Path, "/api/") && !strings.Contains(r.URL.Path, "/stream")
 		if isAPI && cfg.RateLimitEnabled {
-			allowed, remaining, retryAfter := allowRateLimit(ip, cfg)
-			w.Header().Set("X-RateLimit-Limit", fmt.Sprintf("%d", cfg.RequestsPerMin))
+			bucketKey, limitCfg := rateLimitScope(ip, r.Method, r.URL.Path, cfg)
+			allowed, remaining, retryAfter := allowRateLimit(bucketKey, limitCfg)
+			w.Header().Set("X-RateLimit-Limit", fmt.Sprintf("%d", limitCfg.RequestsPerMin))
 			w.Header().Set("X-RateLimit-Remaining", fmt.Sprintf("%d", remaining))
 			if !allowed {
 				w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
@@ -481,8 +485,6 @@ func handleSecurityBlock(w http.ResponseWriter, r *http.Request) {
 	if body.Action == "clear_lockouts" {
 		secEngine.mu.Lock()
 		secEngine.loginFails = make(map[string]*loginTracker)
-		secEngine.autoBans = make(map[string]time.Time)
-		secEngine.abuseHits = make(map[string]int)
 		secEngine.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "security": getSecuritySnapshot()})
 		return
