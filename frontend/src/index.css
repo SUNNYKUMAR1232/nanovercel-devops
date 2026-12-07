@@ -882,3 +882,15 @@ body {
 .xterm-rows {
   font-family: 'MesloLGS NF', 'JetBrainsMono Nerd Font', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
 }
+
+.nv-chat-scroll::-webkit-scrollbar,
+.nv-log-viewer::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.nv-chat-scroll::-webkit-scrollbar-thumb,
+.nv-log-viewer::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Card, Space, Button, Input, Select, Tag, Typography, message } from 'antd';
-import { SendOutlined, RobotOutlined, ThunderboltOutlined, SettingOutlined } from '@ant-design/icons';
+import { SendOutlined, RobotOutlined, ThunderboltOutlined, SettingOutlined, CloseOutlined, DeleteOutlined } from '@ant-design/icons';
 import type { AIAction, ChatMessage, MetricsPayload } from '../types';
 
 const { Text } = Typography;
@@ -14,9 +14,10 @@ const QUICK_PROMPTS = [
 interface AiAssistantPageProps {
   metricsPayload: MetricsPayload;
   onRefresh: () => void;
+  onClose?: () => void;
 }
 
-export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload, onRefresh }) => {
+export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload, onRefresh, onClose }) => {
   const groqCfg = metricsPayload.groqAi || {};
   const [provider, setProvider] = useState(groqCfg.provider || 'groq');
   const [model, setModel] = useState(groqCfg.model || '');
@@ -155,21 +156,25 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload
         </Space>
       }
       extra={
-        <Space>
-          <Button size="small" icon={<SettingOutlined />} onClick={() => setShowSettings((v) => !v)}>
-            Settings
-          </Button>
+        <Space size={4}>
+          <Button size="small" type="text" icon={<SettingOutlined />} title="AI Settings" onClick={() => setShowSettings((v) => !v)} />
           <Button
             size="small"
+            type="text"
+            icon={<DeleteOutlined />}
+            title="Clear Chat"
             onClick={() => {
               setMessages([]);
               localStorage.removeItem('nv_ai_chat_history');
             }}
-          >
-            Clear
-          </Button>
+          />
+          {onClose && (
+            <Button size="small" type="text" icon={<CloseOutlined />} title="Close" onClick={onClose} />
+          )}
         </Space>
       }
+      style={{ height: '100%', display: 'flex', flexDirection: 'column', borderRadius: 16 }}
+      styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: 14, gap: 10 } }}
     >
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         {showSettings && (

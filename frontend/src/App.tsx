@@ -679,30 +679,26 @@ const App: React.FC = () => {
       </Drawer>
 
       {aiOpen && (
-        <Card
-          size="small"
-          title={
-            <Space>
-              <RobotOutlined style={{ color: '#60a5fa' }} />
-              <span>AI Deploy Assistant</span>
-            </Space>
-          }
-          extra={
-            <Button type="text" size="small" icon={<CloseOutlined />} onClick={() => setAiOpen(false)} />
-          }
+        <div
           style={{
             position: 'fixed',
             right: isMobile ? 12 : 24,
             bottom: isMobile ? 76 : 84,
             width: isMobile ? 'calc(100vw - 24px)' : 420,
-            maxHeight: '72vh',
-            overflowY: 'auto',
+            height: 540,
+            maxHeight: '78vh',
             zIndex: 1001,
-            boxShadow: '0 18px 48px rgba(0, 0, 0, 0.45)',
+            borderRadius: 16,
+            overflow: 'hidden',
+            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
           }}
         >
-          <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
-        </Card>
+          <AiAssistantPage
+            metricsPayload={metricsPayload}
+            onRefresh={fetchDashboardData}
+            onClose={() => setAiOpen(false)}
+          />
+        </div>
       )}
 
       <FloatButton
