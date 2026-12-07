@@ -707,7 +707,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               (d.trigger || '').toLowerCase().includes(q)
             );
           })}
-          pagination={{ pageSize: 10, showSizeChanger: true }}
           columns={renderDeployColumns(true)}
           pagination={{ pageSize: 6, hideOnSinglePage: true }}
           scroll={{ x: 'max-content' }}
