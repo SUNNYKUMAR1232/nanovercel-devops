@@ -619,19 +619,42 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       </Card>}
 
       {mode === 'history' && <Card
-        title={
-          <Space>
-            <HistoryOutlined style={{ color: '#60a5fa' }} />
-            <span>Deployment &amp; Rollback History</span>
-            <Tag color="blue">{deployments.length}</Tag>
-          </Space>
+        extra={
+          <Input
+            placeholder="Search history..."
+            prefix={<SearchOutlined />}
+            value={historySearch}
+            onChange={(e) => setHistorySearch(e.target.value)}
+            allowClear
+            style={{ width: 240 }}
+          />
         }
       >
         <div className="nv-responsive-record-list">
           {loading ? (
             <div className="nv-responsive-loading"><Spin size="small" /></div>
-          ) : deployments.length > 0 ? (
-            deployments.map((deployment) => (
+          ) : deployments.filter((d) => {
+            const q = historySearch.toLowerCase();
+            if (!q) return true;
+            const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
+            return (
+              pName.includes(q) ||
+              (d.commit || '').toLowerCase().includes(q) ||
+              (d.summary || '').toLowerCase().includes(q) ||
+              (d.trigger || '').toLowerCase().includes(q)
+            );
+          }).length > 0 ? (
+            deployments.filter((d) => {
+              const q = historySearch.toLowerCase();
+              if (!q) return true;
+              const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
+              return (
+                pName.includes(q) ||
+                (d.commit || '').toLowerCase().includes(q) ||
+                (d.summary || '').toLowerCase().includes(q) ||
+                (d.trigger || '').toLowerCase().includes(q)
+              );
+            }).map((deployment) => (
               <article className="nv-responsive-record" key={deployment.id}>
                 <div className="nv-responsive-record-heading">
                   <Text strong className="nv-responsive-record-title">
@@ -673,7 +696,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           className="nv-responsive-desktop-table"
           rowKey="id"
           loading={loading}
-          dataSource={deployments}
+          dataSource={deployments.filter((d) => {
+            const q = historySearch.toLowerCase();
+            if (!q) return true;
+            const pName = (projectMap.get(d.projectId)?.name || d.projectId).toLowerCase();
+            return (
+              pName.includes(q) ||
+              (d.commit || '').toLowerCase().includes(q) ||
+              (d.summary || '').toLowerCase().includes(q) ||
+              (d.trigger || '').toLowerCase().includes(q)
+            );
+          })}
+          pagination={{ pageSize: 10, showSizeChanger: true }}
           columns={renderDeployColumns(true)}
           pagination={{ pageSize: 6, hideOnSinglePage: true }}
           scroll={{ x: 'max-content' }}
