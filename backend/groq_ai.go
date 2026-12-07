@@ -17,7 +17,7 @@ import (
 var groqKeyFile = envOr("NANOVERCEL_GROQ_KEY_FILE", filepath.Join(filepath.Dir(stateFile), "groq_api_key"))
 
 func defaultGroqAIConfig() GroqAIConfig {
-	return GroqAIConfig{Provider: "opencode", Model: "deepseek-v4.1-flash-free"}
+	return GroqAIConfig{Provider: "groq", Model: "llama-3.3-70b-versatile"}
 }
 
 func normalizeGroqAIConfig(cfg *GroqAIConfig) {
