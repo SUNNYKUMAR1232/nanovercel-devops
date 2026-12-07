@@ -81,7 +81,19 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logGenerationRef = useRef(0);
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
-  const filtered = projects.filter(
+  const controlPlaneRow: Project = {
+    id: '__control_plane__',
+    name: 'NanoVercel Control Plane',
+    stack: 'go + react',
+    branch: 'main',
+    host: typeof window !== 'undefined' ? window.location.hostname : '',
+    publicUrl: typeof window !== 'undefined' ? window.location.origin : '',
+    serviceState: 'running',
+    httpCode: 200,
+    port: 9090,
+  };
+
+  const filtered = [controlPlaneRow, ...projects].filter(
     (p) =>
       p.name.toLowerCase().includes(searchText.toLowerCase()) ||
       (p.publicUrl || p.host || '').toLowerCase().includes(searchText.toLowerCase())
@@ -255,7 +267,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     return <Tag color={color}>{label}</Tag>;
   };
 
-  const renderProjectActions = (record: Project) => (
+  const renderProjectActions = (record: Project) => {
+    if (record.id === '__control_plane__') {
+      return <Tag color="purple">System · Protected (Non-Deletable)</Tag>;
+    }
+    return (
     <Space className="nv-responsive-record-actions" wrap>
       <Button size="small" icon={<SettingOutlined />} onClick={() => openSettings(record)}>
         Settings
@@ -296,6 +312,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       </Popconfirm>
     </Space>
   );
+  };
 
   const openSettings = (project: Project) => {
     setSettingsProject(project);
