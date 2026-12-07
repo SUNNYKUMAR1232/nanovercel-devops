@@ -30,7 +30,7 @@ import {
   MenuOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import { Card, Grid, Popconfirm, Select, Table, Tabs, Tag } from 'antd';
+import { Card, FloatButton, Grid, Popconfirm, Select, Table, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -115,6 +115,7 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsProject, setLogsProject] = useState<Project | null>(null);
@@ -266,7 +267,6 @@ const App: React.FC = () => {
     { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
     { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
-    { key: 'ai', icon: <RobotOutlined />, label: 'AI Assistant' },
   ];
 
   return (
@@ -380,9 +380,12 @@ const App: React.FC = () => {
                 projects={activeProjects}
                 machines={[]}
                 metricsPayload={metricsPayload}
-                onNavigate={setActiveKey}
+                onNavigate={(key) => {
+                  if (key === 'ai') setAiOpen(true);
+                  else setActiveKey(key);
+                }}
                 onOpenCreate={() => setCreateOpen(true)}
-                onOpenConnectMachine={() => setActiveKey('domains')}
+                onOpenConnectMachine={() => setActiveKey('settings')}
               />
             )}
             {activeKey === 'projects' && (
@@ -592,7 +595,7 @@ const App: React.FC = () => {
         </Form>
       </Modal>
 
-      <Drawer
+            <Drawer
         title={logsProject ? `Logs — ${logsProject.name}` : 'Logs'}
         open={logsOpen}
         onClose={() => setLogsOpen(false)}
@@ -600,6 +603,23 @@ const App: React.FC = () => {
       >
         {logsLoading ? <Spin /> : <div className="nv-log-viewer">{logsContent}</div>}
       </Drawer>
+
+      <Drawer
+        title="AI Deploy Assistant"
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        width={isMobile ? '100%' : 560}
+      >
+        <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
+      </Drawer>
+
+      <FloatButton
+        type="primary"
+        icon={<RobotOutlined />}
+        tooltip="AI Deploy Assistant"
+        onClick={() => setAiOpen(true)}
+        style={{ right: 24, bottom: 24 }}
+      />
     </ConfigProvider>
   );
 };
