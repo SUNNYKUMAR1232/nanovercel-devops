@@ -528,10 +528,30 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         ]
       : []),
     {
-      title: 'Commit',
+      title: 'Commit / Message',
       dataIndex: 'commit',
       key: 'commit',
-      render: (c: string) => (c ? <Tag color="blue">{c.slice(0, 8)}</Tag> : <Text type="secondary">--</Text>),
+      render: (commit: string, deployment: DeploymentRecord) => (
+        <div style={{ maxWidth: 180 }}>
+          {commit ? <Tag color="blue">{commit.slice(0, 8)}</Tag> : <Text type="secondary">--</Text>}
+          {deployment.summary && (
+            <Text
+              type="secondary"
+              title={deployment.summary}
+              style={{
+                display: 'block',
+                fontSize: 12,
+                maxWidth: 180,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {deployment.summary}
+            </Text>
+          )}
+        </div>
+      ),
     },
     {
       title: 'Trigger',
