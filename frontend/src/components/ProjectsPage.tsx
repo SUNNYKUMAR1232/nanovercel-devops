@@ -556,7 +556,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       {mode === 'projects' && <Card
-        title="Deployed Projects"
         extra={
           <Space wrap>
             <Input
