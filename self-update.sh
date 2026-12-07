@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="${NANOVERCEL_REPO_DIR:-/opt/nanovercel}"
+WEB_DIR="${NANOVERCEL_WEB_DIR:-/var/lib/nanovercel/web-5e50b88}"
+BIN_PATH="${NANOVERCEL_BIN_PATH:-/usr/local/bin/nanovercel}"
+TARGET_COMMIT="${1:-}"
+
+cd "$REPO_DIR"
+git fetch origin main
+
+if [ -n "$TARGET_COMMIT" ]; then
+  git checkout "$TARGET_COMMIT"
+else
+  git checkout main
+  git pull origin main
+fi
+
+cd "$REPO_DIR/frontend"
+npm run build
+
+cd "$REPO_DIR/backend"
+go build -o "$REPO_DIR/nanovercel" .
+
+sudo systemctl stop nanovercel
+sudo cp "$REPO_DIR/nanovercel" "$BIN_PATH"
+sudo rm -rf "$WEB_DIR"
+sudo cp -r "$REPO_DIR/frontend/dist" "$WEB_DIR"
+sudo systemctl start nanovercel
