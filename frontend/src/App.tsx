@@ -140,6 +140,12 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!isMobile) {
+      setMobileNavOpen(false);
+    }
+  }, [isMobile]);
+
+  useEffect(() => {
     fetchDashboardData();
   }, []);
 
@@ -262,7 +268,14 @@ const App: React.FC = () => {
     <ConfigProvider theme={isDark ? darkTheme : lightTheme}>
       <Layout style={{ minHeight: '100vh' }}>
         {!isMobile && (
-          <Sider theme={isDark ? 'dark' : 'light'} width={220} style={{ borderRight: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}` }}>
+          <Sider
+            theme={isDark ? 'dark' : 'light'}
+            width={220}
+            style={{
+              background: isDark ? '#11131a' : '#ffffff',
+              borderRight: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}`,
+            }}
+          >
             <div style={{ padding: '20px 16px', textAlign: 'center' }}>
               <Title level={4} style={{ margin: 0 }}>
                 NanoVercel
