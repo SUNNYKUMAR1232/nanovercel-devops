@@ -55,6 +55,10 @@ const darkTheme = {
       siderBg: '#11131a',
       bodyBg: '#0a0a0f',
     },
+    Menu: {
+      darkItemBg: '#11131a',
+      itemBg: '#11131a',
+    },
   },
 };
 
@@ -71,6 +75,9 @@ const lightTheme = {
       headerBg: '#ffffff',
       siderBg: '#ffffff',
       bodyBg: '#f8fafc',
+    },
+    Menu: {
+      itemBg: '#ffffff',
     },
   },
 };
@@ -279,7 +286,10 @@ const App: React.FC = () => {
           open={isMobile && mobileNavOpen}
           onClose={() => setMobileNavOpen(false)}
           width={240}
-          styles={{ body: { padding: 0 } }}
+          styles={{
+            body: { padding: 0, background: isDark ? '#11131a' : '#ffffff' },
+            header: { background: isDark ? '#11131a' : '#ffffff', borderBottom: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}` },
+          }}
         >
           <Menu
             theme={isDark ? 'dark' : 'light'}
