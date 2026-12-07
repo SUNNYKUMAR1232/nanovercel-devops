@@ -281,7 +281,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </Space>
           </Col>
         </Row>
-      </Card>}
+      </Card>
 
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
@@ -498,7 +498,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </Col>
           ))}
         </Row>
-      </Card>
+      </Card>}
 
       {adminMatrix?.summary && (
         <Card
