@@ -1621,6 +1621,25 @@ func main() {
 		})
 	}))
 
+	mux.HandleFunc("/api/webhook/control-plane", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var payload struct {
+			Ref string `json:"ref"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if payload.Ref != "" && payload.Ref != "refs/heads/main" {
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored", "ref": payload.Ref})
+			return
+		}
+		go func() {
+			_ = exec.Command("bash", "/opt/nanovercel/self-update.sh").Run()
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "updating"})
+	})
+
 	mux.HandleFunc("/api/webhook/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", 405)
