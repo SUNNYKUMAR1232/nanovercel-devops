@@ -1256,6 +1256,58 @@ func main() {
 			}
 			out, err := exec.Command("systemctl", body.Action, proj.ServiceName).CombinedOutput()
 			writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
+		case "delete":
+			if !isStaticStack(proj.Stack) && proj.ServiceName != "" {
+				_ = exec.Command("systemctl", "stop", proj.ServiceName).Run()
+			}
+			mu.Lock()
+			for i := range appState.Projects {
+				if appState.Projects[i].ID == proj.ID {
+					appState.Projects[i].DeletedAt = time.Now().UTC().Format(time.RFC3339)
+					break
+				}
+			}
+			projs := append([]Project(nil), appState.Projects...)
+			_ = saveStateLocked()
+			mu.Unlock()
+			_ = syncCaddyfile(projs)
+			writeJSON(w, 200, map[string]any{"ok": true, "status": "trashed"})
+		case "restore":
+			mu.Lock()
+			for i := range appState.Projects {
+				if appState.Projects[i].ID == proj.ID {
+					appState.Projects[i].DeletedAt = ""
+					break
+				}
+			}
+			projs := append([]Project(nil), appState.Projects...)
+			_ = saveStateLocked()
+			mu.Unlock()
+			_ = syncCaddyfile(projs)
+			writeJSON(w, 200, map[string]any{"ok": true, "status": "restored"})
+		case "purge":
+			if !isStaticStack(proj.Stack) && proj.ServiceName != "" {
+				_ = exec.Command("systemctl", "stop", proj.ServiceName).Run()
+				_ = exec.Command("systemctl", "disable", proj.ServiceName).Run()
+				_ = os.Remove("/etc/systemd/system/" + proj.ServiceName + ".service")
+				_ = exec.Command("systemctl", "daemon-reload").Run()
+			}
+			if proj.AppDir != "" && proj.AppDir != "/" {
+				_ = os.RemoveAll(proj.AppDir)
+			}
+			mu.Lock()
+			filtered := make([]Project, 0, len(appState.Projects))
+			for _, p := range appState.Projects {
+				if p.ID != proj.ID {
+					filtered = append(filtered, p)
+				}
+			}
+			appState.Projects = filtered
+			projs := append([]Project(nil), appState.Projects...)
+			_ = saveStateLocked()
+			mu.Unlock()
+			_ = syncCaddyfile(projs)
+			writeJSON(w, 200, map[string]any{"ok": true, "status": "purged"})
 		case "db-seed":
 			workDir, err := resolveWorkDir(*proj)
 			if err != nil {

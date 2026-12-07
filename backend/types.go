@@ -28,6 +28,7 @@ type Project struct {
 	AutoHeal        bool              `json:"autoHeal"`
 	MachineID       string            `json:"machineId,omitempty"`
 	ActiveMachineID string            `json:"activeMachineId,omitempty"`
+	DeletedAt       string            `json:"deletedAt,omitempty"`
 }
 
 type DeploymentRecord struct {

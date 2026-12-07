@@ -108,7 +108,7 @@ const App: React.FC = () => {
       const res = await fetch('/api/projects/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action }),
+        body: JSON.stringify({ projectId: id, action }),
       });
       if (res.ok) {
         message.success(`Action "${action}" triggered`);

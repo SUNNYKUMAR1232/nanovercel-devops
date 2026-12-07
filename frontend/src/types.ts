@@ -23,6 +23,7 @@ export interface Project {
   lastCommit?: string;
   lastStatus?: string;
   webhookKey?: string;
+  deletedAt?: string;
 }
 
 export interface SystemMetrics {

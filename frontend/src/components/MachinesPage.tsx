@@ -28,8 +28,11 @@ export interface Machine {
   name: string;
   status?: string;
   public_ip?: string;
+  publicIp?: string;
   ip_override?: string;
+  ipOverride?: string;
   last_heartbeat?: string;
+  lastSeen?: string;
   os?: string;
   arch?: string;
 }
@@ -65,7 +68,7 @@ export const MachinesPage: React.FC = () => {
 
   const openSettings = (m: Machine) => {
     setSettingsMachine(m);
-    setIpOverride(m.ip_override || '');
+    setIpOverride(m.ipOverride || m.ip_override || '');
   };
 
   const handleSaveSettings = async (clearOverride = false) => {
@@ -117,8 +120,8 @@ export const MachinesPage: React.FC = () => {
       key: 'ip',
       render: (_: unknown, m: Machine) => (
         <Space>
-          <Text>{m.ip_override || m.public_ip || '—'}</Text>
-          {m.ip_override && <Tag color="blue">Override</Tag>}
+          <Text>{m.ipOverride || m.ip_override || m.publicIp || m.public_ip || '—'}</Text>
+          {(m.ipOverride || m.ip_override) && <Tag color="blue">Override</Tag>}
         </Space>
       ),
     },
@@ -202,13 +205,13 @@ export const MachinesPage: React.FC = () => {
               </Tag>
             </Descriptions.Item>
             <Descriptions.Item label="Effective IP">
-              {consoleMachine.ip_override || consoleMachine.public_ip || '—'}
+              {consoleMachine.ipOverride || consoleMachine.ip_override || consoleMachine.publicIp || consoleMachine.public_ip || '—'}
             </Descriptions.Item>
             <Descriptions.Item label="OS / Arch">
               {consoleMachine.os || 'linux'} / {consoleMachine.arch || 'amd64'}
             </Descriptions.Item>
             <Descriptions.Item label="Last Heartbeat">
-              {consoleMachine.last_heartbeat || '—'}
+              {consoleMachine.lastSeen || consoleMachine.last_heartbeat || '—'}
             </Descriptions.Item>
           </Descriptions>
         )}

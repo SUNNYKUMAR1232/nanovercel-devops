@@ -6,6 +6,7 @@ import {
   ReloadOutlined,
   FileTextOutlined,
   StopOutlined,
+  DeleteOutlined,
   SearchOutlined,
   LinkOutlined,
   HistoryOutlined,
@@ -280,6 +281,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       >
         <Button size="small" danger icon={<StopOutlined />}>
           Stop
+        </Button>
+      </Popconfirm>
+      <Popconfirm
+        title={`Move ${record.name} to Trash?`}
+        description="The service will stop. It will be permanently deleted after 3 days."
+        onConfirm={() => onAction(record.id, 'delete')}
+        okText="Move to Trash"
+        okButtonProps={{ danger: true }}
+      >
+        <Button size="small" danger icon={<DeleteOutlined />}>
+          Delete
         </Button>
       </Popconfirm>
     </Space>
