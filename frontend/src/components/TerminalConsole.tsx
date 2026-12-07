@@ -248,6 +248,9 @@ export const TerminalConsole: React.FC = () => {
     setCommandInput('');
     setRunning(true);
 
+    const entryIndex = outputLines.length;
+    setOutputLines((prev) => [...prev, { prompt: promptSnapshot, command: cmd, output: 'Running...' }]);
+
     let output = '';
     let ok = true;
     try {
@@ -256,23 +259,47 @@ export const TerminalConsole: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: cmd, cwd }),
       });
-      const raw = await res.text();
+
+      const reader = res.body?.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
       const lines: string[] = [];
-      for (const line of raw.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
+
+      const processLine = (trimmed: string) => {
+        if (!trimmed) return;
         try {
           const obj = JSON.parse(trimmed);
           if (obj.type === 'cwd' && obj.cwd) setCwd(obj.cwd);
-          else if (obj.type === 'out' || obj.type === 'err') lines.push(String(obj.text || '').replace(/\n$/, ''));
-          else if (obj.type === 'exit' && obj.code && obj.code !== 0) ok = false;
-          else if (obj.error) {
+          else if (obj.type === 'out' || obj.type === 'err') {
+            lines.push(String(obj.text || '').replace(/\n$/, ''));
+          } else if (obj.type === 'exit' && obj.code && obj.code !== 0) {
+            ok = false;
+          } else if (obj.error) {
             lines.push(String(obj.error));
             ok = false;
           }
         } catch {
           lines.push(trimmed);
         }
+      };
+
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n');
+          buffer = parts.pop() || '';
+          for (const p of parts) processLine(p.trim());
+          const liveText = lines.join('\n');
+          setOutputLines((prev) =>
+            prev.map((item, idx) => (idx === entryIndex ? { ...item, output: liveText } : item))
+          );
+        }
+        if (buffer.trim()) processLine(buffer.trim());
+      } else {
+        const raw = await res.text();
+        for (const l of raw.split('\n')) processLine(l.trim());
       }
       output = lines.join('\n');
     } catch {
@@ -283,7 +310,9 @@ export const TerminalConsole: React.FC = () => {
     }
 
     setLastExitOk(ok);
-    setOutputLines((prev) => [...prev, { prompt: promptSnapshot, command: cmd, output }]);
+    setOutputLines((prev) =>
+      prev.map((item, idx) => (idx === entryIndex ? { ...item, output } : item))
+    );
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
