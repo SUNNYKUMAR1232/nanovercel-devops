@@ -35,11 +35,14 @@ var (
 	githubAPIBaseURL             = "https://api.github.com"
 	githubInstallationTokenCache struct {
 		sync.Mutex
-		installationID int64
-		token          string
-		expiresAt      time.Time
+		tokens map[int64]githubInstallationTokenCacheEntry
 	}
 )
+
+type githubInstallationTokenCacheEntry struct {
+	token     string
+	expiresAt time.Time
+}
 
 func githubAppCredentials() (int64, string, *rsa.PrivateKey, error) {
 	appID, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("GITHUB_APP_ID")), 10, 64)
@@ -145,32 +148,135 @@ func normalizeGitHubConfig(cfg *GitHubConfig) {
 	cfg.TokenSet = githubAppConfigured() && cfg.InstallationID > 0
 }
 
-func githubInstallationID() int64 {
+func getGitHubRequestClaims(r *http.Request) (SessionClaims, bool) {
+	cookie, err := r.Cookie("nv_session")
+	if err != nil {
+		return SessionClaims{}, false
+	}
+	claims, ok := parseSessionClaims(cookie.Value)
+	if !ok || claims.UserID == "" || claims.Role == "demo" {
+		return SessionClaims{}, false
+	}
+	if (claims.UserID == "admin" || claims.UserID == "superadmin") && claims.TenantID == "default" {
+		return claims, true
+	}
 	mu.RLock()
 	defer mu.RUnlock()
-	return appState.GitHub.InstallationID
+	for _, user := range appState.Users {
+		if user.ID == claims.UserID && user.TenantID == claims.TenantID {
+			return claims, true
+		}
+	}
+	return SessionClaims{}, false
 }
 
-func githubInstallationToken(ctx context.Context) (string, error) {
-	installationID := githubInstallationID()
+func githubInstallationIDForClaimsLocked(claims SessionClaims) int64 {
+	if (claims.UserID == "admin" || claims.UserID == "superadmin") && claims.TenantID == "default" {
+		return appState.GitHub.InstallationID
+	}
+	for _, user := range appState.Users {
+		if user.ID == claims.UserID && user.TenantID == claims.TenantID {
+			return user.GitHubInstallationID
+		}
+	}
+	return 0
+}
+
+func githubInstallationIDForClaims(claims SessionClaims) int64 {
+	mu.RLock()
+	defer mu.RUnlock()
+	return githubInstallationIDForClaimsLocked(claims)
+}
+
+func githubInstallationIDForProjectLocked(project Project) int64 {
+	if project.OwnerUserID == "" {
+		return appState.GitHub.InstallationID
+	}
+	if project.OwnerUserID == "admin" || project.OwnerUserID == "superadmin" {
+		return appState.GitHub.InstallationID
+	}
+	for _, user := range appState.Users {
+		if user.ID == project.OwnerUserID && user.TenantID == project.TenantID {
+			return user.GitHubInstallationID
+		}
+	}
+	return 0
+}
+
+func githubInstallationIDForProject(project Project) int64 {
+	mu.RLock()
+	defer mu.RUnlock()
+	return githubInstallationIDForProjectLocked(project)
+}
+
+func githubAppInstallState(claims SessionClaims) (string, error) {
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", fmt.Errorf("could not create GitHub installation state")
+	}
+	payload := strings.Join([]string{
+		hex.EncodeToString(nonce[:]),
+		claims.UserID,
+		claims.TenantID,
+		claims.Role,
+		strconv.FormatInt(time.Now().Add(10*time.Minute).Unix(), 10),
+	}, "|")
+	mac := hmac.New(sha256.New, []byte(sessionSecret))
+	_, _ = mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString([]byte(payload + "|" + hex.EncodeToString(mac.Sum(nil)))), nil
+}
+
+func parseGitHubAppInstallState(state string) (SessionClaims, bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(state)
+	if err != nil {
+		return SessionClaims{}, false
+	}
+	parts := strings.Split(string(raw), "|")
+	if len(parts) != 6 {
+		return SessionClaims{}, false
+	}
+	payload := strings.Join(parts[:5], "|")
+	mac := hmac.New(sha256.New, []byte(sessionSecret))
+	_, _ = mac.Write([]byte(payload))
+	expected := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(parts[5]), []byte(expected)) {
+		return SessionClaims{}, false
+	}
+	expiresAt, err := strconv.ParseInt(parts[4], 10, 64)
+	if err != nil || time.Now().Unix() > expiresAt {
+		return SessionClaims{}, false
+	}
+	if parts[1] == "" || parts[2] == "" || parts[3] == "" {
+		return SessionClaims{}, false
+	}
+	return SessionClaims{UserID: parts[1], TenantID: parts[2], Role: parts[3]}, true
+}
+
+func githubInstallationToken(ctx context.Context, installationID int64) (string, error) {
 	if installationID <= 0 {
 		return "", fmt.Errorf("GitHub App is not installed")
 	}
 	githubInstallationTokenCache.Lock()
 	defer githubInstallationTokenCache.Unlock()
-	if githubInstallationTokenCache.installationID == installationID &&
-		githubInstallationTokenCache.token != "" &&
-		time.Until(githubInstallationTokenCache.expiresAt) > 5*time.Minute {
-		return githubInstallationTokenCache.token, nil
+	if githubInstallationTokenCache.tokens == nil {
+		githubInstallationTokenCache.tokens = make(map[int64]githubInstallationTokenCacheEntry)
+	}
+	now := time.Now()
+	for cachedID, cached := range githubInstallationTokenCache.tokens {
+		if !now.Before(cached.expiresAt) {
+			delete(githubInstallationTokenCache.tokens, cachedID)
+		}
+	}
+	if cached, ok := githubInstallationTokenCache.tokens[installationID]; ok &&
+		cached.token != "" && cached.expiresAt.Sub(now) > 5*time.Minute {
+		return cached.token, nil
 	}
 
 	token, expiresAt, err := createGitHubInstallationToken(ctx, installationID, nil)
 	if err != nil {
 		return "", err
 	}
-	githubInstallationTokenCache.installationID = installationID
-	githubInstallationTokenCache.token = token
-	githubInstallationTokenCache.expiresAt = expiresAt
+	githubInstallationTokenCache.tokens[installationID] = githubInstallationTokenCacheEntry{token: token, expiresAt: expiresAt}
 	return token, nil
 }
 
@@ -220,17 +326,13 @@ func createGitHubInstallationToken(ctx context.Context, installationID int64, re
 	return result.Token, expiresAt, nil
 }
 
-func githubInstallationTokenForRepository(ctx context.Context, owner, repository string) (string, error) {
-	installationID := githubInstallationID()
+func githubInstallationTokenForRepository(ctx context.Context, installationID int64, owner, repository string) (string, error) {
 	if installationID <= 0 {
 		return "", fmt.Errorf("GitHub App is not installed")
 	}
-	broadToken, err := githubInstallationToken(ctx)
+	broadToken, err := githubInstallationToken(ctx, installationID)
 	if err != nil {
 		return "", err
-	}
-	if githubInstallationID() != installationID {
-		return "", fmt.Errorf("GitHub App installation changed during token creation")
 	}
 	endpoint := strings.TrimRight(githubAPIBaseURL, "/") +
 		"/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repository)
@@ -261,13 +363,14 @@ func githubInstallationTokenForRepository(ctx context.Context, owner, repository
 	return token, err
 }
 
-func githubGitAuthEnvironment(repoURL string, inherited []string) ([]string, error) {
-	_, _, isGitHubRepo := parseGitHubOwnerRepo(repoURL)
-	if !isGitHubRepo || !strings.HasPrefix(repoURL, "https://github.com/") ||
-		!githubAppConfigured() || githubInstallationID() <= 0 {
+func githubGitAuthEnvironment(project Project, inherited []string) ([]string, error) {
+	_, _, isGitHubRepo := parseGitHubOwnerRepo(project.RepoURL)
+	installationID := githubInstallationIDForProject(project)
+	if !isGitHubRepo || !strings.HasPrefix(strings.TrimSpace(project.RepoURL), "https://github.com/") ||
+		!githubAppConfigured() || installationID <= 0 {
 		return inherited, nil
 	}
-	token, err := githubInstallationToken(context.Background())
+	token, err := githubInstallationToken(context.Background(), installationID)
 	if err != nil {
 		return nil, err
 	}
@@ -318,8 +421,8 @@ func projectWebhookURL(p Project, mainDomain string, mainSSL bool) string {
 	return fmt.Sprintf("http://%s/api/webhook/%s?key=%s", publicIP, p.ID, p.WebhookKey)
 }
 
-func ensureGitHubWebhook(_ Project) error {
-	if !githubAppConfigured() || githubInstallationID() <= 0 {
+func ensureGitHubWebhook(project Project) error {
+	if !githubAppConfigured() || githubInstallationIDForProject(project) <= 0 {
 		return fmt.Errorf("install the NanoVercel GitHub App first")
 	}
 	if strings.TrimSpace(os.Getenv("GITHUB_APP_WEBHOOK_SECRET")) == "" {
@@ -341,10 +444,16 @@ func autoRegisterProjectWebhook(p Project) {
 }
 
 func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
+	claims, ok := getGitHubRequestClaims(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Authentication required"})
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		mu.RLock()
 		cfg := appState.GitHub
+		cfg.InstallationID = githubInstallationIDForClaimsLocked(claims)
 		mu.RUnlock()
 		normalizeGitHubConfig(&cfg)
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -361,13 +470,27 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
 			return
 		}
+		if body.AutoWebhook != nil &&
+			!((claims.UserID == "admin" || claims.UserID == "superadmin") && claims.TenantID == "default") {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Platform admin access required"})
+			return
+		}
 		mu.Lock()
 		if body.AutoWebhook != nil {
 			appState.GitHub.AutoWebhook = *body.AutoWebhook
 		}
 		normalizeGitHubConfig(&appState.GitHub)
 		cfg := appState.GitHub
-		projs := append([]Project(nil), appState.Projects...)
+		cfg.InstallationID = githubInstallationIDForClaimsLocked(claims)
+		cfg.TokenSet = githubAppConfigured() && cfg.InstallationID > 0
+		var projs []Project
+		for _, project := range appState.Projects {
+			if tenantOwnsProject(claims, project) &&
+				(project.OwnerUserID == claims.UserID || project.OwnerUserID == "" &&
+					(claims.UserID == "admin" || claims.UserID == "superadmin")) {
+				projs = append(projs, project)
+			}
+		}
 		_ = saveStateLocked()
 		mu.Unlock()
 
@@ -399,6 +522,11 @@ func handleGitHubAppInstallStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	claims, ok := getGitHubRequestClaims(r)
+	if !ok {
+		http.Error(w, "Authentication required", http.StatusUnauthorized)
+		return
+	}
 	_, slug, _, err := githubAppCredentials()
 	if err != nil {
 		http.Error(w, "GitHub App is not configured; set GITHUB_APP_ID, GITHUB_APP_SLUG, and its private key on the server", http.StatusServiceUnavailable)
@@ -408,12 +536,11 @@ func handleGitHubAppInstallStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GITHUB_APP_SLUG is invalid", http.StatusServiceUnavailable)
 		return
 	}
-	var stateBytes [32]byte
-	if _, err := rand.Read(stateBytes[:]); err != nil {
-		http.Error(w, "Could not create GitHub authorization state", http.StatusInternalServerError)
+	state, err := githubAppInstallState(claims)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	state := hex.EncodeToString(stateBytes[:])
 	setGitHubAppStateCookie(w, r, state, 600)
 	installURL := url.URL{
 		Scheme: "https",
@@ -481,10 +608,17 @@ func handleGitHubAppInstallCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	claims, claimsOK := getGitHubRequestClaims(r)
+	if !claimsOK {
+		http.Error(w, "Authentication required", http.StatusUnauthorized)
+		return
+	}
 	stateCookie, cookieErr := r.Cookie(githubAppStateCookie)
 	state := r.URL.Query().Get("state")
 	setGitHubAppStateCookie(w, r, "", -1)
-	if cookieErr != nil || state == "" || subtle.ConstantTimeCompare([]byte(stateCookie.Value), []byte(state)) != 1 {
+	stateClaims, stateOK := parseGitHubAppInstallState(state)
+	if cookieErr != nil || state == "" || subtle.ConstantTimeCompare([]byte(stateCookie.Value), []byte(state)) != 1 ||
+		!stateOK || claims.UserID != stateClaims.UserID || claims.TenantID != stateClaims.TenantID || claims.Role != stateClaims.Role {
 		http.Error(w, "Invalid GitHub App installation state; please try again", http.StatusBadRequest)
 		return
 	}
@@ -499,20 +633,48 @@ func handleGitHubAppInstallCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mu.Lock()
-	oldConfig := appState.GitHub
-	appState.GitHub.InstallationID = installationID
-	normalizeGitHubConfig(&appState.GitHub)
+	oldInstallationID := githubInstallationIDForClaimsLocked(claims)
+	updated := false
+	if (claims.UserID == "admin" || claims.UserID == "superadmin") && claims.TenantID == "default" {
+		appState.GitHub.InstallationID = installationID
+		normalizeGitHubConfig(&appState.GitHub)
+		updated = true
+	} else {
+		for i := range appState.Users {
+			if appState.Users[i].ID == claims.UserID && appState.Users[i].TenantID == claims.TenantID {
+				appState.Users[i].GitHubInstallationID = installationID
+				updated = true
+				break
+			}
+		}
+	}
+	if !updated {
+		mu.Unlock()
+		http.Error(w, "NanoVercel user no longer exists", http.StatusUnauthorized)
+		return
+	}
 	if err := saveStateLocked(); err != nil {
-		appState.GitHub = oldConfig
+		if (claims.UserID == "admin" || claims.UserID == "superadmin") && claims.TenantID == "default" {
+			appState.GitHub.InstallationID = oldInstallationID
+			normalizeGitHubConfig(&appState.GitHub)
+		} else {
+			for i := range appState.Users {
+				if appState.Users[i].ID == claims.UserID && appState.Users[i].TenantID == claims.TenantID {
+					appState.Users[i].GitHubInstallationID = oldInstallationID
+					break
+				}
+			}
+		}
 		mu.Unlock()
 		http.Error(w, "Could not save GitHub integration settings", http.StatusInternalServerError)
 		return
 	}
 	mu.Unlock()
 	githubInstallationTokenCache.Lock()
-	githubInstallationTokenCache.installationID = 0
-	githubInstallationTokenCache.token = ""
-	githubInstallationTokenCache.expiresAt = time.Time{}
+	if githubInstallationTokenCache.tokens != nil {
+		delete(githubInstallationTokenCache.tokens, oldInstallationID)
+		delete(githubInstallationTokenCache.tokens, installationID)
+	}
 	githubInstallationTokenCache.Unlock()
 	redirectGitHubAppResult(w, r, "connected")
 }
@@ -522,7 +684,13 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	tok, err := githubInstallationToken(r.Context())
+	claims, ok := getGitHubRequestClaims(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Authentication required"})
+		return
+	}
+	installationID := githubInstallationIDForClaims(claims)
+	tok, err := githubInstallationToken(r.Context(), installationID)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Install the NanoVercel GitHub App to browse its repositories."})
 		return
@@ -618,7 +786,7 @@ func handleGitHubAppWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid GitHub push payload", http.StatusBadRequest)
 		return
 	}
-	if payload.Installation.ID <= 0 || payload.Installation.ID != githubInstallationID() {
+	if payload.Installation.ID <= 0 {
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
 		return
 	}
@@ -628,29 +796,32 @@ func handleGitHubAppWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mu.RLock()
-	var project *Project
+	var projects []Project
 	for i := range appState.Projects {
 		projectOwner, projectRepo, valid := parseGitHubOwnerRepo(appState.Projects[i].RepoURL)
-		if valid && strings.EqualFold(projectOwner, owner) && strings.EqualFold(projectRepo, repo) {
-			copy := appState.Projects[i]
-			project = &copy
-			break
+		if valid && strings.EqualFold(projectOwner, owner) && strings.EqualFold(projectRepo, repo) &&
+			githubInstallationIDForProjectLocked(appState.Projects[i]) == payload.Installation.ID {
+			projects = append(projects, appState.Projects[i])
 		}
 	}
 	mu.RUnlock()
-	if project == nil || !autoDeployEnabled(*project) {
-		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
-		return
+	queued := 0
+	for _, project := range projects {
+		if !autoDeployEnabled(project) {
+			continue
+		}
+		branch := strings.TrimSpace(project.Branch)
+		if branch == "" {
+			branch = "main"
+		}
+		if payload.Deleted || payload.Ref != "refs/heads/"+branch || !validGitCommit(payload.After) {
+			continue
+		}
+		if _, err := startAsyncDeploy(project.ID, "github-app", payload.After); err == nil {
+			queued++
+		}
 	}
-	branch := strings.TrimSpace(project.Branch)
-	if branch == "" {
-		branch = "main"
-	}
-	if payload.Deleted || payload.Ref != "refs/heads/"+branch || !validGitCommit(payload.After) {
-		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
-		return
-	}
-	if _, err := startAsyncDeploy(project.ID, "github-app", payload.After); err != nil {
+	if queued == 0 {
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
 		return
 	}
@@ -694,7 +865,7 @@ func startGitHubBranchPoller() {
 				if !validGitBranchName(branch) {
 					continue
 				}
-				gitEnv, err := githubGitAuthEnvironment(p.RepoURL, os.Environ())
+				gitEnv, err := githubGitAuthEnvironment(p, os.Environ())
 				if err != nil {
 					continue
 				}

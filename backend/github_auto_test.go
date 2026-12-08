@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,10 +49,13 @@ func configureGitHubAppTest(t *testing.T) *rsa.PrivateKey {
 
 func resetGitHubInstallationTokenCache() {
 	githubInstallationTokenCache.Lock()
-	githubInstallationTokenCache.installationID = 0
-	githubInstallationTokenCache.token = ""
-	githubInstallationTokenCache.expiresAt = time.Time{}
+	githubInstallationTokenCache.tokens = nil
 	githubInstallationTokenCache.Unlock()
+}
+
+func addGitHubTestSession(t *testing.T, req *http.Request, claims SessionClaims) {
+	t.Helper()
+	req.AddCookie(&http.Cookie{Name: "nv_session", Value: signTenantSession(claims)})
 }
 
 func TestGitHubAppJWTIsSignedAndContainsRequiredClaims(t *testing.T) {
@@ -98,7 +102,12 @@ func TestGitHubAppJWTIsSignedAndContainsRequiredClaims(t *testing.T) {
 
 func TestHandleGitHubAppInstallStartCreatesStatefulInstallRedirect(t *testing.T) {
 	configureGitHubAppTest(t)
+	oldState := appState
+	defer func() { appState = oldState }()
+	claims := SessionClaims{UserID: "user-a", TenantID: "tenant-a", Role: "owner"}
+	appState = State{Users: []TenantUser{{ID: claims.UserID, TenantID: claims.TenantID, Role: claims.Role}}}
 	req := httptest.NewRequest(http.MethodGet, "https://nanovercel.example/api/auth/github", nil)
+	addGitHubTestSession(t, req, claims)
 	rec := httptest.NewRecorder()
 
 	handleGitHubAppInstallStart(rec, req)
@@ -114,11 +123,9 @@ func TestHandleGitHubAppInstallStartCreatesStatefulInstallRedirect(t *testing.T)
 		t.Fatalf("install URL = %q", location)
 	}
 	state := location.Query().Get("state")
-	if len(state) != 64 {
-		t.Fatalf("state length = %d, want 64", len(state))
-	}
-	if _, err := hex.DecodeString(state); err != nil {
-		t.Fatalf("state is not hexadecimal: %v", err)
+	stateClaims, ok := parseGitHubAppInstallState(state)
+	if !ok || stateClaims.UserID != claims.UserID || stateClaims.TenantID != claims.TenantID {
+		t.Fatalf("state is not bound to the initiating user: %#v, %v", stateClaims, ok)
 	}
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 {
@@ -132,6 +139,10 @@ func TestHandleGitHubAppInstallStartCreatesStatefulInstallRedirect(t *testing.T)
 }
 
 func TestHandleGitHubAppInstallCallbackRejectsInvalidState(t *testing.T) {
+	claims := SessionClaims{UserID: "user-a", TenantID: "tenant-a", Role: "owner"}
+	oldState := appState
+	appState = State{Users: []TenantUser{{ID: claims.UserID, TenantID: claims.TenantID, Role: claims.Role}}}
+	defer func() { appState = oldState }()
 	for _, tc := range []struct {
 		name        string
 		cookieState string
@@ -142,6 +153,7 @@ func TestHandleGitHubAppInstallCallbackRejectsInvalidState(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/auth/github/callback?installation_id=123&state="+tc.queryState, nil)
+			addGitHubTestSession(t, req, claims)
 			if tc.cookieState != "" {
 				req.AddCookie(&http.Cookie{Name: githubAppStateCookie, Value: tc.cookieState})
 			}
@@ -153,6 +165,35 @@ func TestHandleGitHubAppInstallCallbackRejectsInvalidState(t *testing.T) {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 			}
 		})
+	}
+}
+
+func TestGitHubAppInstallStateCannotBeUsedByAnotherUser(t *testing.T) {
+	first := SessionClaims{UserID: "user-a", TenantID: "tenant-a", Role: "owner"}
+	second := SessionClaims{UserID: "user-b", TenantID: "tenant-b", Role: "owner"}
+	oldState := appState
+	appState = State{Users: []TenantUser{
+		{ID: first.UserID, TenantID: first.TenantID, Role: first.Role},
+		{ID: second.UserID, TenantID: second.TenantID, Role: second.Role},
+	}}
+	defer func() { appState = oldState }()
+
+	state, err := githubAppInstallState(first)
+	if err != nil {
+		t.Fatalf("create install state: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/github/callback?installation_id=123&state="+url.QueryEscape(state), nil)
+	addGitHubTestSession(t, req, second)
+	req.AddCookie(&http.Cookie{Name: githubAppStateCookie, Value: state})
+	rec := httptest.NewRecorder()
+
+	handleGitHubAppInstallCallback(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+	if appState.Users[0].GitHubInstallationID != 0 || appState.Users[1].GitHubInstallationID != 0 {
+		t.Fatalf("installation was stored despite a different user session: %#v", appState.Users)
 	}
 }
 
@@ -176,11 +217,17 @@ func TestHandleGitHubAppInstallCallbackVerifiesAndStoresInstallation(t *testing.
 	defer api.Close()
 	githubAPIBaseURL = api.URL
 	stateFile = filepath.Join(t.TempDir(), "state.json")
-	appState = State{GitHub: defaultGitHubConfig()}
+	claims := SessionClaims{UserID: "user-a", TenantID: "tenant-a", Role: "owner"}
+	appState = State{GitHub: defaultGitHubConfig(), Users: []TenantUser{{ID: claims.UserID, TenantID: claims.TenantID, Role: claims.Role}}}
 	resetGitHubInstallationTokenCache()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/github/callback?installation_id=123&setup_action=install&state=state", nil)
-	req.AddCookie(&http.Cookie{Name: githubAppStateCookie, Value: "state"})
+	state, err := githubAppInstallState(claims)
+	if err != nil {
+		t.Fatalf("create install state: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/github/callback?installation_id=123&setup_action=install&state="+url.QueryEscape(state), nil)
+	addGitHubTestSession(t, req, claims)
+	req.AddCookie(&http.Cookie{Name: githubAppStateCookie, Value: state})
 	rec := httptest.NewRecorder()
 
 	handleGitHubAppInstallCallback(rec, req)
@@ -188,8 +235,81 @@ func TestHandleGitHubAppInstallCallbackVerifiesAndStoresInstallation(t *testing.
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?github=connected#/settings" {
 		t.Fatalf("callback response = %d, %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if appState.GitHub.InstallationID != 123 || !appState.GitHub.TokenSet {
-		t.Fatalf("GitHub config did not store verified installation: %#v", appState.GitHub)
+	if appState.Users[0].GitHubInstallationID != 123 || appState.GitHub.InstallationID != 0 {
+		t.Fatalf("GitHub installation was not stored for the initiating user: %#v", appState)
+	}
+}
+
+func TestGitHubConfigReportsInstallationPerUser(t *testing.T) {
+	configureGitHubAppTest(t)
+	oldState := appState
+	defer func() { appState = oldState }()
+	first := SessionClaims{UserID: "user-a", TenantID: "tenant-a", Role: "owner"}
+	second := SessionClaims{UserID: "user-b", TenantID: "tenant-b", Role: "owner"}
+	appState = State{Users: []TenantUser{
+		{ID: first.UserID, TenantID: first.TenantID, Role: first.Role, GitHubInstallationID: 123},
+		{ID: second.UserID, TenantID: second.TenantID, Role: second.Role},
+	}}
+	unauthenticated := httptest.NewRecorder()
+	handleGitHubConfig(unauthenticated, httptest.NewRequest(http.MethodGet, "/api/github/config", nil))
+	if unauthenticated.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want %d", unauthenticated.Code, http.StatusUnauthorized)
+	}
+
+	for _, tc := range []struct {
+		name          string
+		claims        SessionClaims
+		wantInstallID int64
+		wantTokenSet  bool
+	}{
+		{name: "connected user", claims: first, wantInstallID: 123, wantTokenSet: true},
+		{name: "unconnected user", claims: second, wantInstallID: 0, wantTokenSet: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/github/config", nil)
+			addGitHubTestSession(t, req, tc.claims)
+			rec := httptest.NewRecorder()
+			handleGitHubConfig(rec, req)
+
+			var response struct {
+				GitHub struct {
+					InstallationID int64 `json:"installationId"`
+					TokenSet       bool  `json:"tokenSet"`
+				} `json:"github"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				t.Fatalf("decode config response: %v", err)
+			}
+			if rec.Code != http.StatusOK || response.GitHub.InstallationID != tc.wantInstallID ||
+				response.GitHub.TokenSet != tc.wantTokenSet {
+				t.Fatalf("response = %d %#v, want installation %d / tokenSet %t", rec.Code, response, tc.wantInstallID, tc.wantTokenSet)
+			}
+		})
+	}
+}
+
+func TestGitHubInstallationIDsAreIsolatedByUser(t *testing.T) {
+	oldState := appState
+	defer func() { appState = oldState }()
+	appState = State{
+		GitHub: GitHubConfig{InstallationID: 999},
+		Users: []TenantUser{
+			{ID: "user-a", TenantID: "tenant-a", GitHubInstallationID: 123},
+			{ID: "user-b", TenantID: "tenant-b", GitHubInstallationID: 456},
+		},
+	}
+
+	if got := githubInstallationIDForClaims(SessionClaims{UserID: "user-a", TenantID: "tenant-a"}); got != 123 {
+		t.Fatalf("user-a installation = %d, want 123", got)
+	}
+	if got := githubInstallationIDForClaims(SessionClaims{UserID: "user-b", TenantID: "tenant-b"}); got != 456 {
+		t.Fatalf("user-b installation = %d, want 456", got)
+	}
+	if got := githubInstallationIDForProject(Project{TenantID: "tenant-a", OwnerUserID: "user-a"}); got != 123 {
+		t.Fatalf("user-a project installation = %d, want 123", got)
+	}
+	if got := githubInstallationIDForProject(Project{TenantID: "default"}); got != 999 {
+		t.Fatalf("legacy project installation = %d, want 999", got)
 	}
 }
 
@@ -218,7 +338,7 @@ func TestGitHubInstallationTokenIsCached(t *testing.T) {
 	resetGitHubInstallationTokenCache()
 
 	for i := 0; i < 2; i++ {
-		token, err := githubInstallationToken(context.Background())
+		token, err := githubInstallationToken(context.Background(), 123)
 		if err != nil {
 			t.Fatalf("get installation token: %v", err)
 		}
@@ -273,7 +393,7 @@ func TestGitHubMachineTokenIsScopedToRepository(t *testing.T) {
 	appState = State{GitHub: GitHubConfig{InstallationID: 123}}
 	resetGitHubInstallationTokenCache()
 
-	token, err := githubInstallationTokenForRepository(context.Background(), "owner", "private")
+	token, err := githubInstallationTokenForRepository(context.Background(), 123, "owner", "private")
 	if err != nil {
 		t.Fatalf("get repository-scoped token: %v", err)
 	}
@@ -301,7 +421,7 @@ func TestGitHubGitAuthEnvironmentUsesInstallationTokenOnlyForGitHub(t *testing.T
 	resetGitHubInstallationTokenCache()
 
 	inherited := []string{"PATH=local", "GIT_CONFIG_COUNT=7", "GIT_CONFIG_KEY_0=old"}
-	env, err := githubGitAuthEnvironment("https://github.com/acme/private.git", inherited)
+	env, err := githubGitAuthEnvironment(Project{RepoURL: "https://github.com/acme/private.git"}, inherited)
 	if err != nil {
 		t.Fatalf("create GitHub git environment: %v", err)
 	}
@@ -323,7 +443,7 @@ func TestGitHubGitAuthEnvironmentUsesInstallationTokenOnlyForGitHub(t *testing.T
 		t.Fatal("temporary token was exposed in plaintext in the child environment")
 	}
 
-	unrelatedEnv, err := githubGitAuthEnvironment("https://github.com.attacker.test/acme/repo.git", inherited)
+	unrelatedEnv, err := githubGitAuthEnvironment(Project{RepoURL: "https://github.com.attacker.test/acme/repo.git"}, inherited)
 	if err != nil {
 		t.Fatalf("unrelated URL should not request GitHub credentials: %v", err)
 	}
@@ -358,10 +478,12 @@ func TestHandleGitHubReposListsInstallationRepositories(t *testing.T) {
 	}))
 	defer api.Close()
 	githubAPIBaseURL = api.URL
-	appState = State{GitHub: GitHubConfig{InstallationID: 123}}
+	claims := SessionClaims{UserID: "user-a", TenantID: "tenant-a", Role: "owner"}
+	appState = State{Users: []TenantUser{{ID: claims.UserID, TenantID: claims.TenantID, Role: claims.Role, GitHubInstallationID: 123}}}
 	resetGitHubInstallationTokenCache()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/github/repos", nil)
+	addGitHubTestSession(t, req, claims)
 	rec := httptest.NewRecorder()
 	handleGitHubRepos(rec, req)
 

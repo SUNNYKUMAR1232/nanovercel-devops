@@ -131,7 +131,7 @@ Create a Google OAuth 2.0 web client and add `https://<your-domain>/api/auth/goo
 
 Create a GitHub App under **Settings → Developer settings → GitHub Apps**. Grant **Contents: Read-only** and **Metadata: Read-only** repository permissions, set its **Setup URL** to `https://<your-domain>/api/auth/github/callback`, and set the webhook URL to `https://<your-domain>/api/webhook/github-app` with the **Push** event enabled. Add `GITHUB_APP_ID` and `GITHUB_APP_SLUG` to the NanoVercel service environment, set `GITHUB_APP_WEBHOOK_SECRET` to the same webhook secret, and restart the service. Store the downloaded private key using **Secret Manager → GitHub App private key**, or set `GITHUB_APP_PRIVATE_KEY_FILE` to a protected key file.
 
-In Settings, choose **Install GitHub App** and select the repositories to grant. NanoVercel validates the installation, lists those repositories, and generates short-lived GitHub App installation credentials on the server when cloning or calling the GitHub API. No personal access token is entered or persisted.
+After the platform administrator configures the GitHub App credentials, each NanoVercel user can choose **Install GitHub App** in Settings and select repositories from their own GitHub account. NanoVercel stores installations per user, shows only that user's installed repositories, and uses the project creator's installation for deployments. It creates short-lived GitHub App installation credentials on the server; no personal access token is entered or persisted.
 
 ### Admin Secret Manager
 

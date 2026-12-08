@@ -668,12 +668,13 @@ func handleMachineGitHubToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	owner, repository, isGitHubRepo := parseGitHubOwnerRepo(project.RepoURL)
+	installationID := githubInstallationIDForProject(*project)
 	if !isGitHubRepo || !strings.HasPrefix(strings.TrimSpace(project.RepoURL), "https://github.com/") ||
-		!githubAppConfigured() || githubInstallationID() <= 0 {
+		!githubAppConfigured() || installationID <= 0 {
 		writeJSON(w, http.StatusOK, map[string]string{"token": ""})
 		return
 	}
-	token, err := githubInstallationTokenForRepository(r.Context(), owner, repository)
+	token, err := githubInstallationTokenForRepository(r.Context(), installationID, owner, repository)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Could not obtain a GitHub installation token"})
 		return

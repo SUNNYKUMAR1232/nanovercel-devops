@@ -3,6 +3,7 @@ package main
 type Project struct {
 	ID              string            `json:"id"`
 	TenantID        string            `json:"tenantId,omitempty"`
+	OwnerUserID     string            `json:"ownerUserId,omitempty"`
 	Name            string            `json:"name"`
 	Stack           string            `json:"stack"` // frontend-static | nextjs-standalone | node | python | go | static
 	Role            string            `json:"role"`  // fullstack | frontend | backend
@@ -121,15 +122,16 @@ type Tenant struct {
 }
 
 type TenantUser struct {
-	ID           string `json:"id"`
-	Email        string `json:"email"`
-	PasswordHash string `json:"passwordHash,omitempty"`
-	Salt         string `json:"salt,omitempty"`
-	TenantID     string `json:"tenantId"`
-	Role         string `json:"role"` // owner | member | demo
-	GitHubLogin  string `json:"githubLogin,omitempty"`
-	GoogleSub    string `json:"googleSub,omitempty"`
-	CreatedAt    string `json:"createdAt"`
+	ID                   string `json:"id"`
+	Email                string `json:"email"`
+	PasswordHash         string `json:"passwordHash,omitempty"`
+	Salt                 string `json:"salt,omitempty"`
+	TenantID             string `json:"tenantId"`
+	Role                 string `json:"role"` // owner | member | demo
+	GitHubLogin          string `json:"githubLogin,omitempty"`
+	GitHubInstallationID int64  `json:"githubInstallationId,omitempty"`
+	GoogleSub            string `json:"googleSub,omitempty"`
+	CreatedAt            string `json:"createdAt"`
 }
 
 type DemoProject struct {

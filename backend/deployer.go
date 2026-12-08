@@ -1089,7 +1089,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	}
 
 	status := "building"
-	gitEnv, gitAuthErr := githubGitAuthEnvironment(proj.RepoURL, os.Environ())
+	gitEnv, gitAuthErr := githubGitAuthEnvironment(*proj, os.Environ())
 	if gitAuthErr != nil {
 		status = "failed"
 		appendLog("ERROR: GitHub App repository access failed: " + gitAuthErr.Error())
