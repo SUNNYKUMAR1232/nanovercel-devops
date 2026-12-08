@@ -100,6 +100,16 @@ const pageTitles: Record<string, string> = {
   ai: 'AI Deploy Assistant',
 };
 
+const pageIcons: Record<string, React.ReactNode> = {
+  overview: <DashboardOutlined />,
+  projects: <ProjectOutlined />,
+  history: <HistoryOutlined />,
+  trash: <DeleteOutlined />,
+  terminal: <CodeOutlined />,
+  settings: <SettingOutlined />,
+  ai: <RobotOutlined />,
+};
+
 type GitHubRepository = {
   full_name: string;
   clone_url: string;
@@ -593,8 +603,9 @@ const App: React.FC = () => {
               {isMobile && (
                 <Button icon={<MenuOutlined />} onClick={() => setMobileNavOpen(true)} />
               )}
-              <Text strong style={{ fontSize: 16 }}>
-                {pageTitles[activeKey] || 'Dashboard'}
+              <Text strong style={{ fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {pageIcons[activeKey]}
+                <span>{pageTitles[activeKey] || 'Dashboard'}</span>
               </Text>
             </Space>
             <Space size={isMobile ? 4 : 'small'}>
