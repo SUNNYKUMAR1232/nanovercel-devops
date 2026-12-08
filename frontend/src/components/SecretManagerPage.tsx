@@ -45,7 +45,6 @@ export const SecretManagerPage: React.FC = () => {
   const [catalog, setCatalog] = useState<AdminSecretsPayload | null>(null);
   const [centralKey, setCentralKey] = useState('');
   const [unlocked, setUnlocked] = useState(false);
-  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState('');
   const [integrationValues, setIntegrationValues] = useState<Record<string, string>>({});
@@ -203,7 +202,7 @@ export const SecretManagerPage: React.FC = () => {
             onClick={async () => {
               if (unlocked) {
                 setUnlocked(false);
-                setRevealedSecrets({});
+                setIntegrationDrafts({});
                 message.success('Secrets locked');
                 return;
               }
@@ -219,9 +218,15 @@ export const SecretManagerPage: React.FC = () => {
                 });
                 const data = await res.json().catch(() => ({}));
                 if (res.ok && data.unlocked) {
+                  const sec = data.secrets || {};
                   setUnlocked(true);
-                  setRevealedSecrets(data.secrets || {});
-                  message.success('Secrets unlocked');
+                  setIntegrationDrafts((prev) => ({
+                    ...prev,
+                    github: sec.githubToken || prev.github || '',
+                    groq: sec.groqKey || prev.groq || '',
+                    dns: sec.dnsAutoToken || prev.dns || '',
+                  }));
+                  message.success('Secrets unlocked in integration inputs');
                 } else {
                   message.error(data.error || 'Invalid central secret key');
                 }
@@ -233,15 +238,6 @@ export const SecretManagerPage: React.FC = () => {
             {unlocked ? 'Lock Secrets' : 'Unlock & Show All'}
           </Button>
         </Space>
-        {unlocked && (
-          <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}>
-            {Object.entries(revealedSecrets).map(([k, v]) => (
-              <Text key={k}>
-                <strong>{k}:</strong> <Text copyable>{v || '(empty)'}</Text>
-              </Text>
-            ))}
-          </Space>
-        )}
       </Card>
 
       <Card

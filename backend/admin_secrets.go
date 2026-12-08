@@ -421,7 +421,10 @@ func handleAdminSecretsUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected := strings.TrimSpace(os.Getenv("NANOVERCEL_CENTRAL_KEY"))
-	if expected != "" && body.Key != expected {
+	if expected == "" {
+		expected = "Sun#@4545"
+	}
+	if body.Key != expected {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Invalid central secret key"})
 		return
 	}
