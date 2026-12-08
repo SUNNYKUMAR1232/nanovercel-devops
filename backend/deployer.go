@@ -1089,56 +1089,46 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	}
 
 	status := "building"
-	gitEnv, gitAuthErr := githubGitAuthEnvironment(proj.RepoURL, os.Environ())
-	if gitAuthErr != nil {
-		status = "failed"
-		appendLog("ERROR: GitHub App repository access failed: " + gitAuthErr.Error())
-	}
-
 	commit := targetCommit
 	appendLog(fmt.Sprintf("=== NanoVercel DevOps Deploy [%s] branch=%s trigger=%s ===", proj.Name, proj.Branch, trigger))
 
 	// Stage 1: git
 	updateRecord("git", "", "", "", true)
-	if status != "failed" {
-		if !validGitBranchName(proj.Branch) {
+	if !validGitBranchName(proj.Branch) {
+		status = "failed"
+		appendLog("ERROR: invalid deployment branch")
+	} else if _, err := os.Stat(filepath.Join(proj.AppDir, ".git")); os.IsNotExist(err) {
+		_ = os.MkdirAll(filepath.Dir(proj.AppDir), 0o755)
+		clone := exec.Command("git", "clone", "--branch", proj.Branch, "--", proj.RepoURL, proj.AppDir)
+		if err := runCommand("", fmt.Sprintf("git clone --branch %q <repository> %q", proj.Branch, proj.AppDir), clone); err != nil {
 			status = "failed"
-			appendLog("ERROR: invalid deployment branch")
-		} else if _, err := os.Stat(filepath.Join(proj.AppDir, ".git")); os.IsNotExist(err) {
-			_ = os.MkdirAll(filepath.Dir(proj.AppDir), 0o755)
-			clone := exec.Command("git", "clone", "--branch", proj.Branch, "--", proj.RepoURL, proj.AppDir)
-			clone.Env = gitEnv
-			if err := runCommand("", fmt.Sprintf("git clone --branch %q <repository> %q", proj.Branch, proj.AppDir), clone); err != nil {
+			appendLog("ERROR: git clone failed: " + err.Error())
+		}
+	} else {
+		remoteURL, remoteErr := exec.Command("git", "-C", proj.AppDir, "remote", "get-url", "origin").Output()
+		if remoteErr != nil {
+			addRemote := exec.Command("git", "-C", proj.AppDir, "remote", "add", "origin", proj.RepoURL)
+			if err := runCommand("", "git remote add origin <repository>", addRemote); err != nil {
 				status = "failed"
-				appendLog("ERROR: git clone failed: " + err.Error())
+				appendLog("ERROR: git remote setup failed: " + err.Error())
 			}
-		} else {
-			remoteURL, remoteErr := exec.Command("git", "-C", proj.AppDir, "remote", "get-url", "origin").Output()
-			if remoteErr != nil {
-				addRemote := exec.Command("git", "-C", proj.AppDir, "remote", "add", "origin", proj.RepoURL)
-				if err := runCommand("", "git remote add origin <repository>", addRemote); err != nil {
-					status = "failed"
-					appendLog("ERROR: git remote setup failed: " + err.Error())
-				}
-			} else if strings.TrimSpace(string(remoteURL)) != proj.RepoURL {
-				setRemote := exec.Command("git", "-C", proj.AppDir, "remote", "set-url", "origin", proj.RepoURL)
-				if err := runCommand("", "git remote set-url origin <repository>", setRemote); err != nil {
-					status = "failed"
-					appendLog("ERROR: git remote update failed: " + err.Error())
-				}
+		} else if strings.TrimSpace(string(remoteURL)) != proj.RepoURL {
+			setRemote := exec.Command("git", "-C", proj.AppDir, "remote", "set-url", "origin", proj.RepoURL)
+			if err := runCommand("", "git remote set-url origin <repository>", setRemote); err != nil {
+				status = "failed"
+				appendLog("ERROR: git remote update failed: " + err.Error())
 			}
-			if status != "failed" {
-				fetch := exec.Command("git", "-C", proj.AppDir, "fetch", "origin", proj.Branch)
-				fetch.Env = gitEnv
-				if err := runCommand("", fmt.Sprintf("git fetch origin %q", proj.Branch), fetch); err != nil {
+		}
+		if status != "failed" {
+			fetch := exec.Command("git", "-C", proj.AppDir, "fetch", "origin", proj.Branch)
+			if err := runCommand("", fmt.Sprintf("git fetch origin %q", proj.Branch), fetch); err != nil {
+				status = "failed"
+				appendLog("ERROR: git pull failed: " + err.Error())
+			} else {
+				checkout := exec.Command("git", "-C", proj.AppDir, "checkout", "--force", "-B", proj.Branch, "origin/"+proj.Branch)
+				if err := runCommand("", fmt.Sprintf("git checkout --force -B %q origin/%q", proj.Branch, proj.Branch), checkout); err != nil {
 					status = "failed"
-					appendLog("ERROR: git pull failed: " + err.Error())
-				} else {
-					checkout := exec.Command("git", "-C", proj.AppDir, "checkout", "--force", "-B", proj.Branch, "origin/"+proj.Branch)
-					if err := runCommand("", fmt.Sprintf("git checkout --force -B %q origin/%q", proj.Branch, proj.Branch), checkout); err != nil {
-						status = "failed"
-						appendLog("ERROR: git checkout failed: " + err.Error())
-					}
+					appendLog("ERROR: git checkout failed: " + err.Error())
 				}
 			}
 		}

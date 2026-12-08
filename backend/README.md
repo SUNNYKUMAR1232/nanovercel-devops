@@ -90,8 +90,3 @@ Environment variables (`/etc/systemd/system/nanovercel.service`):
 - `NANOVERCEL_PASSWORD` (admin dashboard password)
 - `NANOVERCEL_STATE` (default `/var/lib/nanovercel/state.json`)
 - `NANOVERCEL_WEB_DIR` (default `frontend/dist` next to the executable)
-- `GITHUB_APP_ID` and `GITHUB_APP_SLUG` (GitHub App identity)
-- `GITHUB_APP_PRIVATE_KEY_FILE` (optional; defaults to `/var/lib/nanovercel/github_app_private_key.pem`)
-- `GITHUB_APP_WEBHOOK_SECRET` (secret configured in the GitHub App webhook settings)
-
-Create a GitHub App with **Contents: Read-only** and **Metadata: Read-only** repository permissions. Set its Setup URL to `https://<your-domain>/api/auth/github/callback`, configure its webhook URL as `https://<your-domain>/api/webhook/github-app`, and subscribe to **Push** events. Set `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, and `GITHUB_APP_WEBHOOK_SECRET` in the NanoVercel service environment. Store the downloaded private key in **Secret Manager → GitHub App private key** or point `GITHUB_APP_PRIVATE_KEY_FILE` at a protected key file. Users can install the app from Settings and select accessible repositories; NanoVercel creates short-lived installation credentials server-side, so no personal access token is required. Remote deployment machines receive a short-lived token scoped to the deployed repository through their authenticated control-plane channel; tokens are not persisted.

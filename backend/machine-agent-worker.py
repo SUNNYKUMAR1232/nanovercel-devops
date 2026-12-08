@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import base64
 import hashlib
 import json
 import os
@@ -267,13 +266,6 @@ def stream_command(command, cwd, env, deployment_id, stage, display=None, secret
         raise RuntimeError("command failed with exit code {}".format(result))
 
 
-def get_github_installation_token(project_id, repo):
-    if not repo.startswith("https://github.com/"):
-        return ""
-    response = api_post("/api/machines/github-token", {"projectId": project_id})
-    return response.get("token", "")
-
-
 def write_environment(project, app_dir):
     values = project.get("envVars") or {}
     env_lines = []
@@ -328,32 +320,18 @@ def ensure_runtime(stack, deployment_id, build_command):
     subprocess.run(["apt-get", "install", "-y", "-qq"] + missing, check=True, timeout=1200)
 
 
-def git_checkout(project, app_dir, deployment_id, target_commit, github_token=""):
+def git_checkout(project, app_dir, deployment_id, target_commit):
     branch = (project.get("branch") or "main").strip()
     repo = (project.get("repoUrl") or "").strip()
     if not repo or not branch:
         raise ValueError("repository URL and branch are required")
-    git_env = None
-    if github_token:
-        auth_header = "AUTHORIZATION: basic " + base64.b64encode(
-            ("x-access-token:" + github_token).encode("utf-8")
-        ).decode("ascii")
-        git_env = os.environ.copy()
-        for key in list(git_env):
-            if key.upper().startswith("GIT_CONFIG_"):
-                del git_env[key]
-        git_env.update({
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-            "GIT_CONFIG_VALUE_0": auth_header,
-        })
     if not os.path.isdir(os.path.join(app_dir, ".git")):
         os.makedirs(os.path.dirname(app_dir), exist_ok=True)
         os.chown(os.path.dirname(app_dir), pwd_uid(), pwd_gid())
         stream_command(
             "git clone --branch {} -- {} {}".format(shlex.quote(branch), shlex.quote(repo), shlex.quote(app_dir)),
             os.path.dirname(app_dir),
-            git_env,
+            None,
             deployment_id,
             "git",
             display="git clone --branch {} <repository> {}".format(shlex.quote(branch), shlex.quote(app_dir)),
@@ -363,7 +341,7 @@ def git_checkout(project, app_dir, deployment_id, target_commit, github_token=""
         stream_command(
             "git remote set-url origin {}".format(shlex.quote(repo)),
             app_dir,
-            git_env,
+            None,
             deployment_id,
             "git",
             display="git remote set-url origin <repository>",
@@ -372,7 +350,7 @@ def git_checkout(project, app_dir, deployment_id, target_commit, github_token=""
         stream_command(
             "git fetch origin {}".format(shlex.quote(branch)),
             app_dir,
-            git_env,
+            None,
             deployment_id,
             "git",
             secret=repo,
@@ -508,8 +486,7 @@ def run_job(job):
         os.makedirs(app_dir, mode=0o755, exist_ok=True)
         os.chown(app_dir, pwd_uid(), pwd_gid())
         report(deployment_id, "git", "=== Preparing deployment on selected machine ===\n")
-        github_token = get_github_installation_token(project_id, project.get("repoUrl") or "")
-        commit = git_checkout(project, app_dir, deployment_id, job.get("targetCommit") or "", github_token)
+        commit = git_checkout(project, app_dir, deployment_id, job.get("targetCommit") or "")
         report(deployment_id, "env", "Syncing project environment variables.\n", commit=commit)
         write_environment(project, app_dir)
         stack = project.get("stack") or "node"

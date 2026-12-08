@@ -89,7 +89,7 @@ func decodeAdminSecretJSON(w http.ResponseWriter, r *http.Request, target any) b
 
 func adminIntegrationSecretDefinitions() []adminIntegrationSecretDefinition {
 	return []adminIntegrationSecretDefinition{
-		{ID: "github", Label: "GitHub App private key", Path: githubAppPrivateKeyFile, EnvName: "GITHUB_APP_PRIVATE_KEY"},
+		{ID: "github", Label: "GitHub API token", Path: githubTokenFile, EnvName: "GITHUB_TOKEN"},
 		{ID: "groq", Label: "Groq API key", Path: groqKeyFile, EnvName: "GROQ_API_KEY"},
 		{ID: "cloudflare", Label: "Cloudflare API token", Path: cfTokenFile},
 		{ID: "dns", Label: "DNS provider API token", Path: dnsAutoTokenFile},
@@ -252,7 +252,7 @@ func restoreSecretFileSnapshot(path string, value []byte, existed bool) error {
 func setIntegrationSecretConfiguredLocked(id string, configured bool) {
 	switch id {
 	case "github":
-		appState.GitHub.TokenSet = configured && appState.GitHub.InstallationID > 0
+		appState.GitHub.TokenSet = configured
 	case "groq":
 		appState.GroqAI.KeySet = configured
 	case "cloudflare":
