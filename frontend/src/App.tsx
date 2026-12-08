@@ -422,18 +422,23 @@ const App: React.FC = () => {
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: JSON.stringify({
+          name: values.name,
+          repoUrl: values.repo_url,
+          branch: values.branch,
+          host: values.domain,
+        }),
       });
-      if (res.ok) {
-        message.success('Project created');
-        setCreateOpen(false);
-        createForm.resetFields();
-        fetchDashboardData();
-      } else {
-        message.error('Failed to create project');
+      if (!res.ok) {
+        const data = await res.json().catch(() => null) as { error?: string } | null;
+        throw new Error(data?.error || `Failed to create project (HTTP ${res.status})`);
       }
-    } catch {
-      message.error('Create project failed');
+      message.success('Project created');
+      setCreateOpen(false);
+      createForm.resetFields();
+      fetchDashboardData();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Create project failed');
     }
   };
 
