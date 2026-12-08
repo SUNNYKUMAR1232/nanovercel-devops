@@ -202,7 +202,7 @@ export const SecretManagerPage: React.FC = () => {
             onClick={async () => {
               if (unlocked) {
                 setUnlocked(false);
-                setIntegrationDrafts({});
+                setIntegrationValues({});
                 message.success('Secrets locked');
                 return;
               }
@@ -220,7 +220,7 @@ export const SecretManagerPage: React.FC = () => {
                 if (res.ok && data.unlocked) {
                   const sec = data.secrets || {};
                   setUnlocked(true);
-                  setIntegrationDrafts((prev) => ({
+                  setIntegrationValues((prev) => ({
                     ...prev,
                     github: sec.githubToken || prev.github || '',
                     groq: sec.groqKey || prev.groq || '',
