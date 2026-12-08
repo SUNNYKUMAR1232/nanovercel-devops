@@ -196,6 +196,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ metricsPayload
                 }}
                 options={[
                   { value: 'groq', label: 'Groq (Ultra-Fast)' },
+                  { value: 'apinex', label: 'APInex (Free Models)' },
                   { value: 'opencode', label: 'OpenCode' },
                   { value: 'openai', label: 'OpenAI' },
                   { value: 'anthropic', label: 'Anthropic Claude' },

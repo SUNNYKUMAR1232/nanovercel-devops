@@ -691,6 +691,7 @@ const App: React.FC = () => {
                                 onChange={(val) => loadAiModels(val)}
                                 options={[
                                   { value: 'groq', label: 'Groq (Free Tier)' },
+                                  { value: 'apinex', label: 'APInex (Free Models)' },
                                   { value: 'opencode', label: 'OpenCode' },
                                   { value: 'openai', label: 'OpenAI' },
                                   { value: 'anthropic', label: 'Anthropic' },
@@ -723,8 +724,11 @@ const App: React.FC = () => {
                           <Space direction="vertical" size="middle">
                             <Text type="secondary">
                               {githubStatus?.tokenSet
-                                ? 'The NanoVercel GitHub App is installed. Reinstall or update it to change repository access.'
-                                : 'Install the NanoVercel GitHub App from GitHub and select which repositories NanoVercel can access.'}
+                                ? 'Your GitHub App installation is connected. Reinstall or update it to change repository access.'
+                                : 'Connect your own GitHub account and choose which repositories NanoVercel can access.'}
+                            </Text>
+                            <Text type="secondary">
+                              Each user has a separate installation. Projects use the GitHub connection of the user who created them.
                             </Text>
                             <Text type="secondary">
                               No personal access token is stored or pasted. NanoVercel creates short-lived installation credentials on the server.
@@ -825,6 +829,11 @@ const App: React.FC = () => {
                   createForm.setFieldsValue({ repo_url: repoUrl, branch: repo?.default_branch || 'main' });
                 }}
               />
+            )}
+            {githubStatus && !githubStatus.tokenSet && (
+              <Text type="secondary">
+                Connect your GitHub account in Settings / API Keys to browse repositories. Projects use the creator's connection.
+              </Text>
             )}
           </Space>
           <Form.Item name="branch" label="Branch" initialValue="main">
