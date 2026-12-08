@@ -2,17 +2,58 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
+const githubOAuthStateCookie = "nv_github_oauth_state"
+
 var githubTokenFile = envOr("NANOVERCEL_GITHUB_TOKEN_FILE", "/var/lib/nanovercel/github_token")
+var githubOAuthTokenFile = envOr("NANOVERCEL_GITHUB_OAUTH_TOKEN_FILE", filepath.Join(filepath.Dir(githubTokenFile), "github_oauth_token"))
+
+func githubOAuthConfigured() bool {
+	return strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID")) != "" &&
+		strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET")) != ""
+}
+
+func githubOAuthRedirectURI(r *http.Request) string {
+	if redirectURI := strings.TrimSpace(os.Getenv("GITHUB_OAUTH_REDIRECT_URL")); redirectURI != "" {
+		return redirectURI
+	}
+	scheme := "https"
+	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "http"
+	}
+	return fmt.Sprintf("%s://%s/api/auth/github/callback", scheme, r.Host)
+}
+
+func setGitHubOAuthStateCookie(w http.ResponseWriter, r *http.Request, state string, maxAge int) {
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name:     githubOAuthStateCookie,
+		Value:    state,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   maxAge,
+	})
+}
+
+func redirectGitHubOAuthResult(w http.ResponseWriter, r *http.Request, result string) {
+	http.Redirect(w, r, "/?github="+url.QueryEscape(result)+"#/settings", http.StatusFound)
+}
 
 func defaultGitHubConfig() GitHubConfig {
 	return GitHubConfig{AutoWebhook: true}
@@ -23,10 +64,17 @@ func normalizeGitHubConfig(cfg *GitHubConfig) {
 }
 
 func readGitHubToken() string {
+	if token := readGitHubTokenFile(githubOAuthTokenFile); token != "" {
+		return token
+	}
 	if env := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); env != "" {
 		return env
 	}
-	b, err := os.ReadFile(githubTokenFile)
+	return readGitHubTokenFile(githubTokenFile)
+}
+
+func readGitHubTokenFile(path string) string {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
@@ -148,7 +196,10 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 		cfg := appState.GitHub
 		mu.RUnlock()
 		normalizeGitHubConfig(&cfg)
-		writeJSON(w, http.StatusOK, map[string]any{"github": cfg})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"github":          cfg,
+			"oauthConfigured": githubOAuthConfigured(),
+		})
 
 	case http.MethodPost:
 		var body struct {
@@ -200,26 +251,54 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleGitHubOAuthStart(w http.ResponseWriter, r *http.Request) {
-	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
-	if cid == "" {
-		http.Error(w, "GitHub OAuth is not configured yet (set GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET on EC2)", http.StatusBadRequest)
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	scheme := "https"
-	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "http"
+	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
+	csec := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET"))
+	if cid == "" || csec == "" {
+		http.Error(w, "GitHub OAuth is not configured yet (set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET on the server)", http.StatusServiceUnavailable)
+		return
 	}
-	redirectURI := fmt.Sprintf("%s://%s/api/auth/github/callback", scheme, r.Host)
-	authURL := fmt.Sprintf("https://github.com/login/oauth/authorize?client_id=%s&scope=repo,admin:repo_hook&redirect_uri=%s", cid, redirectURI)
-	http.Redirect(w, r, authURL, http.StatusFound)
+	var stateBytes [32]byte
+	if _, err := rand.Read(stateBytes[:]); err != nil {
+		http.Error(w, "Could not create GitHub authorization state", http.StatusInternalServerError)
+		return
+	}
+	state := hex.EncodeToString(stateBytes[:])
+	setGitHubOAuthStateCookie(w, r, state, 600)
+	query := url.Values{
+		"client_id":    {cid},
+		"redirect_uri": {githubOAuthRedirectURI(r)},
+		"scope":        {"repo,admin:repo_hook"},
+		"state":        {state},
+	}
+	http.Redirect(w, r, "https://github.com/login/oauth/authorize?"+query.Encode(), http.StatusFound)
 }
 
 func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	stateCookie, cookieErr := r.Cookie(githubOAuthStateCookie)
+	state := r.URL.Query().Get("state")
+	setGitHubOAuthStateCookie(w, r, "", -1)
+	if cookieErr != nil || state == "" || subtle.ConstantTimeCompare([]byte(stateCookie.Value), []byte(state)) != 1 {
+		http.Error(w, "Invalid GitHub authorization state; please try again", http.StatusBadRequest)
+		return
+	}
+	if r.URL.Query().Get("error") != "" {
+		redirectGitHubOAuthResult(w, r, "denied")
+		return
+	}
+
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
 	csec := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET"))
 	if code == "" || cid == "" || csec == "" {
-		http.Error(w, "Missing GitHub OAuth code or credentials", http.StatusBadRequest)
+		http.Error(w, "GitHub authorization code or server credentials are missing", http.StatusBadRequest)
 		return
 	}
 
@@ -227,42 +306,62 @@ func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		"client_id":     cid,
 		"client_secret": csec,
 		"code":          code,
+		"redirect_uri":  githubOAuthRedirectURI(r),
 	})
-	req, _ := http.NewRequest(http.MethodPost, "https://github.com/login/oauth/access_token", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "https://github.com/login/oauth/access_token", bytes.NewReader(payload))
+	if err != nil {
+		http.Error(w, "Could not create GitHub token request", http.StatusInternalServerError)
+		return
+	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{Timeout: 12 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		http.Error(w, "GitHub OAuth exchange failed: "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "GitHub OAuth exchange failed", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode != http.StatusOK {
+		http.Error(w, "GitHub rejected the OAuth token exchange", http.StatusBadGateway)
+		return
+	}
 	var tokRes struct {
 		AccessToken string `json:"access_token"`
-		Error       string `json:"error"`
 	}
-	_ = json.Unmarshal(raw, &tokRes)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&tokRes); err != nil {
+		http.Error(w, "GitHub returned an invalid token response", http.StatusBadGateway)
+		return
+	}
 	if tokRes.AccessToken == "" {
-		http.Error(w, "GitHub OAuth failed: "+tokRes.Error, http.StatusUnauthorized)
+		http.Error(w, "GitHub OAuth token response did not contain an access token", http.StatusUnauthorized)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(githubOAuthTokenFile), 0o700); err != nil {
+		http.Error(w, "Could not create GitHub credential storage", http.StatusInternalServerError)
+		return
+	}
+	if err := os.WriteFile(githubOAuthTokenFile, []byte(tokRes.AccessToken), 0o600); err != nil {
+		http.Error(w, "Could not save GitHub authorization", http.StatusInternalServerError)
+		return
+	}
+	if err := os.Chmod(githubOAuthTokenFile, 0o600); err != nil {
+		http.Error(w, "Could not secure GitHub authorization storage", http.StatusInternalServerError)
 		return
 	}
 
-	_ = os.WriteFile(githubTokenFile, []byte(tokRes.AccessToken), 0o600)
 	mu.Lock()
+	oldConfig := appState.GitHub
 	appState.GitHub.TokenSet = true
 	appState.GitHub.AutoWebhook = true
-	_ = saveStateLocked()
+	if err := saveStateLocked(); err != nil {
+		appState.GitHub = oldConfig
+		mu.Unlock()
+		http.Error(w, "Could not save GitHub integration settings", http.StatusInternalServerError)
+		return
+	}
 	mu.Unlock()
-
-	setSessionCookie(w, r, SessionClaims{
-		UserID:   "github",
-		Email:    "github",
-		TenantID: "default",
-		Role:     "owner",
-	})
-	http.Redirect(w, r, "/", http.StatusFound)
+	redirectGitHubOAuthResult(w, r, "connected")
 }
 
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {

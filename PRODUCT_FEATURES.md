@@ -69,7 +69,9 @@ NanoVercel manages application lifecycles via `systemd` and Caddy (`deployer.go`
 - **Web Terminal (`terminal.go`)**:
   - `POST /api/terminal/exec`: Execute authenticated shell commands from the dashboard.
 - **GitHub Integration (`github_auto.go`)**:
-  - `GET/POST /api/github/config`: Configure GitHub token and repository automation settings.
+  - `GET/POST /api/github/config`: Report connection status and manage repository automation settings.
+  - `GET /api/auth/github` and `GET /api/auth/github/callback`: Start browser-based GitHub OAuth, validate the callback state, and store the resulting repository access token server-side.
+  - Requires `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`; `GITHUB_OAUTH_REDIRECT_URL` optionally pins the callback URL.
 
 ---
 

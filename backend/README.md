@@ -90,3 +90,8 @@ Environment variables (`/etc/systemd/system/nanovercel.service`):
 - `NANOVERCEL_PASSWORD` (admin dashboard password)
 - `NANOVERCEL_STATE` (default `/var/lib/nanovercel/state.json`)
 - `NANOVERCEL_WEB_DIR` (default `frontend/dist` next to the executable)
+- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (GitHub browser connection)
+- `GITHUB_OAUTH_REDIRECT_URL` (optional; explicitly sets the GitHub OAuth callback URL)
+- `NANOVERCEL_GITHUB_OAUTH_TOKEN_FILE` (optional; OAuth credential file path)
+
+To enable GitHub browser authorization, create a GitHub OAuth App and set its callback URL to `https://<your-domain>/api/auth/github/callback`. Configure the app's client ID and secret in the NanoVercel service environment, then restart the service. In Settings, use **Continue with GitHub** to grant repository access without pasting a personal access token into the dashboard. The OAuth credential takes precedence over `GITHUB_TOKEN` and any legacy token file.

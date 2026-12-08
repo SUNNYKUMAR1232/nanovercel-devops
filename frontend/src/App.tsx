@@ -131,7 +131,8 @@ const App: React.FC = () => {
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [githubOpen, setGithubOpen] = useState(false);
+  const [githubStatus, setGitHubStatus] = useState<{ tokenSet: boolean; oauthConfigured: boolean } | null>(null);
+  const [githubStatusError, setGitHubStatusError] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
 
   const [logsOpen, setLogsOpen] = useState(false);
@@ -140,7 +141,6 @@ const App: React.FC = () => {
   const [logsLoading, setLogsLoading] = useState(false);
 
   const [createForm] = Form.useForm();
-  const [githubForm] = Form.useForm();
   const [aiKeyForm] = Form.useForm();
 
   const [aiModels, setAiModels] = useState<string[]>(['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
@@ -221,6 +221,42 @@ const App: React.FC = () => {
     const onHashChange = () => setActiveKey(getTabFromHash());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    const loadGitHubStatus = async () => {
+      try {
+        const res = await fetch('/api/github/config');
+        if (!res.ok) throw new Error(`GitHub config request failed (HTTP ${res.status})`);
+        const data = await res.json() as {
+          github?: { tokenSet?: boolean };
+          oauthConfigured?: boolean;
+        };
+        if (!disposed) {
+          setGitHubStatus({
+            tokenSet: Boolean(data.github?.tokenSet),
+            oauthConfigured: Boolean(data.oauthConfigured),
+          });
+          setGitHubStatusError(null);
+        }
+      } catch (error) {
+        console.error('Failed to load GitHub connection status', error);
+        if (!disposed) setGitHubStatusError('Unable to load GitHub connection status. Refresh the page to try again.');
+      }
+    };
+    void loadGitHubStatus();
+
+    const githubResult = new URLSearchParams(window.location.search).get('github');
+    if (githubResult === 'connected') message.success('GitHub connected');
+    if (githubResult === 'denied') message.warning('GitHub authorization was cancelled');
+    if (githubResult) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+    }
+
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -366,24 +402,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleConnectGithub = async (values: { token: string }) => {
-    try {
-      const res = await fetch('/api/github/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      if (res.ok) {
-        message.success('GitHub connected');
-        setGithubOpen(false);
-        githubForm.resetFields();
-      } else {
-        message.error('Failed to connect GitHub');
-      }
-    } catch {
-      message.error('GitHub connection failed');
-    }
-  };
+  const startGitHubOAuth = () => window.location.assign('/api/auth/github');
 
   const openProjectLogs = async (project: Project) => {
     setLogsProject(project);
@@ -507,10 +526,11 @@ const App: React.FC = () => {
               </Button>
               <Button
                 icon={<GithubOutlined />}
-                onClick={() => setGithubOpen(true)}
-                title="Connect GitHub"
+                onClick={startGitHubOAuth}
+                disabled={!githubStatus?.oauthConfigured}
+                title={githubStatus?.tokenSet ? 'Reconnect GitHub' : 'Connect GitHub'}
               >
-                {!isMobile && 'Connect GitHub'}
+                {!isMobile && (githubStatus?.tokenSet ? 'Reconnect GitHub' : 'Connect GitHub')}
               </Button>
               <Button
                 icon={<ReloadOutlined />}
@@ -682,13 +702,31 @@ const App: React.FC = () => {
                             </Space>
                           </Form>
                         </Card>
-                        <Card title="GitHub Personal Access Token">
-                          <Form layout="vertical" onFinish={handleConnectGithub}>
-                            <Form.Item name="token" label="GitHub Token" rules={[{ required: true }]}>
-                              <Input.Password placeholder="ghp_..." />
-                            </Form.Item>
-                            <Button type="primary" htmlType="submit">Save GitHub Token</Button>
-                          </Form>
+                        <Card title="GitHub Account">
+                          <Space direction="vertical" size="middle">
+                            <Text type="secondary">
+                              {githubStatus?.tokenSet
+                                ? 'GitHub is connected. Reconnect to authorize a different account.'
+                                : 'Connect your GitHub account in the browser to access repositories and configure deployment webhooks.'}
+                            </Text>
+                            <Text type="secondary">
+                              NanoVercel requests repository access and permission to manage deployment webhooks.
+                            </Text>
+                            <Button
+                              type="primary"
+                              icon={<GithubOutlined />}
+                              onClick={startGitHubOAuth}
+                              disabled={!githubStatus?.oauthConfigured}
+                            >
+                              {githubStatus?.tokenSet ? 'Reconnect with GitHub' : 'Continue with GitHub'}
+                            </Button>
+                            {githubStatus && !githubStatus.oauthConfigured && (
+                              <Text type="secondary">
+                                Configure GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET on the server to enable browser sign-in.
+                              </Text>
+                            )}
+                            {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
+                          </Space>
                         </Card>
                       </Space>
                     ),
@@ -754,24 +792,6 @@ const App: React.FC = () => {
           </Form.Item>
           <Form.Item name="domain" label="Domain (optional, for Caddy HTTPS)">
             <Input placeholder="app.example.com" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        title="Connect GitHub"
-        open={githubOpen}
-        onCancel={() => setGithubOpen(false)}
-        onOk={() => githubForm.submit()}
-        okText="Save Token"
-      >
-        <Form form={githubForm} layout="vertical" onFinish={handleConnectGithub}>
-          <Form.Item
-            name="token"
-            label="GitHub Personal Access Token"
-            rules={[{ required: true, message: 'GitHub token is required' }]}
-          >
-            <Input.Password placeholder="ghp_..." />
           </Form.Item>
         </Form>
       </Modal>
