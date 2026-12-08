@@ -631,56 +631,6 @@ func authenticateMachineToken(token string) (Machine, bool) {
 	return Machine{}, false
 }
 
-func handleMachineGitHubToken(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	var body struct {
-		Token     string `json:"token"`
-		ProjectID string `json:"projectId"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
-		return
-	}
-	machine, ok := authenticateMachineToken(body.Token)
-	if !ok {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid machine token"})
-		return
-	}
-
-	var project *Project
-	mu.RLock()
-	for i := range appState.Projects {
-		if appState.Projects[i].ID == strings.TrimSpace(body.ProjectID) &&
-			appState.Projects[i].TenantID == machine.TenantID {
-			cp := appState.Projects[i]
-			project = &cp
-			break
-		}
-	}
-	mu.RUnlock()
-	if project == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project is unavailable to this machine"})
-		return
-	}
-
-	owner, repository, isGitHubRepo := parseGitHubOwnerRepo(project.RepoURL)
-	if !isGitHubRepo || !strings.HasPrefix(strings.TrimSpace(project.RepoURL), "https://github.com/") ||
-		!githubAppConfigured() || githubInstallationID() <= 0 {
-		writeJSON(w, http.StatusOK, map[string]string{"token": ""})
-		return
-	}
-	token, err := githubInstallationTokenForRepository(r.Context(), owner, repository)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Could not obtain a GitHub installation token"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"token": token})
-}
-
 func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
