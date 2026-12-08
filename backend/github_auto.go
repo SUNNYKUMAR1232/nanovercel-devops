@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 )
 
 var githubTokenFile = envOr("NANOVERCEL_GITHUB_TOKEN_FILE", "/var/lib/nanovercel/github_token")
+var githubAPIBaseURL = "https://api.github.com"
 
 func defaultGitHubConfig() GitHubConfig {
 	return GitHubConfig{AutoWebhook: true}
@@ -31,6 +33,32 @@ func readGitHubToken() string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+func validateGitHubToken(ctx context.Context, token string) (int, error) {
+	if strings.TrimSpace(token) == "" {
+		return http.StatusBadRequest, fmt.Errorf("GitHub token is required")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(githubAPIBaseURL, "/")+"/user", nil)
+	if err != nil {
+		return http.StatusInternalServerError, fmt.Errorf("could not validate GitHub token")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+
+	client := &http.Client{Timeout: 12 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return http.StatusBadGateway, fmt.Errorf("could not reach GitHub to validate token")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return http.StatusUnauthorized, fmt.Errorf("GitHub rejected the token")
+	}
+	if resp.StatusCode >= 300 {
+		return http.StatusBadGateway, fmt.Errorf("GitHub token validation failed (HTTP %d)", resp.StatusCode)
+	}
+	return http.StatusOK, nil
 }
 
 func parseGitHubOwnerRepo(repoURL string) (string, string, bool) {
@@ -161,6 +189,10 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if t := strings.TrimSpace(body.Token); t != "" {
+			if status, err := validateGitHubToken(r.Context(), t); err != nil {
+				writeJSON(w, status, map[string]string{"error": err.Error()})
+				return
+			}
 			if err := os.WriteFile(githubTokenFile, []byte(t), 0o600); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
@@ -275,7 +307,8 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "GitHub not connected yet. Sign in with GitHub or add your token in Connect GitHub."})
 		return
 	}
-	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member", nil)
+	reposURL := strings.TrimRight(githubAPIBaseURL, "/") + "/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member"
+	req, _ := http.NewRequest(http.MethodGet, reposURL, nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	client := &http.Client{Timeout: 12 * time.Second}
@@ -286,6 +319,10 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "GitHub rejected the saved token"})
+		return
+	}
 	if resp.StatusCode >= 300 {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("GitHub API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))})
 		return

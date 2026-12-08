@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Layout,
   Menu,
@@ -99,6 +99,13 @@ const pageTitles: Record<string, string> = {
   ai: 'AI Deploy Assistant',
 };
 
+type GitHubRepository = {
+  full_name: string;
+  clone_url: string;
+  default_branch: string;
+  private: boolean;
+};
+
 const VALID_TABS = new Set(['overview', 'projects', 'history', 'trash', 'terminal', 'settings']);
 
 const getTabFromHash = (): string => {
@@ -132,6 +139,11 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
+  const [githubConnected, setGithubConnected] = useState<boolean | null>(null);
+  const [githubStatusError, setGithubStatusError] = useState<string | null>(null);
+  const [githubRepos, setGithubRepos] = useState<GitHubRepository[]>([]);
+  const [githubReposLoading, setGithubReposLoading] = useState(false);
+  const [githubReposError, setGithubReposError] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
 
   const [logsOpen, setLogsOpen] = useState(false);
@@ -207,6 +219,65 @@ const App: React.FC = () => {
       setLoading(false);
     }
   };
+
+  const loadGitHubStatus = useCallback(async (): Promise<boolean> => {
+    const response = await fetch('/api/github/config');
+    const data = await response.json() as {
+      error?: string;
+      github?: { tokenSet?: boolean };
+    };
+    if (!response.ok) {
+      throw new Error(data.error || `GitHub status request failed (HTTP ${response.status})`);
+    }
+    if (!data.github) {
+      throw new Error('GitHub status response was invalid');
+    }
+    const connected = Boolean(data.github?.tokenSet);
+    setGithubConnected(connected);
+    setGithubStatusError(null);
+    return connected;
+  }, []);
+
+  const loadGitHubRepos = useCallback(async (): Promise<GitHubRepository[] | null> => {
+    setGithubReposLoading(true);
+    setGithubReposError(null);
+    try {
+      const response = await fetch('/api/github/repos');
+      const data = await response.json() as {
+        error?: string;
+        repos?: GitHubRepository[];
+      };
+      if (!response.ok) {
+        if (response.status === 401) {
+          setGithubConnected(false);
+          setGithubStatusError(data.error || 'GitHub rejected the saved token. Connect again.');
+        }
+        throw new Error(data.error || `GitHub repository request failed (HTTP ${response.status})`);
+      }
+      if (!Array.isArray(data.repos)) {
+        throw new Error('GitHub returned an invalid repository response');
+      }
+      const repositories = data.repos;
+      setGithubRepos(repositories);
+      return repositories;
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Could not load GitHub repositories';
+      setGithubReposError(errorMessage);
+      message.error(errorMessage);
+      return null;
+    } finally {
+      setGithubReposLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadGitHubStatus()
+      .then((connected) => connected ? loadGitHubRepos() : null)
+      .catch((error) => {
+        const errorMessage = error instanceof Error ? error.message : 'Could not load GitHub connection status';
+        setGithubStatusError(errorMessage);
+      });
+  }, [loadGitHubRepos, loadGitHubStatus]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -366,22 +437,32 @@ const App: React.FC = () => {
     }
   };
 
-  const handleConnectGithub = async (values: { token: string }) => {
+  const handleConnectGithub = async (values: { token?: string }) => {
     try {
       const res = await fetch('/api/github/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
       });
-      if (res.ok) {
-        message.success('GitHub connected');
-        setGithubOpen(false);
-        githubForm.resetFields();
-      } else {
-        message.error('Failed to connect GitHub');
+      const data = await res.json() as {
+        error?: string;
+        github?: { tokenSet?: boolean };
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `GitHub connection failed (HTTP ${res.status})`);
       }
-    } catch {
-      message.error('GitHub connection failed');
+      if (!data.github?.tokenSet) {
+        throw new Error('GitHub did not confirm a saved token');
+      }
+      setGithubConnected(true);
+      setGithubStatusError(null);
+      setGithubOpen(false);
+      githubForm.resetFields();
+      message.success('GitHub connected');
+      setCreateOpen(true);
+      await loadGitHubRepos();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'GitHub connection failed');
     }
   };
 
@@ -508,9 +589,9 @@ const App: React.FC = () => {
               <Button
                 icon={<GithubOutlined />}
                 onClick={() => setGithubOpen(true)}
-                title="Connect GitHub"
+                title={githubConnected ? 'GitHub Connected' : 'Connect GitHub'}
               >
-                {!isMobile && 'Connect GitHub'}
+                {!isMobile && (githubConnected ? 'GitHub Connected' : 'Connect GitHub')}
               </Button>
               <Button
                 icon={<ReloadOutlined />}
@@ -682,12 +763,35 @@ const App: React.FC = () => {
                             </Space>
                           </Form>
                         </Card>
-                        <Card title="GitHub Personal Access Token">
+                        <Card
+                          title={
+                            <Space>
+                              <span>GitHub Personal Access Token</span>
+                              {githubConnected && <Tag color="success">Connected</Tag>}
+                            </Space>
+                          }
+                        >
+                          {githubStatusError && (
+                            <Text type="danger" style={{ display: 'block', marginBottom: 12 }}>
+                              {githubStatusError}
+                            </Text>
+                          )}
+                          {githubConnected && (
+                            <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+                              Repositories are fetched automatically when you connect.
+                            </Text>
+                          )}
                           <Form layout="vertical" onFinish={handleConnectGithub}>
-                            <Form.Item name="token" label="GitHub Token" rules={[{ required: true }]}>
-                              <Input.Password placeholder="ghp_..." />
+                            <Form.Item
+                              name="token"
+                              label="GitHub Token"
+                              rules={githubConnected ? [] : [{ required: true, message: 'GitHub token is required' }]}
+                            >
+                              <Input.Password placeholder={githubConnected ? 'Leave blank to keep the current token' : 'github_pat_...'} />
                             </Form.Item>
-                            <Button type="primary" htmlType="submit">Save GitHub Token</Button>
+                            <Button type="primary" htmlType="submit">
+                              {githubConnected ? 'Update GitHub Token' : 'Save GitHub Token'}
+                            </Button>
                           </Form>
                         </Card>
                       </Space>
@@ -746,6 +850,47 @@ const App: React.FC = () => {
           <Form.Item name="name" label="Project Name" rules={[{ required: true, message: 'Project name is required' }]}>
             <Input placeholder="my-app" />
           </Form.Item>
+          {githubConnected && (
+            <Space direction="vertical" size="small" style={{ display: 'flex', marginBottom: 16 }}>
+              <Text strong>Choose a repository from your GitHub account</Text>
+              <Select
+                showSearch
+                allowClear
+                loading={githubReposLoading}
+                placeholder="Select a GitHub repository"
+                optionFilterProp="label"
+                options={githubRepos.map((repo) => ({
+                  value: repo.clone_url,
+                  label: `${repo.full_name}${repo.private ? ' (private)' : ''}`,
+                }))}
+                onChange={(repoUrl) => {
+                  const repository = githubRepos.find((repo) => repo.clone_url === repoUrl);
+                  if (repository) {
+                    createForm.setFieldsValue({
+                      name: repository.full_name.split('/').pop() || repository.full_name,
+                      repo_url: repository.clone_url,
+                      branch: repository.default_branch || 'main',
+                    });
+                  } else {
+                    createForm.setFieldValue('repo_url', undefined);
+                  }
+                }}
+              />
+              <Space>
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => void loadGitHubRepos()}
+                  loading={githubReposLoading}
+                >
+                  Refresh repositories
+                </Button>
+                {githubReposError && <Text type="danger">{githubReposError}</Text>}
+                {!githubReposLoading && !githubReposError && githubRepos.length === 0 && (
+                  <Text type="secondary">No repositories found for this token.</Text>
+                )}
+              </Space>
+            </Space>
+          )}
           <Form.Item name="repo_url" label="GitHub / Git Repository URL" rules={[{ required: true, message: 'Repository URL is required' }]}>
             <Input placeholder="https://github.com/user/repo.git" />
           </Form.Item>
@@ -759,19 +904,28 @@ const App: React.FC = () => {
       </Modal>
 
       <Modal
-        title="Connect GitHub"
+        title={githubConnected ? 'GitHub Connected' : 'Connect GitHub'}
         open={githubOpen}
         onCancel={() => setGithubOpen(false)}
         onOk={() => githubForm.submit()}
-        okText="Save Token"
+        okText={githubConnected ? 'Update Token' : 'Save Token'}
       >
+        {githubConnected && !githubReposError && (
+          <Text type="success" style={{ display: 'block', marginBottom: 16 }}>
+            {githubReposLoading
+              ? 'Connected. Loading repositories...'
+              : `Connected. ${githubRepos.length} repositories loaded and ready to select.`}
+          </Text>
+        )}
+        {githubReposError && <Text type="danger">{githubReposError}</Text>}
+        {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
         <Form form={githubForm} layout="vertical" onFinish={handleConnectGithub}>
           <Form.Item
             name="token"
             label="GitHub Personal Access Token"
-            rules={[{ required: true, message: 'GitHub token is required' }]}
+            rules={githubConnected ? [] : [{ required: true, message: 'GitHub token is required' }]}
           >
-            <Input.Password placeholder="ghp_..." />
+            <Input.Password placeholder={githubConnected ? 'Leave blank to keep the current token' : 'github_pat_...'} />
           </Form.Item>
         </Form>
       </Modal>
