@@ -32,7 +32,6 @@ import {
   CodeOutlined,
   HistoryOutlined,
   CloseOutlined,
-  RocketOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
