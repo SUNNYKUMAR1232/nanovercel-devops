@@ -95,6 +95,7 @@ const lightTheme = {
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects',
+  resources: 'Machine Resources',
   history: 'Deployment History',
   trash: 'Trash',
   terminal: 'Terminal',
@@ -109,7 +110,7 @@ type GitHubRepository = {
   private: boolean;
 };
 
-const VALID_TABS = new Set(['overview', 'projects', 'history', 'trash', 'terminal', 'settings']);
+const VALID_TABS = new Set(['overview', 'projects', 'resources', 'history', 'trash', 'terminal', 'settings']);
 
 const getTabFromHash = (): string => {
   if (typeof window === 'undefined') return 'overview';
