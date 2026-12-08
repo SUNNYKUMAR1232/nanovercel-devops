@@ -507,6 +507,11 @@ const App: React.FC = () => {
 
   return (
     <ConfigProvider theme={isDark ? darkTheme : lightTheme}>
+      {loading && (
+        <div className="nv-top-loader" aria-label="Loading">
+          <div className="nv-top-loader-bar" />
+        </div>
+      )}
       <Layout style={{ minHeight: '100vh' }}>
         {!isMobile && (
           <Sider

@@ -960,3 +960,27 @@ body {
 .nv-deploy-step-done {
   border-color: rgba(34, 197, 94, 0.35) !important;
 }
+
+/* Sleek Top API Progress Bar */
+@keyframes nv-loader-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.nv-top-loader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 2000;
+  overflow: hidden;
+  background: rgba(37, 99, 235, 0.15);
+}
+
+.nv-top-loader-bar {
+  width: 35%;
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #4f46e5, #06b6d4);
+  animation: nv-loader-slide 1s ease-in-out infinite;
+}
