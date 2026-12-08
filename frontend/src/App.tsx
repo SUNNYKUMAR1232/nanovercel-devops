@@ -661,13 +661,7 @@ const App: React.FC = () => {
               />
             )}
             {activeKey === 'resources' && (
-              <Card
-                extra={
-                  <Button size="small" icon={<SafetyCertificateOutlined />} onClick={() => setActiveKey('settings')}>
-                    Manage Secrets
-                  </Button>
-                }
-              >
+              <Card>
                 <Space direction="vertical" size="small" style={{ width: '100%' }}>
                   {[
                     {
