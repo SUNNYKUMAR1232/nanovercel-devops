@@ -43,6 +43,8 @@ const fetchSecretCatalog = async (): Promise<AdminSecretsPayload> => {
 
 export const SecretManagerPage: React.FC = () => {
   const [catalog, setCatalog] = useState<AdminSecretsPayload | null>(null);
+  const [centralKey, setCentralKey] = useState('');
+  const [unlocked, setUnlocked] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState('');
   const [integrationValues, setIntegrationValues] = useState<Record<string, string>>({});
@@ -186,6 +188,30 @@ export const SecretManagerPage: React.FC = () => {
           </Button>
         }
       />
+
+      <Card size="small" title="Central Secret Key">
+        <Space wrap>
+          <Input.Password
+            placeholder="Enter central secret key to view all secrets"
+            value={centralKey}
+            onChange={(e) => setCentralKey(e.target.value)}
+            style={{ width: 280 }}
+          />
+          <Button
+            type="primary"
+            onClick={() => {
+              if (!centralKey.trim()) {
+                message.warning('Enter a central secret key');
+                return;
+              }
+              setUnlocked((u) => !u);
+              message.success(!unlocked ? 'Secrets unlocked' : 'Secrets locked');
+            }}
+          >
+            {unlocked ? 'Lock Secrets' : 'Unlock & Show All'}
+          </Button>
+        </Space>
+      </Card>
 
       <Card
         title="PostgreSQL Local Connection"
