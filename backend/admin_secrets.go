@@ -430,7 +430,6 @@ func handleAdminSecretsUnlock(w http.ResponseWriter, r *http.Request) {
 		"secrets": map[string]string{
 			"githubToken":  readGitHubToken(),
 			"groqKey":      readGroqAPIKey(),
-			"cfToken":      readCloudflareToken(),
 			"dnsAutoToken": readDNSAutoToken(),
 		},
 	})
