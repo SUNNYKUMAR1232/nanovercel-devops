@@ -45,6 +45,7 @@ export const SecretManagerPage: React.FC = () => {
   const [catalog, setCatalog] = useState<AdminSecretsPayload | null>(null);
   const [centralKey, setCentralKey] = useState('');
   const [unlocked, setUnlocked] = useState(false);
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState('');
   const [integrationValues, setIntegrationValues] = useState<Record<string, string>>({});
@@ -199,18 +200,48 @@ export const SecretManagerPage: React.FC = () => {
           />
           <Button
             type="primary"
-            onClick={() => {
+            onClick={async () => {
+              if (unlocked) {
+                setUnlocked(false);
+                setRevealedSecrets({});
+                message.success('Secrets locked');
+                return;
+              }
               if (!centralKey.trim()) {
                 message.warning('Enter a central secret key');
                 return;
               }
-              setUnlocked((u) => !u);
-              message.success(!unlocked ? 'Secrets unlocked' : 'Secrets locked');
+              try {
+                const res = await fetch('/api/admin/secrets/unlock', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ key: centralKey.trim() }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok && data.unlocked) {
+                  setUnlocked(true);
+                  setRevealedSecrets(data.secrets || {});
+                  message.success('Secrets unlocked');
+                } else {
+                  message.error(data.error || 'Invalid central secret key');
+                }
+              } catch {
+                message.error('Failed to unlock secrets');
+              }
             }}
           >
             {unlocked ? 'Lock Secrets' : 'Unlock & Show All'}
           </Button>
         </Space>
+        {unlocked && (
+          <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 12 }}>
+            {Object.entries(revealedSecrets).map(([k, v]) => (
+              <Text key={k}>
+                <strong>{k}:</strong> <Text copyable>{v || '(empty)'}</Text>
+              </Text>
+            ))}
+          </Space>
+        )}
       </Card>
 
       <Card

@@ -33,6 +33,7 @@ import {
   HistoryOutlined,
   CloseOutlined,
   SafetyCertificateOutlined,
+  DatabaseOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -94,6 +95,7 @@ const lightTheme = {
 const pageTitles: Record<string, string> = {
   overview: 'System Overview',
   projects: 'Projects',
+  resources: 'Machine Resources',
   history: 'Deployment History',
   trash: 'Trash',
   terminal: 'Terminal',
@@ -108,7 +110,7 @@ type GitHubRepository = {
   private: boolean;
 };
 
-const VALID_TABS = new Set(['overview', 'projects', 'history', 'trash', 'terminal', 'settings']);
+const VALID_TABS = new Set(['overview', 'projects', 'resources', 'history', 'trash', 'terminal', 'settings']);
 
 const getTabFromHash = (): string => {
   if (typeof window === 'undefined') return 'overview';
@@ -499,6 +501,7 @@ const App: React.FC = () => {
   const navItems = [
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
     { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
+    { key: 'resources', icon: <DatabaseOutlined />, label: 'Resources' },
     { key: 'history', icon: <HistoryOutlined />, label: 'History' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
     { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
@@ -507,6 +510,11 @@ const App: React.FC = () => {
 
   return (
     <ConfigProvider theme={isDark ? darkTheme : lightTheme}>
+      {loading && (
+        <div className="nv-top-loader" aria-label="Loading">
+          <div className="nv-top-loader-bar" />
+        </div>
+      )}
       <Layout style={{ minHeight: '100vh' }}>
         {!isMobile && (
           <Sider
@@ -651,6 +659,35 @@ const App: React.FC = () => {
                 onUpdateProject={handleUpdateProject}
                 mode="projects"
               />
+            )}
+            {activeKey === 'resources' && (
+              <Space direction="vertical" size="large" style={{ width: '100%' }}>
+                <Card
+                  title="Databases & Core Services"
+                  extra={
+                    <Button size="small" icon={<SafetyCertificateOutlined />} onClick={() => setActiveKey('settings')}>
+                      Manage Secrets
+                    </Button>
+                  }
+                >
+                  <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                    <Space wrap>
+                      <Tag color={metricsPayload.metrics?.postgresUp !== false ? 'green' : 'red'}>
+                        PostgreSQL {metricsPayload.metrics?.postgresUp !== false ? 'UP' : 'DOWN'}
+                      </Tag>
+                      <Tag color={metricsPayload.metrics?.caddyUp !== false ? 'green' : 'red'}>
+                        Caddy {metricsPayload.metrics?.caddyUp !== false ? 'UP' : 'DOWN'}
+                      </Tag>
+                      <Tag color="blue">Control Plane UP</Tag>
+                    </Space>
+                    <Text>
+                      <strong>PostgreSQL URL:</strong>{' '}
+                      <Text copyable>postgresql://postgres@127.0.0.1:5432/postgres</Text>
+                    </Text>
+                  </Space>
+                </Card>
+                <SecretManagerPage />
+              </Space>
             )}
             {activeKey === 'history' && (
               <ProjectsPage
