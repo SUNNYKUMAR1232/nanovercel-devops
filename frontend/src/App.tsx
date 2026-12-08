@@ -99,16 +99,6 @@ const pageTitles: Record<string, string> = {
   ai: 'AI Deploy Assistant',
 };
 
-const pageIcons: Record<string, React.ReactNode> = {
-  overview: <DashboardOutlined />,
-  projects: <ProjectOutlined />,
-  history: <HistoryOutlined />,
-  trash: <DeleteOutlined />,
-  terminal: <CodeOutlined />,
-  settings: <SettingOutlined />,
-  ai: <RobotOutlined />,
-};
-
 type GitHubRepository = {
   full_name: string;
   clone_url: string;
