@@ -894,3 +894,21 @@ body {
   background: rgba(148, 163, 184, 0.3);
   border-radius: 999px;
 }
+
+[data-theme='light'] .nv-deploy-summary {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+[data-theme='light'] .nv-deploy-summary * {
+  color: #0f172a !important;
+}
+
+[data-theme='light'] .nv-deploy-step-title {
+  color: #0f172a !important;
+}
+
+[data-theme='light'] .nv-deploy-step-description {
+  color: #475569 !important;
+}

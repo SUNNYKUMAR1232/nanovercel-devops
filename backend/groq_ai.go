@@ -22,7 +22,7 @@ func defaultGroqAIConfig() GroqAIConfig {
 
 func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 	p := strings.ToLower(strings.TrimSpace(cfg.Provider))
-	if p != "openai" && p != "anthropic" && p != "groq" {
+	if p != "openai" && p != "anthropic" && p != "groq" && p != "apinex" {
 		p = "opencode"
 	}
 	cfg.Provider = p
@@ -34,6 +34,8 @@ func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 			cfg.Model = "claude-sonnet-4-5"
 		case "groq":
 			cfg.Model = "llama-3.3-70b-versatile"
+		case "apinex":
+			cfg.Model = "free/glm-5.3-flash"
 		default:
 			cfg.Model = "deepseek-v4.1-flash-free"
 		}
@@ -282,6 +284,8 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 		endpoint = "https://api.openai.com/v1/chat/completions"
 	} else if provider == "opencode" {
 		endpoint = "https://opencode.ai/inference/openai/v1/chat/completions"
+	} else if provider == "apinex" {
+		endpoint = "https://api.apinex.bond/v1/chat/completions"
 	}
 
 	var raw []byte
@@ -663,6 +667,7 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 
 	defaultModels := map[string][]string{
 		"groq":      {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"},
+		"apinex":    {"free/glm-5.3-flash"},
 		"opencode":  {"deepseek-v4.1-flash-free", "kimi-k3", "mimo-v2.6-flash-free", "claude-sonnet-4-5", "gpt-5"},
 		"openai":    {"gpt-4o", "gpt-4o-mini", "o3-mini"},
 		"anthropic": {"claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"},
@@ -700,6 +705,8 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 		url = "https://api.openai.com/v1/models"
 	} else if provider == "opencode" {
 		url = "https://opencode.ai/inference/openai/v1/models"
+	} else if provider == "apinex" {
+		url = "https://api.apinex.bond/v1/models"
 	}
 	req, _ := http.NewRequest(http.MethodGet, url, nil)
 	req.Header.Set("Authorization", "Bearer "+apiKey)

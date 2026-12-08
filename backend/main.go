@@ -776,6 +776,7 @@ func main() {
 			} else {
 				p.TenantID = "default"
 			}
+			p.OwnerUserID = claims.UserID
 			if p.MachineID != "" {
 				machineFound := false
 				for _, machine := range appState.Machines {
