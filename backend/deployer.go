@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -31,6 +33,11 @@ var (
 	projectLocks   = map[string]*sync.Mutex{}
 
 	caddyMu sync.Mutex
+)
+
+var (
+	startPortFlagPattern = regexp.MustCompile(`(^|\s)(--port|-p)(=|\s+)([0-9]+)(\s|[;&|]|$)`)
+	startPortEnvPattern  = regexp.MustCompile(`(^|\s)PORT=([0-9]+)(\s|$)`)
 )
 
 func newDepStream() *depStream {
@@ -507,24 +514,7 @@ func syncSystemdUnit(p Project) error {
 		return err
 	}
 
-	unit := fmt.Sprintf(`[Unit]
-Description=NanoVercel App: %s
-After=network.target postgresql.service
-
-[Service]
-Type=simple
-User=ubuntu
-WorkingDirectory=%s
-Environment=PORT=%d
-Environment=NODE_ENV=production
-EnvironmentFile=-%s/.env
-ExecStart=/bin/bash -lc '%s'
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-`, p.Name, workDir, p.Port, workDir, p.StartCmd)
+	unit := renderSystemdUnit(p, workDir)
 
 	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
 		return err
@@ -536,6 +526,27 @@ WantedBy=multi-user.target
 		return fmt.Errorf("enable: %w (%s)", err, string(out))
 	}
 	return nil
+}
+
+func renderSystemdUnit(p Project, workDir string) string {
+	return fmt.Sprintf(`[Unit]
+Description=NanoVercel App: %s
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=%s
+EnvironmentFile=-%s/.env
+Environment=PORT=%d
+Environment=NODE_ENV=production
+ExecStart=/bin/bash -lc 'export PORT=%d NODE_ENV=production; exec %s'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+`, p.Name, workDir, workDir, p.Port, p.Port, p.StartCmd)
 }
 
 func writeCaddySecurityGuards(sb *strings.Builder, indent string, sec SecurityConfig, isTLS bool) {
@@ -774,6 +785,12 @@ func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
 		time.Sleep(500 * time.Millisecond)
 	}
 
+	if strings.Contains(strings.ToLower(lastErr), "connection refused") {
+		appendLog(fmt.Sprintf(
+			"Port diagnostic: the application is not listening on assigned port %d. Ensure its start command honors PORT and does not hardcode a different port.",
+			p.Port,
+		))
+	}
 	return fmt.Errorf("healthcheck failed after 10s (%s)", lastErr)
 }
 
@@ -883,6 +900,88 @@ func hasAnyManifest(dir string) bool {
 		fileExists(filepath.Join(dir, "index.html"))
 }
 
+func normalizeFrameworkStartPort(script string, port int) (string, bool) {
+	lowerScript := strings.ToLower(script)
+	supported := false
+	for _, marker := range []string{"next start", "next dev", "vite", "astro ", "nuxt ", "react-scripts start", "remix-serve"} {
+		if strings.Contains(lowerScript, marker) {
+			supported = true
+			break
+		}
+	}
+
+	portValue := fmt.Sprint(port)
+	normalized := startPortEnvPattern.ReplaceAllString(script, "${1}PORT="+portValue+"${3}")
+	if supported {
+		normalized = startPortFlagPattern.ReplaceAllString(normalized, "${1}${2}${3}"+portValue+"${5}")
+	}
+	return normalized, supported
+}
+
+func adaptNodePackageStartPort(proj Project, workDir string, appendLog func(string)) {
+	startCommand := strings.TrimSpace(proj.StartCmd)
+	isPackageStart := false
+	for _, command := range []string{"npm run start", "npm start", "pnpm start", "yarn start", "bun run start"} {
+		if startCommand == command || strings.HasPrefix(startCommand, command+" ") {
+			isPackageStart = true
+			break
+		}
+	}
+	if !isPackageStart {
+		return
+	}
+
+	packagePath := filepath.Join(workDir, "package.json")
+	rawPackage, err := os.ReadFile(packagePath)
+	if err != nil {
+		return
+	}
+	var manifest map[string]json.RawMessage
+	if err := json.Unmarshal(rawPackage, &manifest); err != nil {
+		appendLog("WARN: could not inspect package.json to adapt the application port")
+		return
+	}
+	var scripts map[string]json.RawMessage
+	if err := json.Unmarshal(manifest["scripts"], &scripts); err != nil {
+		return
+	}
+	var startScript string
+	if err := json.Unmarshal(scripts["start"], &startScript); err != nil || strings.TrimSpace(startScript) == "" {
+		return
+	}
+
+	normalized, supported := normalizeFrameworkStartPort(startScript, proj.Port)
+	if !supported && startPortFlagPattern.MatchString(startScript) {
+		appendLog(fmt.Sprintf(
+			"WARN: package start script specifies a fixed port; NanoVercel assigned port %d. Configure the app to honor PORT or use a supported framework start command.",
+			proj.Port,
+		))
+	}
+	if normalized == startScript {
+		return
+	}
+	scripts["start"], err = json.Marshal(normalized)
+	if err != nil {
+		appendLog("WARN: could not encode the adjusted package start script")
+		return
+	}
+	manifest["scripts"], err = json.Marshal(scripts)
+	if err != nil {
+		appendLog("WARN: could not encode package scripts")
+		return
+	}
+	updatedPackage, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		appendLog("WARN: could not encode package.json with the assigned port")
+		return
+	}
+	if err := os.WriteFile(packagePath, updatedPackage, 0o644); err != nil {
+		appendLog("WARN: could not write the adjusted package start script")
+		return
+	}
+	appendLog(fmt.Sprintf("Adjusted package start script to assigned port %d", proj.Port))
+}
+
 func autoDetectAndRepairRuntime(proj *Project, workDir *string, appendLog func(string)) {
 	if proj.RootDir == "" && !hasAnyManifest(*workDir) {
 		for _, sub := range []string{"backend", "frontend", "apps/web", "app", "server"} {
@@ -940,6 +1039,9 @@ func autoDetectAndRepairRuntime(proj *Project, workDir *string, appendLog func(s
 		}
 		_ = saveStateLocked()
 		mu.Unlock()
+	}
+	if !isStaticStack(proj.Stack) {
+		adaptNodePackageStartPort(*proj, dir, appendLog)
 	}
 }
 
