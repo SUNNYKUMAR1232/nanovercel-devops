@@ -119,17 +119,19 @@ Environment variables (`/etc/systemd/system/nanovercel.service`):
 - `NANOVERCEL_PASSWORD` (admin dashboard password)
 - `NANOVERCEL_STATE` (default `/var/lib/nanovercel/state.json`)
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (Google sign-up/sign-in)
-- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (GitHub browser connection)
-- `GITHUB_OAUTH_REDIRECT_URL` (optional; explicitly sets the GitHub OAuth callback URL)
-- `NANOVERCEL_GITHUB_OAUTH_TOKEN_FILE` (optional; OAuth credential file path)
+- `GITHUB_APP_ID` and `GITHUB_APP_SLUG` (GitHub App identity)
+- `GITHUB_APP_PRIVATE_KEY_FILE` (optional; defaults to `/var/lib/nanovercel/github_app_private_key.pem`)
+- `GITHUB_APP_WEBHOOK_SECRET` (secret configured in the GitHub App webhook settings)
 
 ### Google Sign-Up and Sign-In
 
 Create a Google OAuth 2.0 web client and add `https://<your-domain>/api/auth/google/callback` as an authorized redirect URI. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the NanoVercel systemd service environment, then restart the service. Google sign-in creates a workspace for a new verified email and links to an existing account with the same verified email.
 
-### GitHub Browser Connection
+### GitHub App Repository Access
 
-Create a GitHub OAuth App under **Settings → Developer settings → OAuth Apps**. Set its callback URL to `https://<your-domain>/api/auth/github/callback`, add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` to the NanoVercel systemd service environment, and restart the service. Set `GITHUB_OAUTH_REDIRECT_URL` to the same callback URL if the service is behind a proxy that does not forward the public host and HTTPS scheme correctly. In the dashboard, choose **Connect GitHub** and authorize NanoVercel in GitHub. Authorization requests repository access and permission to manage deployment webhooks; the server stores the resulting credential, so no personal access token needs to be pasted into NanoVercel. The OAuth credential takes precedence over `GITHUB_TOKEN` and any legacy token file after authorization.
+Create a GitHub App under **Settings → Developer settings → GitHub Apps**. Grant **Contents: Read-only** and **Metadata: Read-only** repository permissions, set its **Setup URL** to `https://<your-domain>/api/auth/github/callback`, and set the webhook URL to `https://<your-domain>/api/webhook/github-app` with the **Push** event enabled. Add `GITHUB_APP_ID` and `GITHUB_APP_SLUG` to the NanoVercel service environment, set `GITHUB_APP_WEBHOOK_SECRET` to the same webhook secret, and restart the service. Store the downloaded private key using **Secret Manager → GitHub App private key**, or set `GITHUB_APP_PRIVATE_KEY_FILE` to a protected key file.
+
+In Settings, choose **Install GitHub App** and select the repositories to grant. NanoVercel validates the installation, lists those repositories, and generates short-lived GitHub App installation credentials on the server when cloning or calling the GitHub API. No personal access token is entered or persisted.
 
 ### Admin Secret Manager
 

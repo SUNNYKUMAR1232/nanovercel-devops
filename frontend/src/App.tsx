@@ -131,8 +131,10 @@ const App: React.FC = () => {
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [githubStatus, setGitHubStatus] = useState<{ tokenSet: boolean; oauthConfigured: boolean } | null>(null);
+  const [githubStatus, setGitHubStatus] = useState<{ tokenSet: boolean; appConfigured: boolean } | null>(null);
   const [githubStatusError, setGitHubStatusError] = useState<string | null>(null);
+  const [githubRepos, setGitHubRepos] = useState<Array<{ full_name: string; clone_url: string; default_branch: string; private: boolean }>>([]);
+  const [githubReposLoading, setGitHubReposLoading] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
 
   const [logsOpen, setLogsOpen] = useState(false);
@@ -231,12 +233,12 @@ const App: React.FC = () => {
         if (!res.ok) throw new Error(`GitHub config request failed (HTTP ${res.status})`);
         const data = await res.json() as {
           github?: { tokenSet?: boolean };
-          oauthConfigured?: boolean;
+          appConfigured?: boolean;
         };
         if (!disposed) {
           setGitHubStatus({
             tokenSet: Boolean(data.github?.tokenSet),
-            oauthConfigured: Boolean(data.oauthConfigured),
+            appConfigured: Boolean(data.appConfigured),
           });
           setGitHubStatusError(null);
         }
@@ -402,7 +404,22 @@ const App: React.FC = () => {
     }
   };
 
-  const startGitHubOAuth = () => window.location.assign('/api/auth/github');
+  const startGitHubAppInstall = () => window.location.assign('/api/auth/github');
+
+  const loadGitHubRepos = async () => {
+    setGitHubReposLoading(true);
+    try {
+      const res = await fetch('/api/github/repos');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `GitHub repositories request failed (HTTP ${res.status})`);
+      setGitHubRepos(Array.isArray(data.repos) ? data.repos : []);
+    } catch (error) {
+      console.error('Failed to load installed GitHub repositories', error);
+      message.error(error instanceof Error ? error.message : 'Failed to load GitHub repositories');
+    } finally {
+      setGitHubReposLoading(false);
+    }
+  };
 
   const openProjectLogs = async (project: Project) => {
     setLogsProject(project);
@@ -526,11 +543,11 @@ const App: React.FC = () => {
               </Button>
               <Button
                 icon={<GithubOutlined />}
-                onClick={startGitHubOAuth}
-                disabled={!githubStatus?.oauthConfigured}
-                title={githubStatus?.tokenSet ? 'Reconnect GitHub' : 'Connect GitHub'}
+                onClick={startGitHubAppInstall}
+                disabled={!githubStatus?.appConfigured}
+                title={githubStatus?.tokenSet ? 'Change GitHub App installation' : 'Connect GitHub App'}
               >
-                {!isMobile && (githubStatus?.tokenSet ? 'Reconnect GitHub' : 'Connect GitHub')}
+                {!isMobile && (githubStatus?.tokenSet ? 'Change GitHub App' : 'Connect GitHub App')}
               </Button>
               <Button
                 icon={<ReloadOutlined />}
@@ -702,27 +719,30 @@ const App: React.FC = () => {
                             </Space>
                           </Form>
                         </Card>
-                        <Card title="GitHub Account">
+                        <Card title="GitHub App">
                           <Space direction="vertical" size="middle">
                             <Text type="secondary">
                               {githubStatus?.tokenSet
-                                ? 'GitHub is connected. Reconnect to authorize a different account.'
-                                : 'Connect your GitHub account in the browser to access repositories and configure deployment webhooks.'}
+                                ? 'The NanoVercel GitHub App is installed. Reinstall or update it to change repository access.'
+                                : 'Install the NanoVercel GitHub App from GitHub and select which repositories NanoVercel can access.'}
                             </Text>
                             <Text type="secondary">
-                              NanoVercel requests repository access and permission to manage deployment webhooks.
+                              No personal access token is stored or pasted. NanoVercel creates short-lived installation credentials on the server.
+                            </Text>
+                            <Text type="secondary">
+                              For automatic deployments, configure the GitHub App webhook URL as /api/webhook/github-app, subscribe to push events, and set the matching GITHUB_APP_WEBHOOK_SECRET on the server.
                             </Text>
                             <Button
                               type="primary"
                               icon={<GithubOutlined />}
-                              onClick={startGitHubOAuth}
-                              disabled={!githubStatus?.oauthConfigured}
+                              onClick={startGitHubAppInstall}
+                              disabled={!githubStatus?.appConfigured}
                             >
-                              {githubStatus?.tokenSet ? 'Reconnect with GitHub' : 'Continue with GitHub'}
+                              {githubStatus?.tokenSet ? 'Change GitHub App installation' : 'Install GitHub App'}
                             </Button>
-                            {githubStatus && !githubStatus.oauthConfigured && (
+                            {githubStatus && !githubStatus.appConfigured && (
                               <Text type="secondary">
-                                Configure GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET on the server to enable browser sign-in.
+                                Configure GITHUB_APP_ID and GITHUB_APP_SLUG on the server, and add the GitHub App private key in Secret Manager.
                               </Text>
                             )}
                             {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
@@ -787,6 +807,26 @@ const App: React.FC = () => {
           <Form.Item name="repo_url" label="GitHub / Git Repository URL" rules={[{ required: true, message: 'Repository URL is required' }]}>
             <Input placeholder="https://github.com/user/repo.git" />
           </Form.Item>
+          <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }}>
+            <Button onClick={loadGitHubRepos} loading={githubReposLoading} disabled={!githubStatus?.tokenSet}>
+              Browse Installed GitHub Repositories
+            </Button>
+            {githubRepos.length > 0 && (
+              <Select
+                showSearch
+                placeholder="Select an installed repository"
+                optionFilterProp="label"
+                options={githubRepos.map((repo) => ({
+                  value: repo.clone_url,
+                  label: `${repo.full_name}${repo.private ? ' (private)' : ''}`,
+                }))}
+                onChange={(repoUrl: string) => {
+                  const repo = githubRepos.find((item) => item.clone_url === repoUrl);
+                  createForm.setFieldsValue({ repo_url: repoUrl, branch: repo?.default_branch || 'main' });
+                }}
+              />
+            )}
+          </Space>
           <Form.Item name="branch" label="Branch" initialValue="main">
             <Input />
           </Form.Item>
