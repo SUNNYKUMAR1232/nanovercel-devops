@@ -32,6 +32,7 @@ import {
   CodeOutlined,
   HistoryOutlined,
   CloseOutlined,
+  RocketOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -515,13 +516,32 @@ const App: React.FC = () => {
               borderRight: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}`,
             }}
           >
-            <div style={{ padding: '20px 16px', textAlign: 'center' }}>
-              <Title level={4} style={{ margin: 0 }}>
-                NanoVercel
-              </Title>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                Open Self-Hosted Deploy
-              </Text>
+            <div style={{ padding: '20px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#fff',
+                  fontSize: 16,
+                  flexShrink: 0,
+                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)',
+                }}
+              >
+                <RocketOutlined />
+              </div>
+              <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
+                <Title level={5} style={{ margin: 0 }}>
+                  NanoVercel
+                </Title>
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  Open Self-Hosted Deploy
+                </Text>
+              </div>
             </div>
             <Menu
               theme={isDark ? 'dark' : 'light'}
