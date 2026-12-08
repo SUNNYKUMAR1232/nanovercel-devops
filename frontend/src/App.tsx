@@ -131,7 +131,10 @@ const App: React.FC = () => {
   const [metricsError, setMetricsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [githubOpen, setGithubOpen] = useState(false);
+  const [githubStatus, setGitHubStatus] = useState<{ tokenSet: boolean; appConfigured: boolean } | null>(null);
+  const [githubStatusError, setGitHubStatusError] = useState<string | null>(null);
+  const [githubRepos, setGitHubRepos] = useState<Array<{ full_name: string; clone_url: string; default_branch: string; private: boolean }>>([]);
+  const [githubReposLoading, setGitHubReposLoading] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
 
   const [logsOpen, setLogsOpen] = useState(false);
@@ -140,7 +143,6 @@ const App: React.FC = () => {
   const [logsLoading, setLogsLoading] = useState(false);
 
   const [createForm] = Form.useForm();
-  const [githubForm] = Form.useForm();
   const [aiKeyForm] = Form.useForm();
 
   const [aiModels, setAiModels] = useState<string[]>(['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
@@ -221,6 +223,42 @@ const App: React.FC = () => {
     const onHashChange = () => setActiveKey(getTabFromHash());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    const loadGitHubStatus = async () => {
+      try {
+        const res = await fetch('/api/github/config');
+        if (!res.ok) throw new Error(`GitHub config request failed (HTTP ${res.status})`);
+        const data = await res.json() as {
+          github?: { tokenSet?: boolean };
+          appConfigured?: boolean;
+        };
+        if (!disposed) {
+          setGitHubStatus({
+            tokenSet: Boolean(data.github?.tokenSet),
+            appConfigured: Boolean(data.appConfigured),
+          });
+          setGitHubStatusError(null);
+        }
+      } catch (error) {
+        console.error('Failed to load GitHub connection status', error);
+        if (!disposed) setGitHubStatusError('Unable to load GitHub connection status. Refresh the page to try again.');
+      }
+    };
+    void loadGitHubStatus();
+
+    const githubResult = new URLSearchParams(window.location.search).get('github');
+    if (githubResult === 'connected') message.success('GitHub connected');
+    if (githubResult === 'denied') message.warning('GitHub authorization was cancelled');
+    if (githubResult) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`);
+    }
+
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -366,22 +404,20 @@ const App: React.FC = () => {
     }
   };
 
-  const handleConnectGithub = async (values: { token: string }) => {
+  const startGitHubAppInstall = () => window.location.assign('/api/auth/github');
+
+  const loadGitHubRepos = async () => {
+    setGitHubReposLoading(true);
     try {
-      const res = await fetch('/api/github/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      if (res.ok) {
-        message.success('GitHub connected');
-        setGithubOpen(false);
-        githubForm.resetFields();
-      } else {
-        message.error('Failed to connect GitHub');
-      }
-    } catch {
-      message.error('GitHub connection failed');
+      const res = await fetch('/api/github/repos');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `GitHub repositories request failed (HTTP ${res.status})`);
+      setGitHubRepos(Array.isArray(data.repos) ? data.repos : []);
+    } catch (error) {
+      console.error('Failed to load installed GitHub repositories', error);
+      message.error(error instanceof Error ? error.message : 'Failed to load GitHub repositories');
+    } finally {
+      setGitHubReposLoading(false);
     }
   };
 
@@ -507,10 +543,11 @@ const App: React.FC = () => {
               </Button>
               <Button
                 icon={<GithubOutlined />}
-                onClick={() => setGithubOpen(true)}
-                title="Connect GitHub"
+                onClick={startGitHubAppInstall}
+                disabled={!githubStatus?.appConfigured}
+                title={githubStatus?.tokenSet ? 'Change GitHub App installation' : 'Connect GitHub App'}
               >
-                {!isMobile && 'Connect GitHub'}
+                {!isMobile && (githubStatus?.tokenSet ? 'Change GitHub App' : 'Connect GitHub App')}
               </Button>
               <Button
                 icon={<ReloadOutlined />}
@@ -682,13 +719,34 @@ const App: React.FC = () => {
                             </Space>
                           </Form>
                         </Card>
-                        <Card title="GitHub Personal Access Token">
-                          <Form layout="vertical" onFinish={handleConnectGithub}>
-                            <Form.Item name="token" label="GitHub Token" rules={[{ required: true }]}>
-                              <Input.Password placeholder="ghp_..." />
-                            </Form.Item>
-                            <Button type="primary" htmlType="submit">Save GitHub Token</Button>
-                          </Form>
+                        <Card title="GitHub App">
+                          <Space direction="vertical" size="middle">
+                            <Text type="secondary">
+                              {githubStatus?.tokenSet
+                                ? 'The NanoVercel GitHub App is installed. Reinstall or update it to change repository access.'
+                                : 'Install the NanoVercel GitHub App from GitHub and select which repositories NanoVercel can access.'}
+                            </Text>
+                            <Text type="secondary">
+                              No personal access token is stored or pasted. NanoVercel creates short-lived installation credentials on the server.
+                            </Text>
+                            <Text type="secondary">
+                              For automatic deployments, configure the GitHub App webhook URL as /api/webhook/github-app, subscribe to push events, and set the matching GITHUB_APP_WEBHOOK_SECRET on the server.
+                            </Text>
+                            <Button
+                              type="primary"
+                              icon={<GithubOutlined />}
+                              onClick={startGitHubAppInstall}
+                              disabled={!githubStatus?.appConfigured}
+                            >
+                              {githubStatus?.tokenSet ? 'Change GitHub App installation' : 'Install GitHub App'}
+                            </Button>
+                            {githubStatus && !githubStatus.appConfigured && (
+                              <Text type="secondary">
+                                Configure GITHUB_APP_ID and GITHUB_APP_SLUG on the server, and add the GitHub App private key in Secret Manager.
+                              </Text>
+                            )}
+                            {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
+                          </Space>
                         </Card>
                       </Space>
                     ),
@@ -749,29 +807,31 @@ const App: React.FC = () => {
           <Form.Item name="repo_url" label="GitHub / Git Repository URL" rules={[{ required: true, message: 'Repository URL is required' }]}>
             <Input placeholder="https://github.com/user/repo.git" />
           </Form.Item>
+          <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }}>
+            <Button onClick={loadGitHubRepos} loading={githubReposLoading} disabled={!githubStatus?.tokenSet}>
+              Browse Installed GitHub Repositories
+            </Button>
+            {githubRepos.length > 0 && (
+              <Select
+                showSearch
+                placeholder="Select an installed repository"
+                optionFilterProp="label"
+                options={githubRepos.map((repo) => ({
+                  value: repo.clone_url,
+                  label: `${repo.full_name}${repo.private ? ' (private)' : ''}`,
+                }))}
+                onChange={(repoUrl: string) => {
+                  const repo = githubRepos.find((item) => item.clone_url === repoUrl);
+                  createForm.setFieldsValue({ repo_url: repoUrl, branch: repo?.default_branch || 'main' });
+                }}
+              />
+            )}
+          </Space>
           <Form.Item name="branch" label="Branch" initialValue="main">
             <Input />
           </Form.Item>
           <Form.Item name="domain" label="Domain (optional, for Caddy HTTPS)">
             <Input placeholder="app.example.com" />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        title="Connect GitHub"
-        open={githubOpen}
-        onCancel={() => setGithubOpen(false)}
-        onOk={() => githubForm.submit()}
-        okText="Save Token"
-      >
-        <Form form={githubForm} layout="vertical" onFinish={handleConnectGithub}>
-          <Form.Item
-            name="token"
-            label="GitHub Personal Access Token"
-            rules={[{ required: true, message: 'GitHub token is required' }]}
-          >
-            <Input.Password placeholder="ghp_..." />
           </Form.Item>
         </Form>
       </Modal>

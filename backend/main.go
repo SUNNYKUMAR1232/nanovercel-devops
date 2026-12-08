@@ -476,6 +476,7 @@ func main() {
 	mux.HandleFunc("/api/machines/settings", handleMachineSettings)
 	mux.HandleFunc("/api/machines/heartbeat", handleMachineHeartbeat)
 	mux.HandleFunc("/api/machines/config", handleMachineConfig)
+	mux.HandleFunc("/api/machines/github-token", handleMachineGitHubToken)
 	mux.HandleFunc("/api/machines/jobs/claim", handleMachineJobClaim)
 	mux.HandleFunc("/api/machines/jobs/report", handleMachineJobReport)
 	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
@@ -491,8 +492,8 @@ func main() {
 		http.SetCookie(w, &http.Cookie{Name: "nv_session", Value: "", Path: "/", MaxAge: -1})
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("/api/auth/github", handleGitHubOAuthStart)
-	mux.HandleFunc("/api/auth/github/callback", handleGitHubOAuthCallback)
+	mux.HandleFunc("/api/auth/github", handleGitHubAppInstallStart)
+	mux.HandleFunc("/api/auth/github/callback", handleGitHubAppInstallCallback)
 	mux.HandleFunc("/api/auth/google", handleGoogleOAuthStart)
 	mux.HandleFunc("/api/auth/google/callback", handleGoogleOAuthCallback)
 
@@ -1773,6 +1774,7 @@ func main() {
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "updating"})
 	})
 
+	mux.HandleFunc("/api/webhook/github-app", handleGitHubAppWebhook)
 	mux.HandleFunc("/api/webhook/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", 405)

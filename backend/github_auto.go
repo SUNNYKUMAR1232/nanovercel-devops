@@ -2,35 +2,290 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-var githubTokenFile = envOr("NANOVERCEL_GITHUB_TOKEN_FILE", "/var/lib/nanovercel/github_token")
+const githubAppStateCookie = "nv_github_app_state"
+
+var (
+	githubAppPrivateKeyFile      = envOr("GITHUB_APP_PRIVATE_KEY_FILE", filepath.Join(filepath.Dir(stateFile), "github_app_private_key.pem"))
+	githubAPIBaseURL             = "https://api.github.com"
+	githubInstallationTokenCache struct {
+		sync.Mutex
+		installationID int64
+		token          string
+		expiresAt      time.Time
+	}
+)
+
+func githubAppCredentials() (int64, string, *rsa.PrivateKey, error) {
+	appID, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("GITHUB_APP_ID")), 10, 64)
+	if err != nil || appID <= 0 {
+		return 0, "", nil, fmt.Errorf("GITHUB_APP_ID must be a positive integer")
+	}
+	slug := strings.TrimSpace(os.Getenv("GITHUB_APP_SLUG"))
+	if slug == "" || strings.ContainsAny(slug, "/?#") {
+		return 0, "", nil, fmt.Errorf("GITHUB_APP_SLUG is missing or invalid")
+	}
+	keyPEM := strings.ReplaceAll(os.Getenv("GITHUB_APP_PRIVATE_KEY"), `\n`, "\n")
+	if strings.TrimSpace(keyPEM) == "" {
+		raw, err := os.ReadFile(githubAppPrivateKeyFile)
+		if err != nil {
+			return 0, "", nil, fmt.Errorf("GitHub App private key is unavailable")
+		}
+		keyPEM = string(raw)
+	}
+	key, err := parseGitHubAppPrivateKey([]byte(keyPEM))
+	if err != nil {
+		return 0, "", nil, err
+	}
+	return appID, slug, key, nil
+}
+
+func parseGitHubAppPrivateKey(raw []byte) (*rsa.PrivateKey, error) {
+	block, rest := pem.Decode(raw)
+	if block == nil || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, fmt.Errorf("GitHub App private key is not valid PEM")
+	}
+	var key *rsa.PrivateKey
+	if block.Type == "RSA PRIVATE KEY" {
+		parsed, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("GitHub App private key is invalid")
+		}
+		key = parsed
+	} else {
+		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("GitHub App private key is invalid")
+		}
+		var ok bool
+		key, ok = parsed.(*rsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("GitHub App private key must use RSA")
+		}
+	}
+	if err := key.Validate(); err != nil {
+		return nil, fmt.Errorf("GitHub App private key is invalid")
+	}
+	return key, nil
+}
+
+func githubAppConfigured() bool {
+	_, _, _, err := githubAppCredentials()
+	return err == nil
+}
+
+func githubAppJWT() (string, error) {
+	appID, _, key, err := githubAppCredentials()
+	if err != nil {
+		return "", err
+	}
+	now := time.Now().UTC()
+	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT"})
+	claims, _ := json.Marshal(map[string]int64{
+		"iat": now.Add(-time.Minute).Unix(),
+		"exp": now.Add(8 * time.Minute).Unix(),
+		"iss": appID,
+	})
+	unsigned := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(claims)
+	digest := sha256.Sum256([]byte(unsigned))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		return "", fmt.Errorf("could not sign GitHub App request")
+	}
+	return unsigned + "." + base64.RawURLEncoding.EncodeToString(signature), nil
+}
+
+func setGitHubAppStateCookie(w http.ResponseWriter, r *http.Request, state string, maxAge int) {
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name:     githubAppStateCookie,
+		Value:    state,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   maxAge,
+	})
+}
+
+func redirectGitHubAppResult(w http.ResponseWriter, r *http.Request, result string) {
+	http.Redirect(w, r, "/?github="+url.QueryEscape(result)+"#/settings", http.StatusFound)
+}
 
 func defaultGitHubConfig() GitHubConfig {
 	return GitHubConfig{AutoWebhook: true}
 }
 
 func normalizeGitHubConfig(cfg *GitHubConfig) {
-	cfg.TokenSet = readGitHubToken() != ""
+	cfg.TokenSet = githubAppConfigured() && cfg.InstallationID > 0
 }
 
-func readGitHubToken() string {
-	if env := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); env != "" {
-		return env
+func githubInstallationID() int64 {
+	mu.RLock()
+	defer mu.RUnlock()
+	return appState.GitHub.InstallationID
+}
+
+func githubInstallationToken(ctx context.Context) (string, error) {
+	installationID := githubInstallationID()
+	if installationID <= 0 {
+		return "", fmt.Errorf("GitHub App is not installed")
 	}
-	b, err := os.ReadFile(githubTokenFile)
+	githubInstallationTokenCache.Lock()
+	defer githubInstallationTokenCache.Unlock()
+	if githubInstallationTokenCache.installationID == installationID &&
+		githubInstallationTokenCache.token != "" &&
+		time.Until(githubInstallationTokenCache.expiresAt) > 5*time.Minute {
+		return githubInstallationTokenCache.token, nil
+	}
+
+	token, expiresAt, err := createGitHubInstallationToken(ctx, installationID, nil)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return strings.TrimSpace(string(b))
+	githubInstallationTokenCache.installationID = installationID
+	githubInstallationTokenCache.token = token
+	githubInstallationTokenCache.expiresAt = expiresAt
+	return token, nil
+}
+
+func createGitHubInstallationToken(ctx context.Context, installationID int64, repositoryIDs []int64) (string, time.Time, error) {
+	jwt, err := githubAppJWT()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	endpoint := strings.TrimRight(githubAPIBaseURL, "/") + fmt.Sprintf("/app/installations/%d/access_tokens", installationID)
+	var requestBody io.Reader
+	if len(repositoryIDs) > 0 {
+		encoded, err := json.Marshal(map[string][]int64{"repository_ids": repositoryIDs})
+		if err != nil {
+			return "", time.Time{}, fmt.Errorf("could not encode GitHub installation-token request")
+		}
+		requestBody = bytes.NewReader(encoded)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, requestBody)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("could not create GitHub installation-token request")
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if requestBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("GitHub installation-token request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		return "", time.Time{}, fmt.Errorf("GitHub rejected the installation-token request (HTTP %d)", resp.StatusCode)
+	}
+	var result struct {
+		Token     string `json:"token"`
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&result); err != nil {
+		return "", time.Time{}, fmt.Errorf("GitHub returned an invalid installation-token response")
+	}
+	expiresAt, err := time.Parse(time.RFC3339, result.ExpiresAt)
+	if err != nil || strings.TrimSpace(result.Token) == "" {
+		return "", time.Time{}, fmt.Errorf("GitHub returned an incomplete installation-token response")
+	}
+	return result.Token, expiresAt, nil
+}
+
+func githubInstallationTokenForRepository(ctx context.Context, owner, repository string) (string, error) {
+	installationID := githubInstallationID()
+	if installationID <= 0 {
+		return "", fmt.Errorf("GitHub App is not installed")
+	}
+	broadToken, err := githubInstallationToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	if githubInstallationID() != installationID {
+		return "", fmt.Errorf("GitHub App installation changed during token creation")
+	}
+	endpoint := strings.TrimRight(githubAPIBaseURL, "/") +
+		"/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repository)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", fmt.Errorf("could not create GitHub repository request")
+	}
+	req.Header.Set("Authorization", "Bearer "+broadToken)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
+	if err != nil {
+		return "", fmt.Errorf("GitHub repository lookup failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitHub repository is unavailable to this installation (HTTP %d)", resp.StatusCode)
+	}
+	var result struct {
+		ID       int64  `json:"id"`
+		FullName string `json:"full_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&result); err != nil ||
+		result.ID <= 0 || !strings.EqualFold(result.FullName, owner+"/"+repository) {
+		return "", fmt.Errorf("GitHub returned an invalid repository response")
+	}
+	token, _, err := createGitHubInstallationToken(ctx, installationID, []int64{result.ID})
+	return token, err
+}
+
+func githubGitAuthEnvironment(repoURL string, inherited []string) ([]string, error) {
+	_, _, isGitHubRepo := parseGitHubOwnerRepo(repoURL)
+	if !isGitHubRepo || !strings.HasPrefix(repoURL, "https://github.com/") ||
+		!githubAppConfigured() || githubInstallationID() <= 0 {
+		return inherited, nil
+	}
+	token, err := githubInstallationToken(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	authHeader := "AUTHORIZATION: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token))
+	env := make([]string, 0, len(inherited)+3)
+	for _, entry := range inherited {
+		key, _, found := strings.Cut(entry, "=")
+		if found && strings.HasPrefix(strings.ToUpper(key), "GIT_CONFIG_") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	env = append(env,
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=http.https://github.com/.extraheader",
+		"GIT_CONFIG_VALUE_0="+authHeader,
+	)
+	return env, nil
 }
 
 func parseGitHubOwnerRepo(repoURL string) (string, string, bool) {
@@ -63,70 +318,12 @@ func projectWebhookURL(p Project, mainDomain string, mainSSL bool) string {
 	return fmt.Sprintf("http://%s/api/webhook/%s?key=%s", publicIP, p.ID, p.WebhookKey)
 }
 
-func ensureGitHubWebhook(p Project) error {
-	tok := readGitHubToken()
-	if tok == "" {
-		return fmt.Errorf("GitHub token not configured")
+func ensureGitHubWebhook(_ Project) error {
+	if !githubAppConfigured() || githubInstallationID() <= 0 {
+		return fmt.Errorf("install the NanoVercel GitHub App first")
 	}
-	owner, repo, ok := parseGitHubOwnerRepo(p.RepoURL)
-	if !ok {
-		return fmt.Errorf("not a GitHub repository: %s", p.RepoURL)
-	}
-	mu.RLock()
-	md := appState.MainDomain
-	ssl := appState.MainDomainSSL
-	mu.RUnlock()
-	hookURL := projectWebhookURL(p, md, ssl)
-
-	client := &http.Client{Timeout: 12 * time.Second}
-	listURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/hooks", owner, repo)
-	req, _ := http.NewRequest(http.MethodGet, listURL, nil)
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	resp.Body.Close()
-	if resp.StatusCode < 300 {
-		var hooks []struct {
-			Config struct {
-				URL string `json:"url"`
-			} `json:"config"`
-		}
-		if json.Unmarshal(raw, &hooks) == nil {
-			for _, h := range hooks {
-				if h.Config.URL == hookURL {
-					return nil
-				}
-			}
-		}
-	}
-
-	payload := map[string]any{
-		"name":   "web",
-		"active": true,
-		"events": []string{"push"},
-		"config": map[string]any{
-			"url":          hookURL,
-			"content_type": "json",
-			"insecure_ssl": "0",
-		},
-	}
-	b, _ := json.Marshal(payload)
-	postReq, _ := http.NewRequest(http.MethodPost, listURL, bytes.NewReader(b))
-	postReq.Header.Set("Authorization", "Bearer "+tok)
-	postReq.Header.Set("Accept", "application/vnd.github+json")
-	postReq.Header.Set("Content-Type", "application/json")
-	postResp, err := client.Do(postReq)
-	if err != nil {
-		return err
-	}
-	defer postResp.Body.Close()
-	if postResp.StatusCode >= 300 {
-		errBody, _ := io.ReadAll(io.LimitReader(postResp.Body, 1<<16))
-		return fmt.Errorf("GitHub hook HTTP %d: %s", postResp.StatusCode, strings.TrimSpace(string(errBody)))
+	if strings.TrimSpace(os.Getenv("GITHUB_APP_WEBHOOK_SECRET")) == "" {
+		return fmt.Errorf("configure the GitHub App webhook URL, push event, and secret")
 	}
 	return nil
 }
@@ -135,10 +332,12 @@ func autoRegisterProjectWebhook(p Project) {
 	mu.RLock()
 	auto := appState.GitHub.AutoWebhook
 	mu.RUnlock()
-	if !auto || readGitHubToken() == "" {
+	if !auto {
 		return
 	}
-	_ = ensureGitHubWebhook(p)
+	if err := ensureGitHubWebhook(p); err != nil {
+		log.Printf("GitHub App webhook is not ready for project %s: %v", p.ID, err)
+	}
 }
 
 func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
@@ -148,23 +347,19 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 		cfg := appState.GitHub
 		mu.RUnlock()
 		normalizeGitHubConfig(&cfg)
-		writeJSON(w, http.StatusOK, map[string]any{"github": cfg})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"github":        cfg,
+			"appConfigured": githubAppConfigured(),
+		})
 
 	case http.MethodPost:
 		var body struct {
-			Token       string `json:"token"`
-			AutoWebhook *bool  `json:"autoWebhook"`
-			SyncAll     bool   `json:"syncAll"`
+			AutoWebhook *bool `json:"autoWebhook"`
+			SyncAll     bool  `json:"syncAll"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
 			return
-		}
-		if t := strings.TrimSpace(body.Token); t != "" {
-			if err := os.WriteFile(githubTokenFile, []byte(t), 0o600); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
 		}
 		mu.Lock()
 		if body.AutoWebhook != nil {
@@ -199,70 +394,127 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func handleGitHubOAuthStart(w http.ResponseWriter, r *http.Request) {
-	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
-	if cid == "" {
-		http.Error(w, "GitHub OAuth is not configured yet (set GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET on EC2)", http.StatusBadRequest)
+func handleGitHubAppInstallStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	scheme := "https"
-	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "http"
+	_, slug, _, err := githubAppCredentials()
+	if err != nil {
+		http.Error(w, "GitHub App is not configured; set GITHUB_APP_ID, GITHUB_APP_SLUG, and its private key on the server", http.StatusServiceUnavailable)
+		return
 	}
-	redirectURI := fmt.Sprintf("%s://%s/api/auth/github/callback", scheme, r.Host)
-	authURL := fmt.Sprintf("https://github.com/login/oauth/authorize?client_id=%s&scope=repo,admin:repo_hook&redirect_uri=%s", cid, redirectURI)
-	http.Redirect(w, r, authURL, http.StatusFound)
+	if !validGitHubAppSlug(slug) {
+		http.Error(w, "GITHUB_APP_SLUG is invalid", http.StatusServiceUnavailable)
+		return
+	}
+	var stateBytes [32]byte
+	if _, err := rand.Read(stateBytes[:]); err != nil {
+		http.Error(w, "Could not create GitHub authorization state", http.StatusInternalServerError)
+		return
+	}
+	state := hex.EncodeToString(stateBytes[:])
+	setGitHubAppStateCookie(w, r, state, 600)
+	installURL := url.URL{
+		Scheme: "https",
+		Host:   "github.com",
+		Path:   "/apps/" + slug + "/installations/new",
+	}
+	query := installURL.Query()
+	query.Set("state", state)
+	installURL.RawQuery = query.Encode()
+	http.Redirect(w, r, installURL.String(), http.StatusFound)
 }
 
-func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.URL.Query().Get("code"))
-	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
-	csec := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET"))
-	if code == "" || cid == "" || csec == "" {
-		http.Error(w, "Missing GitHub OAuth code or credentials", http.StatusBadRequest)
-		return
+func validGitHubAppSlug(slug string) bool {
+	if slug == "" {
+		return false
 	}
+	for _, r := range slug {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+			return false
+		}
+	}
+	return true
+}
 
-	payload, _ := json.Marshal(map[string]string{
-		"client_id":     cid,
-		"client_secret": csec,
-		"code":          code,
-	})
-	req, _ := http.NewRequest(http.MethodPost, "https://github.com/login/oauth/access_token", bytes.NewReader(payload))
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 12 * time.Second}
-	resp, err := client.Do(req)
+func validateGitHubAppInstallation(ctx context.Context, installationID int64) error {
+	appID, _, _, err := githubAppCredentials()
 	if err != nil {
-		http.Error(w, "GitHub OAuth exchange failed: "+err.Error(), http.StatusBadGateway)
-		return
+		return err
+	}
+	jwt, err := githubAppJWT()
+	if err != nil {
+		return err
+	}
+	endpoint := strings.TrimRight(githubAPIBaseURL, "/") + fmt.Sprintf("/app/installations/%d", installationID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fmt.Errorf("could not create GitHub installation validation request")
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
+	if err != nil {
+		return fmt.Errorf("GitHub installation validation request failed")
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	var tokRes struct {
-		AccessToken string `json:"access_token"`
-		Error       string `json:"error"`
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GitHub rejected the installation validation request (HTTP %d)", resp.StatusCode)
 	}
-	_ = json.Unmarshal(raw, &tokRes)
-	if tokRes.AccessToken == "" {
-		http.Error(w, "GitHub OAuth failed: "+tokRes.Error, http.StatusUnauthorized)
+	var installation struct {
+		ID    int64 `json:"id"`
+		AppID int64 `json:"app_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&installation); err != nil {
+		return fmt.Errorf("GitHub returned an invalid installation response")
+	}
+	if installation.ID != installationID || installation.AppID != appID {
+		return fmt.Errorf("installation does not belong to this GitHub App")
+	}
+	return nil
+}
+
+func handleGitHubAppInstallCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	stateCookie, cookieErr := r.Cookie(githubAppStateCookie)
+	state := r.URL.Query().Get("state")
+	setGitHubAppStateCookie(w, r, "", -1)
+	if cookieErr != nil || state == "" || subtle.ConstantTimeCompare([]byte(stateCookie.Value), []byte(state)) != 1 {
+		http.Error(w, "Invalid GitHub App installation state; please try again", http.StatusBadRequest)
+		return
+	}
+	installationID, err := strconv.ParseInt(r.URL.Query().Get("installation_id"), 10, 64)
+	if err != nil || installationID <= 0 {
+		redirectGitHubAppResult(w, r, "denied")
+		return
+	}
+	if err := validateGitHubAppInstallation(r.Context(), installationID); err != nil {
+		http.Error(w, "GitHub App installation could not be verified", http.StatusBadGateway)
 		return
 	}
 
-	_ = os.WriteFile(githubTokenFile, []byte(tokRes.AccessToken), 0o600)
 	mu.Lock()
-	appState.GitHub.TokenSet = true
-	appState.GitHub.AutoWebhook = true
-	_ = saveStateLocked()
+	oldConfig := appState.GitHub
+	appState.GitHub.InstallationID = installationID
+	normalizeGitHubConfig(&appState.GitHub)
+	if err := saveStateLocked(); err != nil {
+		appState.GitHub = oldConfig
+		mu.Unlock()
+		http.Error(w, "Could not save GitHub integration settings", http.StatusInternalServerError)
+		return
+	}
 	mu.Unlock()
-
-	setSessionCookie(w, r, SessionClaims{
-		UserID:   "github",
-		Email:    "github",
-		TenantID: "default",
-		Role:     "owner",
-	})
-	http.Redirect(w, r, "/", http.StatusFound)
+	githubInstallationTokenCache.Lock()
+	githubInstallationTokenCache.installationID = 0
+	githubInstallationTokenCache.token = ""
+	githubInstallationTokenCache.expiresAt = time.Time{}
+	githubInstallationTokenCache.Unlock()
+	redirectGitHubAppResult(w, r, "connected")
 }
 
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
@@ -270,14 +522,20 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	tok := readGitHubToken()
-	if tok == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "GitHub not connected yet. Sign in with GitHub or add your token in Connect GitHub."})
+	tok, err := githubInstallationToken(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Install the NanoVercel GitHub App to browse its repositories."})
 		return
 	}
-	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member", nil)
+	endpoint := strings.TrimRight(githubAPIBaseURL, "/") + "/installation/repositories?per_page=100"
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, endpoint, nil)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not create GitHub repository request"})
+		return
+	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	client := &http.Client{Timeout: 12 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -290,20 +548,113 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("GitHub API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))})
 		return
 	}
-	var ghRepos []struct {
-		Name          string `json:"name"`
-		FullName      string `json:"full_name"`
-		CloneURL      string `json:"clone_url"`
-		DefaultBranch string `json:"default_branch"`
-		Private       bool   `json:"private"`
-		Language      string `json:"language"`
-		UpdatedAt     string `json:"updated_at"`
+	var response struct {
+		Repositories []struct {
+			Name          string `json:"name"`
+			FullName      string `json:"full_name"`
+			CloneURL      string `json:"clone_url"`
+			DefaultBranch string `json:"default_branch"`
+			Private       bool   `json:"private"`
+			Language      string `json:"language"`
+			UpdatedAt     string `json:"updated_at"`
+		} `json:"repositories"`
 	}
-	if err := json.Unmarshal(raw, &ghRepos); err != nil {
+	if err := json.Unmarshal(raw, &response); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Invalid GitHub repos response"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"repos": ghRepos})
+	writeJSON(w, http.StatusOK, map[string]any{"repos": response.Repositories})
+}
+
+func handleGitHubAppWebhook(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	secret := strings.TrimSpace(os.Getenv("GITHUB_APP_WEBHOOK_SECRET"))
+	if secret == "" {
+		http.Error(w, "GitHub App webhook is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "Invalid GitHub webhook payload", http.StatusBadRequest)
+		return
+	}
+	signature := strings.TrimPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256=")
+	provided, err := hex.DecodeString(signature)
+	if err != nil {
+		http.Error(w, "Invalid GitHub webhook signature", http.StatusUnauthorized)
+		return
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+	if !hmac.Equal(provided, mac.Sum(nil)) {
+		http.Error(w, "Invalid GitHub webhook signature", http.StatusUnauthorized)
+		return
+	}
+	event := r.Header.Get("X-GitHub-Event")
+	if event == "ping" {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
+	if event != "push" {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
+		return
+	}
+	var payload struct {
+		Ref        string `json:"ref"`
+		After      string `json:"after"`
+		Deleted    bool   `json:"deleted"`
+		Repository struct {
+			FullName string `json:"full_name"`
+		} `json:"repository"`
+		Installation struct {
+			ID int64 `json:"id"`
+		} `json:"installation"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		http.Error(w, "Invalid GitHub push payload", http.StatusBadRequest)
+		return
+	}
+	if payload.Installation.ID <= 0 || payload.Installation.ID != githubInstallationID() {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
+		return
+	}
+	owner, repo, ok := parseGitHubOwnerRepo("https://github.com/" + payload.Repository.FullName)
+	if !ok {
+		http.Error(w, "Invalid GitHub repository in push payload", http.StatusBadRequest)
+		return
+	}
+	mu.RLock()
+	var project *Project
+	for i := range appState.Projects {
+		projectOwner, projectRepo, valid := parseGitHubOwnerRepo(appState.Projects[i].RepoURL)
+		if valid && strings.EqualFold(projectOwner, owner) && strings.EqualFold(projectRepo, repo) {
+			copy := appState.Projects[i]
+			project = &copy
+			break
+		}
+	}
+	mu.RUnlock()
+	if project == nil || !autoDeployEnabled(*project) {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
+		return
+	}
+	branch := strings.TrimSpace(project.Branch)
+	if branch == "" {
+		branch = "main"
+	}
+	if payload.Deleted || payload.Ref != "refs/heads/"+branch || !validGitCommit(payload.After) {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
+		return
+	}
+	if _, err := startAsyncDeploy(project.ID, "github-app", payload.After); err != nil {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
 }
 
 func startGitHubBranchPoller() {
@@ -343,7 +694,13 @@ func startGitHubBranchPoller() {
 				if !validGitBranchName(branch) {
 					continue
 				}
-				out, err := exec.Command("git", "ls-remote", p.RepoURL, "refs/heads/"+branch).Output()
+				gitEnv, err := githubGitAuthEnvironment(p.RepoURL, os.Environ())
+				if err != nil {
+					continue
+				}
+				cmd := exec.Command("git", "ls-remote", p.RepoURL, "refs/heads/"+branch)
+				cmd.Env = gitEnv
+				out, err := cmd.Output()
 				if err != nil {
 					continue
 				}

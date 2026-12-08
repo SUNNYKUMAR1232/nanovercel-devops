@@ -106,14 +106,15 @@ type GroqAIConfig struct {
 }
 
 type GitHubConfig struct {
-	TokenSet    bool `json:"tokenSet,omitempty"`
-	AutoWebhook bool `json:"autoWebhook"`
+	TokenSet       bool  `json:"tokenSet,omitempty"`
+	AutoWebhook    bool  `json:"autoWebhook"`
+	InstallationID int64 `json:"installationId,omitempty"`
 }
 
 type Tenant struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	CreatedAt string `json:"createdAt"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	CreatedAt     string `json:"createdAt"`
 	Demo          bool   `json:"demo,omitempty"`
 	MainDomain    string `json:"mainDomain,omitempty"`
 	MainDomainSSL bool   `json:"mainDomainSsl,omitempty"`
@@ -139,27 +140,27 @@ type DemoProject struct {
 }
 
 type Machine struct {
-	ID         string `json:"id"`
-	TenantID   string `json:"tenantId"`
-	Name       string `json:"name"`
-	Provider   string `json:"provider"` // local | aws | oracle | vps
-	PublicIP   string `json:"publicIp,omitempty"`
-	DetectedIP string `json:"detectedIp,omitempty"`
-	IPOverride string `json:"ipOverride,omitempty"`
-	AgentVersion string `json:"agentVersion,omitempty"`
-	CaddyStatus string `json:"caddyStatus,omitempty"`
+	ID              string            `json:"id"`
+	TenantID        string            `json:"tenantId"`
+	Name            string            `json:"name"`
+	Provider        string            `json:"provider"` // local | aws | oracle | vps
+	PublicIP        string            `json:"publicIp,omitempty"`
+	DetectedIP      string            `json:"detectedIp,omitempty"`
+	IPOverride      string            `json:"ipOverride,omitempty"`
+	AgentVersion    string            `json:"agentVersion,omitempty"`
+	CaddyStatus     string            `json:"caddyStatus,omitempty"`
 	ServiceStatuses map[string]string `json:"serviceStatuses,omitempty"`
-	AgentToken string `json:"agentToken,omitempty"`
-	Status     string `json:"status"` // pending | connected
-	Load1m     float64 `json:"load1m,omitempty"`
-	MemUsedMB  int64   `json:"memUsedMB,omitempty"`
-	MemTotalMB int64   `json:"memTotalMB,omitempty"`
-	MemPercent float64 `json:"memPercent,omitempty"`
-	DiskUsed   string  `json:"diskUsed,omitempty"`
-	DiskTotal  string  `json:"diskTotal,omitempty"`
-	DiskPctNum float64 `json:"diskPctNum,omitempty"`
-	LastSeen   string `json:"lastSeen,omitempty"`
-	CreatedAt  string `json:"createdAt"`
+	AgentToken      string            `json:"agentToken,omitempty"`
+	Status          string            `json:"status"` // pending | connected
+	Load1m          float64           `json:"load1m,omitempty"`
+	MemUsedMB       int64             `json:"memUsedMB,omitempty"`
+	MemTotalMB      int64             `json:"memTotalMB,omitempty"`
+	MemPercent      float64           `json:"memPercent,omitempty"`
+	DiskUsed        string            `json:"diskUsed,omitempty"`
+	DiskTotal       string            `json:"diskTotal,omitempty"`
+	DiskPctNum      float64           `json:"diskPctNum,omitempty"`
+	LastSeen        string            `json:"lastSeen,omitempty"`
+	CreatedAt       string            `json:"createdAt"`
 }
 
 type State struct {
