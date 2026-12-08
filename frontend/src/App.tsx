@@ -686,7 +686,35 @@ const App: React.FC = () => {
                     </Text>
                   </Space>
                 </Card>
-                <SecretManagerPage />
+                <Card title="Hosted Projects & Services">
+                  <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                    {activeProjects.length === 0 ? (
+                      <Text type="secondary">No active projects running.</Text>
+                    ) : (
+                      activeProjects.map((p) => (
+                        <div
+                          key={p.id}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '6px 0',
+                            borderBottom: `1px solid ${isDark ? '#1f222d' : '#f1f5f9'}`,
+                          }}
+                        >
+                          <Space>
+                            <Text strong>{p.name}</Text>
+                            <Tag>{p.stack || 'app'}</Tag>
+                            {p.port ? <Tag color="blue">:{p.port}</Tag> : null}
+                          </Space>
+                          <Tag color={p.serviceState === 'active' ? 'green' : 'orange'}>
+                            {(p.serviceState || 'inactive').toUpperCase()}
+                          </Tag>
+                        </div>
+                      ))
+                    )}
+                  </Space>
+                </Card>
               </Space>
             )}
             {activeKey === 'history' && (
