@@ -1281,7 +1281,8 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	if status != "failed" {
 		updateRecord("build", "", commit, "", true)
 		if strings.TrimSpace(proj.BuildCmd) != "" {
-			if err := runStep(workDir, proj.BuildCmd); err != nil {
+			buildCmd := normalizeDefaultNpmBuildCommand(proj.BuildCmd)
+			if err := runStep(workDir, buildCmd); err != nil {
 				status = "failed"
 				appendLog("ERROR: build failed: " + err.Error())
 			}

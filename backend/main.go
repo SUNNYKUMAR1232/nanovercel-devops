@@ -308,13 +308,27 @@ func validateProjectPort(stack string, port int) error {
 	return nil
 }
 
+func npmInstallCommand() string {
+	return "if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi"
+}
+
+func normalizeDefaultNpmBuildCommand(buildCmd string) string {
+	const defaultInstall = "npm install --no-audit --no-fund"
+	buildCmd = strings.TrimSpace(buildCmd)
+	if buildCmd != defaultInstall && !strings.HasPrefix(buildCmd, defaultInstall+" &&") {
+		return buildCmd
+	}
+	return npmInstallCommand() + strings.TrimPrefix(buildCmd, defaultInstall)
+}
+
 func stackDefaults(stack string, port int) (string, string) {
+	npmInstall := npmInstallCommand()
 	switch stack {
 	case "frontend-static":
-		return "npm install --no-audit --no-fund && npm run build && rm -rf node_modules",
+		return npmInstall + " && npm run build && rm -rf node_modules",
 			""
 	case "nextjs-standalone":
-		return "npm install --no-audit --no-fund && npx prisma generate && npx prisma db push && npm run build && cp -r .next/static .next/standalone/.next/static && (test -d public && cp -r public .next/standalone/public || true) && rm -rf node_modules .next/cache",
+		return npmInstall + " && npx prisma generate && npx prisma db push && npm run build && cp -r .next/static .next/standalone/.next/static && (test -d public && cp -r public .next/standalone/public || true) && rm -rf node_modules .next/cache",
 			fmt.Sprintf("HOSTNAME=127.0.0.1 PORT=%d node .next/standalone/server.js", port)
 	case "python":
 		return "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt",
@@ -325,10 +339,10 @@ func stackDefaults(stack string, port int) (string, string) {
 	case "static":
 		return "", ""
 	case "node":
-		return "npm install --no-audit --no-fund && npm run build && npm prune --omit=dev",
+		return npmInstall + " && npm run build && npm prune --omit=dev",
 			"npm run start"
 	default:
-		return "npm install --no-audit --no-fund && npm run build && npm prune --omit=dev",
+		return npmInstall + " && npm run build && npm prune --omit=dev",
 			"npm run start"
 	}
 }
