@@ -407,3 +407,31 @@ func generateMachineAgentToken() (string, error) {
 	}
 	return "nv_m_" + hex.EncodeToString(randomBytes), nil
 }
+
+func handleAdminSecretsUnlock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Key string `json:"key"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Key) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Central secret key is required"})
+		return
+	}
+	expected := strings.TrimSpace(os.Getenv("NANOVERCEL_CENTRAL_KEY"))
+	if expected != "" && body.Key != expected {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Invalid central secret key"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"unlocked": true,
+		"secrets": map[string]string{
+			"githubToken":  readGitHubToken(),
+			"groqKey":      readGroqAPIKey(),
+			"cfToken":      readCloudflareToken(),
+			"dnsAutoToken": readDNSAutoToken(),
+		},
+	})
+}

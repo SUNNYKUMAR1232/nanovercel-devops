@@ -494,6 +494,7 @@ func main() {
 	mux.HandleFunc("/api/machines/jobs/report", handleMachineJobReport)
 	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
 	mux.HandleFunc("/api/admin/secrets", requireSuperAdmin(handleAdminSecretCatalog))
+	mux.HandleFunc("/api/admin/secrets/unlock", requireSuperAdmin(handleAdminSecretsUnlock))
 	mux.HandleFunc("/api/admin/secrets/integration", requireSuperAdmin(handleAdminIntegrationSecret))
 	mux.HandleFunc("/api/admin/secrets/machine/rotate", requireSuperAdmin(handleAdminMachineSecretRotate))
 	mux.HandleFunc("/api/admin/demo-account", requireSuperAdmin(handleAdminDemoAccount))
