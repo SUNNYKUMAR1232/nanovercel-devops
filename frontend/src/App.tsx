@@ -740,6 +740,7 @@ const App: React.FC = () => {
                                 onChange={(val) => loadAiModels(val)}
                                 options={[
                                   { value: 'groq', label: 'Groq (Free Tier)' },
+                                  { value: 'apinex', label: 'APInex (Free Models)' },
                                   { value: 'opencode', label: 'OpenCode' },
                                   { value: 'openai', label: 'OpenAI' },
                                   { value: 'anthropic', label: 'Anthropic' },
