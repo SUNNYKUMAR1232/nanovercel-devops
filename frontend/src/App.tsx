@@ -527,23 +527,17 @@ const App: React.FC = () => {
             }}
           >
             <div style={{ padding: '20px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div
+              <img
+                src="/favicon.svg"
+                alt="NanoVercel"
                 style={{
                   width: 32,
                   height: 32,
                   borderRadius: 8,
-                  background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fff',
-                  fontSize: 16,
                   flexShrink: 0,
-                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)',
+                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
                 }}
-              >
-                <RocketOutlined />
-              </div>
+              />
               <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
                 <Title level={5} style={{ margin: 0 }}>
                   NanoVercel
