@@ -45,7 +45,11 @@ NanoVercel supports fullstack apps as well as split Frontend + Backend architect
 - Set **Monorepo Root Dir (`rootDir`)** (e.g., `frontend`, `backend`, `apps/web`, `apps/api`) when registering or editing an app.
 - Git clones/pulls the repository once per project, while `.env` files, build commands, and `systemd` service `WorkingDirectory` execute inside `<appDir>/<rootDir>`.
 
-### 3. Linked Frontend ↔ Backend `/api/*` Zero-CORS Proxying
+### 3. Assigned Runtime Ports
+- Dynamic services receive an assigned `PORT`; the service launch command exports it after loading project environment variables, so a saved `PORT` value cannot override the assignment.
+- Common Node.js framework start scripts with fixed port flags are adjusted in the deployed checkout. Custom or unsupported applications must listen on `PORT` (or their framework's equivalent) to pass the health check.
+
+### 4. Linked Frontend ↔ Backend `/api/*` Zero-CORS Proxying
 - Assign each app a **Service Role** (`frontend`, `backend`, or `fullstack`) for clean filtering and architecture visibility.
 - On any `frontend` or `fullstack` project, choose a target backend in **Proxy `/api/*` to Backend (`apiBackendId`)**.
 - Caddy automatically rewrites `/api/*` on the frontend's public domain (and Primary `/`) directly to `127.0.0.1:<backendPort>`, eliminating CORS preflights and cross-origin cookie issues in production.
