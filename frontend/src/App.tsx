@@ -661,61 +661,54 @@ const App: React.FC = () => {
               />
             )}
             {activeKey === 'resources' && (
-              <Space direction="vertical" size="large" style={{ width: '100%' }}>
-                <Card
-                  title="Databases & Core Services"
-                  extra={
-                    <Button size="small" icon={<SafetyCertificateOutlined />} onClick={() => setActiveKey('settings')}>
-                      Manage Secrets
-                    </Button>
-                  }
-                >
-                  <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                    <Space wrap>
-                      <Tag color={metricsPayload.metrics?.postgresUp !== false ? 'green' : 'red'}>
-                        PostgreSQL {metricsPayload.metrics?.postgresUp !== false ? 'UP' : 'DOWN'}
-                      </Tag>
-                      <Tag color={metricsPayload.metrics?.caddyUp !== false ? 'green' : 'red'}>
-                        Caddy {metricsPayload.metrics?.caddyUp !== false ? 'UP' : 'DOWN'}
-                      </Tag>
-                      <Tag color="blue">Control Plane UP</Tag>
-                    </Space>
-                    <Text>
-                      <strong>PostgreSQL URL:</strong>{' '}
-                      <Text copyable>postgresql://postgres@127.0.0.1:5432/postgres</Text>
-                    </Text>
-                  </Space>
-                </Card>
-                <Card title="Hosted Projects & Services">
-                  <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                    {activeProjects.length === 0 ? (
-                      <Text type="secondary">No active projects running.</Text>
-                    ) : (
-                      activeProjects.map((p) => (
-                        <div
-                          key={p.id}
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            padding: '6px 0',
-                            borderBottom: `1px solid ${isDark ? '#1f222d' : '#f1f5f9'}`,
-                          }}
-                        >
-                          <Space>
-                            <Text strong>{p.name}</Text>
-                            <Tag>{p.stack || 'app'}</Tag>
-                            {p.port ? <Tag color="blue">:{p.port}</Tag> : null}
-                          </Space>
-                          <Tag color={p.serviceState === 'active' ? 'green' : 'orange'}>
-                            {(p.serviceState || 'inactive').toUpperCase()}
-                          </Tag>
-                        </div>
-                      ))
-                    )}
-                  </Space>
-                </Card>
-              </Space>
+              <Card
+                extra={
+                  <Button size="small" icon={<SafetyCertificateOutlined />} onClick={() => setActiveKey('settings')}>
+                    Manage Secrets
+                  </Button>
+                }
+              >
+                <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                  {[
+                    {
+                      name: 'PostgreSQL',
+                      detail: 'postgresql://postgres@127.0.0.1:5432/postgres',
+                      up: metricsPayload.metrics?.postgresUp !== false,
+                    },
+                    {
+                      name: 'Caddy',
+                      detail: 'Reverse Proxy & Auto-HTTPS',
+                      up: metricsPayload.metrics?.caddyUp !== false,
+                    },
+                    {
+                      name: 'NanoVercel Control Plane',
+                      detail: 'systemd: nanovercel.service (:9090)',
+                      up: true,
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.name}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        padding: '8px 0',
+                        borderBottom: `1px solid ${isDark ? '#1f222d' : '#f1f5f9'}`,
+                      }}
+                    >
+                      <Space direction="vertical" size={0}>
+                        <Text strong>{item.name}</Text>
+                        <Text type="secondary" copyable={item.name === 'PostgreSQL'} style={{ fontSize: 12 }}>
+                          {item.detail}
+                        </Text>
+                      </Space>
+                      <Tag color={item.up ? 'green' : 'red'}>{item.up ? 'UP' : 'DOWN'}</Tag>
+                    </div>
+                  ))}
+                </Space>
+              </Card>
             )}
             {activeKey === 'history' && (
               <ProjectsPage
