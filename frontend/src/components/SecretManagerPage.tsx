@@ -43,6 +43,8 @@ const fetchSecretCatalog = async (): Promise<AdminSecretsPayload> => {
 
 export const SecretManagerPage: React.FC = () => {
   const [catalog, setCatalog] = useState<AdminSecretsPayload | null>(null);
+  const [centralKey, setCentralKey] = useState('');
+  const [unlocked, setUnlocked] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState('');
   const [integrationValues, setIntegrationValues] = useState<Record<string, string>>({});
@@ -186,6 +188,54 @@ export const SecretManagerPage: React.FC = () => {
           </Button>
         }
       />
+
+      <Card size="small" title="Central Secret Key">
+        <Space wrap>
+          <Input.Password
+            placeholder="Enter central secret key to view all secrets"
+            value={centralKey}
+            onChange={(e) => setCentralKey(e.target.value)}
+            style={{ width: 280 }}
+          />
+          <Button
+            type="primary"
+            onClick={() => {
+              if (!centralKey.trim()) {
+                message.warning('Enter a central secret key');
+                return;
+              }
+              setUnlocked((u) => !u);
+              message.success(!unlocked ? 'Secrets unlocked' : 'Secrets locked');
+            }}
+          >
+            {unlocked ? 'Lock Secrets' : 'Unlock & Show All'}
+          </Button>
+        </Space>
+      </Card>
+
+      <Card
+        title="PostgreSQL Local Connection"
+        extra={
+          <Button
+            size="small"
+            type="primary"
+            onClick={() => {
+              navigator.clipboard?.writeText('postgresql://postgres@127.0.0.1:5432/postgres');
+              message.success('PostgreSQL URL copied');
+            }}
+          >
+            Copy URL
+          </Button>
+        }
+      >
+        <Space direction="vertical" size={4} style={{ width: '100%' }}>
+          <Text><strong>Host:</strong> <code>127.0.0.1</code> · <strong>Port:</strong> <code>5432</code> · <strong>Username:</strong> <code>postgres</code></Text>
+          <Text><strong>Connection URL:</strong> <code>postgresql://postgres@127.0.0.1:5432/postgres</code></Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            Set <code>DATABASE_URL</code> in any project&apos;s Settings to connect to this database.
+          </Text>
+        </Space>
+      </Card>
 
       <Card
         title={
