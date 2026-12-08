@@ -45,6 +45,10 @@ import { DataTable } from './components/DataTable';
 import { TerminalConsole } from './components/TerminalConsole';
 import { SecretManagerPage } from './components/SecretManagerPage';
 import './index.css';
+import NProgress from 'nprogress';
+import 'nprogress/nprogress.css';
+
+NProgress.configure({ showSpinner: false, speed: 350, minimum: 0.15 });
 
 const { Header, Sider, Content } = Layout;
 const { Title, Text } = Typography;
@@ -192,6 +196,7 @@ const App: React.FC = () => {
 
   const fetchDashboardData = async () => {
     setLoading(true);
+    NProgress.start();
     try {
       const metRes = await fetch('/api/metrics');
       if (!metRes.ok) {
@@ -221,6 +226,7 @@ const App: React.FC = () => {
       message.error('Failed to load dashboard data');
     } finally {
       setLoading(false);
+      NProgress.done();
     }
   };
 
@@ -632,6 +638,15 @@ const App: React.FC = () => {
             </Space>
           </Header>
           <Content style={{ margin: '24px' }}>
+            {loading && projects.length === 0 ? (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+                <div className="nv-modern-loader">
+                  <div className="nv-modern-loader-ring" />
+                  <Text type="secondary" style={{ fontSize: 13 }}>Loading...</Text>
+                </div>
+              </div>
+            ) : (
+            <>
             {activeKey === 'overview' && (
               <OverviewPage
                 projects={activeProjects}
@@ -916,6 +931,8 @@ const App: React.FC = () => {
             )}
             {activeKey === 'ai' && (
               <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
+            )}
+            </>
             )}
           </Content>
         </Layout>
