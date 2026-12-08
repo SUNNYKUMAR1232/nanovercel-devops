@@ -984,3 +984,25 @@ body {
   background: linear-gradient(90deg, #2563eb, #4f46e5, #06b6d4);
   animation: nv-loader-slide 1s ease-in-out infinite;
 }
+
+/* Modern Centered Animated Loader */
+@keyframes nv-spin {
+  to { transform: rotate(360deg); }
+}
+
+.nv-modern-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.nv-modern-loader-ring {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid rgba(59, 130, 246, 0.15);
+  border-top-color: #3b82f6;
+  border-right-color: #6366f1;
+  animation: nv-spin 0.75s linear infinite;
+}
