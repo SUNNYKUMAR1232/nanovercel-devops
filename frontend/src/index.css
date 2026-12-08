@@ -912,3 +912,34 @@ body {
 [data-theme='light'] .nv-deploy-step-description {
   color: #475569 !important;
 }
+
+/* Modern Vibrant Polish */
+.ant-btn-primary {
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
+  border: none !important;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.ant-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.35) !important;
+}
+
+.ant-card {
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+[data-theme='light'] .nv-deploy-summary {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%) !important;
+  border: 1px solid #c7d2fe !important;
+}
+
+[data-theme='dark'] .nv-deploy-summary {
+  background: linear-gradient(135deg, #11131a 0%, #171a2b 100%) !important;
+  border: 1px solid #2e3454 !important;
+}
+
+.nv-deploy-step-done {
+  border-color: rgba(34, 197, 94, 0.35) !important;
+}
