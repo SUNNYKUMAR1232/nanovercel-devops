@@ -32,7 +32,6 @@ import {
   CodeOutlined,
   HistoryOutlined,
   CloseOutlined,
-  RocketOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -98,16 +97,6 @@ const pageTitles: Record<string, string> = {
   terminal: 'Terminal',
   settings: 'Settings',
   ai: 'AI Deploy Assistant',
-};
-
-const pageIcons: Record<string, React.ReactNode> = {
-  overview: <DashboardOutlined />,
-  projects: <ProjectOutlined />,
-  history: <HistoryOutlined />,
-  trash: <DeleteOutlined />,
-  terminal: <CodeOutlined />,
-  settings: <SettingOutlined />,
-  ai: <RobotOutlined />,
 };
 
 type GitHubRepository = {
@@ -527,23 +516,17 @@ const App: React.FC = () => {
             }}
           >
             <div style={{ padding: '20px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div
+              <img
+                src="/favicon.svg"
+                alt="NanoVercel"
                 style={{
                   width: 32,
                   height: 32,
                   borderRadius: 8,
-                  background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fff',
-                  fontSize: 16,
                   flexShrink: 0,
-                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)',
+                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
                 }}
-              >
-                <RocketOutlined />
-              </div>
+              />
               <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
                 <Title level={5} style={{ margin: 0 }}>
                   NanoVercel
@@ -603,9 +586,8 @@ const App: React.FC = () => {
               {isMobile && (
                 <Button icon={<MenuOutlined />} onClick={() => setMobileNavOpen(true)} />
               )}
-              <Text strong style={{ fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                {pageIcons[activeKey]}
-                <span>{pageTitles[activeKey] || 'Dashboard'}</span>
+              <Text strong style={{ fontSize: 16 }}>
+                {pageTitles[activeKey] || 'Dashboard'}
               </Text>
             </Space>
             <Space size={isMobile ? 4 : 'small'}>
