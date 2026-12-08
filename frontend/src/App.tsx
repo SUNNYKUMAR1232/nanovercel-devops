@@ -32,6 +32,7 @@ import {
   CodeOutlined,
   HistoryOutlined,
   CloseOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -41,6 +42,7 @@ import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
 import { DataTable } from './components/DataTable';
 import { TerminalConsole } from './components/TerminalConsole';
+import { SecretManagerPage } from './components/SecretManagerPage';
 import './index.css';
 
 const { Header, Sider, Content } = Layout;
@@ -815,6 +817,15 @@ const App: React.FC = () => {
                         </Card>
                       </Space>
                     ),
+                  },
+                  {
+                    key: 'secrets',
+                    label: (
+                      <span>
+                        <SafetyCertificateOutlined /> Secret Manager
+                      </span>
+                    ),
+                    children: <SecretManagerPage />,
                   },
                   {
                     key: 'trash-retention',
