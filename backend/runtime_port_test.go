@@ -131,3 +131,20 @@ func TestSystemdStartCommandOverridesProjectEnvironmentFile(t *testing.T) {
 		t.Fatalf("systemd start command must set the assigned port after loading .env:\n%s", unit)
 	}
 }
+
+func TestDefaultNpmBuildInstallIncludesDevDependencies(t *testing.T) {
+	wantInstall := "if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi"
+	build, _ := stackDefaults("node", 3002)
+	if !strings.HasPrefix(build, wantInstall+" && ") {
+		t.Fatalf("default build command = %q, want clean install with dev dependencies", build)
+	}
+
+	legacyBuild := "npm install --no-audit --no-fund && npm run build && npm prune --omit=dev"
+	if got := normalizeDefaultNpmBuildCommand(legacyBuild); got != build {
+		t.Fatalf("normalized legacy build = %q, want %q", got, build)
+	}
+	customBuild := "npm install --no-audit --no-fund --legacy-peer-deps && npm run build"
+	if got := normalizeDefaultNpmBuildCommand(customBuild); got != customBuild {
+		t.Fatalf("custom build command was changed: %q", got)
+	}
+}

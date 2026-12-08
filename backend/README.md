@@ -20,6 +20,7 @@ A single-binary Go (`<15 MB` RAM) Vercel-like DevOps Host Engine built specifica
 ## Capabilities
 
 - **Frontend, Backend & Fullstack Deployments:** Presets for Next.js (`nextjs-standalone`), React / Vite / Vue Static SPAs (`frontend-static` at `0 MB` RAM via Caddy), Node.js / Express (`node`), Python FastAPI/Uvicorn (`python`), and Go (`go`).
+- **Reproducible Node Builds:** Uses `npm ci --include=dev` when a `package-lock.json` is available, ensuring build tools such as TypeScript are installed before framework builds.
 - **Monorepo `rootDir` Support:** Deploy multiple services from one repository by targeting subdirectories (e.g., `frontend`, `backend`, `apps/api`).
 - **Zero-CORS `/api/*` Proxy Linking:** Link a `frontend` or `fullstack` app to a `backend` service via `apiBackendId` so Caddy routes `/api/*` straight to the backend's internal port on the same origin.
 - **1-Click Rollbacks & GitHub Webhooks:** Roll back to any deployed commit hash or wire `/api/webhook/<projectId>?key=...` for push-to-deploy.
