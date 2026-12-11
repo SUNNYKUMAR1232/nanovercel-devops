@@ -91,7 +91,16 @@ export const BeszelMonitoringPanel: React.FC = () => {
         />
       )}
 
-      {data.reachable && (
+      {data.reachable && data.systems.length === 0 && (
+        <Alert
+          type="info"
+          showIcon
+          message="Connected to Beszel Hub — no servers registered yet"
+          description="Add your servers (e.g. aws-edge on 127.0.0.1:45876) in Beszel Hub to stream live CPU, RAM, Disk, and container metrics here."
+        />
+      )}
+
+      {data.reachable && data.systems.length > 0 && (
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
           <Row gutter={[12, 12]}>
             {data.systems.map((sys: BeszelSystem) => {
