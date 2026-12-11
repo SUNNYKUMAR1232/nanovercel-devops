@@ -20,6 +20,7 @@ import {
   DesktopOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
+import { BeszelMonitoringPanel } from './BeszelMonitoringPanel';
 
 const { Text } = Typography;
 
@@ -163,6 +164,9 @@ export const MachinesPage: React.FC = () => {
           <Table rowKey="id" dataSource={machines} columns={columns} loading={loading} pagination={{ pageSize: 10 }} />
         )}
       </Card>
+      <div style={{ marginTop: 16 }}>
+        <BeszelMonitoringPanel />
+      </div>
 
       <Modal
         title={settingsMachine ? `Machine Settings — ${settingsMachine.name}` : 'Machine Settings'}
