@@ -14,14 +14,11 @@ func TestFetchBeszelOverviewUnconfigured(t *testing.T) {
 	t.Setenv("BESZEL_PASSWORD", "")
 
 	res := fetchBeszelOverview()
-	if res.Configured {
-		t.Fatalf("expected Configured=false when BESZEL_URL is empty")
+	if !res.Configured || !res.Reachable {
+		t.Fatalf("expected in-process Configured=true and Reachable=true when BESZEL_URL is empty")
 	}
-	if res.Reachable {
-		t.Fatalf("expected Reachable=false when BESZEL_URL is empty")
-	}
-	if len(res.Systems) != 0 {
-		t.Fatalf("expected 0 systems, got %d", len(res.Systems))
+	if len(res.Systems) != 1 || res.Systems[0].ID != "local" {
+		t.Fatalf("expected 1 local system, got %+v", res.Systems)
 	}
 }
 
