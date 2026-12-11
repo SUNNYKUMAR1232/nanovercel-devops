@@ -16,6 +16,7 @@ import {
   DeleteOutlined,
 } from '@ant-design/icons';
 import type { AdminMatrixPayload, MachineRecord, MetricSample, MetricsPayload, Project } from '../types';
+import { BeszelMonitoringPanel } from './BeszelMonitoringPanel';
 
 const { Text, Title } = Typography;
 
@@ -265,6 +266,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           action={onRefresh && <Button size="small" onClick={onRefresh}>Retry</Button>}
         />
       )}
+      <BeszelMonitoringPanel />
       {false && <Card className="nv-ai-wash">
         <Row align="middle" justify="space-between" gutter={[16, 16]}>
           <Col>

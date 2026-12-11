@@ -182,3 +182,35 @@ export interface ChatMessage {
   model?: string;
   actions?: AIAction[];
 }
+
+export interface BeszelSystem {
+  id: string;
+  name: string;
+  host: string;
+  port?: string;
+  status: string;
+  updated?: string;
+  info?: Record<string, number | string | boolean>;
+}
+
+export interface BeszelContainer {
+  id: string;
+  name: string;
+  system: string;
+  cpu: number;
+  mem: number;
+  memPct?: number;
+  netSent?: number;
+  netRecv?: number;
+  created?: string;
+}
+
+export interface BeszelOverviewResponse {
+  configured: boolean;
+  reachable: boolean;
+  url?: string;
+  error?: string;
+  systems: BeszelSystem[];
+  containers: BeszelContainer[];
+  fetchedAt: string;
+}

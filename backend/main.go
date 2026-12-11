@@ -535,6 +535,9 @@ func main() {
 		writeJSON(w, 200, response)
 	})
 
+	mux.HandleFunc("/api/monitoring/beszel/overview", requireAuth(handleBeszelOverview))
+	mux.HandleFunc("/api/monitoring/beszel/history", requireAuth(handleBeszelHistory))
+	mux.HandleFunc("/api/monitoring/alerts", requireAuth(handleMonitoringAlerts))
 	mux.HandleFunc("/api/metrics", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		claims, _ := getRequestClaims(r)
 		m := getSystemMetrics()
