@@ -172,6 +172,25 @@ func fetchBeszelOverview() BeszelOverviewResponse {
 
 	baseURL := beszelBaseURL()
 	if baseURL == "" {
+		// In-process mode: collect local host & Docker container metrics directly
+		// without requiring a separate Beszel Hub service.
+		m := getSystemMetrics()
+		res.Configured = true
+		res.Reachable = true
+		res.URL = "in-process"
+		res.Systems = []BeszelSystem{
+			{
+				ID:     "local",
+				Name:   m.Hostname,
+				Host:   "127.0.0.1",
+				Status: "up",
+				Info: map[string]interface{}{
+					"cpu": m.Load1m * 10,
+					"mp":  m.MemPercent,
+					"dp":  m.DiskPctNum,
+				},
+			},
+		}
 		return res
 	}
 	res.Configured = true
