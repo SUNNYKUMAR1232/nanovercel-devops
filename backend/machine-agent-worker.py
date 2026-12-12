@@ -520,23 +520,38 @@ def verify_project_health(project):
         health_path = "/" + health_path
     if re.search(r"[\x00-\x1f\x7f]", health_path):
         raise ValueError("invalid health-check path")
-    deadline = time.time() + 10
+    started = time.monotonic()
+    deadline = started + 60
+    responding = False
+    delay = 0.5
     last_error = "no response"
-    while time.time() < deadline:
+    while time.monotonic() < deadline:
+        code = None
         try:
             request = urllib.request.Request("http://127.0.0.1:{}{}".format(port, health_path))
-            with urllib.request.urlopen(request, timeout=2) as response:
+            with urllib.request.urlopen(request, timeout=min(8, max(0.1, deadline - time.monotonic()))) as response:
                 if 200 <= response.status < 400:
                     return
+                code = response.status
                 last_error = "HTTP {}".format(response.status)
         except urllib.error.HTTPError as error:
+            error.close()
             if not (project.get("healthPath") or "").strip() and 400 <= error.code < 500:
                 return
+            code = error.code
             last_error = "HTTP {}".format(error.code)
         except Exception as error:
             last_error = str(error)
-        time.sleep(0.5)
-    raise RuntimeError("health check failed after 10 seconds ({})".format(last_error))
+        now = time.monotonic()
+        if code is not None and not responding:
+            responding = True
+            delay = 0.5
+            deadline = min(started + 120, now + (60 if code in (502, 503, 504) else 20))
+        time.sleep(max(0, min(delay, deadline - now)))
+        delay = min(4, delay * 2)
+    hint = "Check service logs and dependencies" if responding else "Check the start command and PORT"
+    raise RuntimeError("health check failed after {:.1f}s ({}). {}".format(
+        time.monotonic() - started, last_error, hint))
 
 
 def run_job(job):

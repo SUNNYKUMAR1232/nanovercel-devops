@@ -755,12 +755,20 @@ func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
 	}
 
 	appendLog(fmt.Sprintf("=== Post-Deploy Healthcheck Gate (%s) ===", targetURL))
-	client := &http.Client{Timeout: 2 * time.Second}
-	deadline := time.Now().Add(10 * time.Second)
+	client := &http.Client{Timeout: 8 * time.Second}
+	started := time.Now()
+	deadline := started.Add(time.Minute)
+	responding := false
+	delay := 500 * time.Millisecond
 	lastErr := "no response"
 
-	for {
+	for time.Now().Before(deadline) {
 		start := time.Now()
+		client.Timeout = deadline.Sub(start)
+		if client.Timeout <= 0 {
+			break
+		}
+		client.Timeout = min(client.Timeout, 8*time.Second)
 		resp, err := client.Get(targetURL)
 		latencyMs := time.Since(start).Milliseconds()
 		if err == nil {
@@ -775,6 +783,16 @@ func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
 				return nil
 			}
 			lastErr = fmt.Sprintf("HTTP %d", code)
+			if !responding {
+				responding = true
+				delay = 500 * time.Millisecond
+				grace := 20 * time.Second
+				if code == 502 || code == 503 || code == 504 {
+					grace = time.Minute
+				}
+				deadline = started.Add(min(2*time.Minute, time.Since(started)+grace))
+				appendLog(fmt.Sprintf("Service responded with %s. Retrying for up to %s.", lastErr, grace))
+			}
 		} else {
 			lastErr = err.Error()
 		}
@@ -782,7 +800,8 @@ func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
 		if time.Now().After(deadline) {
 			break
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(min(delay, time.Until(deadline)))
+		delay = min(4*time.Second, delay*2)
 	}
 
 	if strings.Contains(strings.ToLower(lastErr), "connection refused") {
@@ -791,7 +810,7 @@ func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
 			p.Port,
 		))
 	}
-	return fmt.Errorf("healthcheck failed after 10s (%s)", lastErr)
+	return fmt.Errorf("healthcheck failed after %.1fs (%s). Check service logs and dependencies", time.Since(started).Seconds(), lastErr)
 }
 
 func startAsyncDeploy(projectID, trigger, targetCommit string) (DeploymentRecord, error) {
