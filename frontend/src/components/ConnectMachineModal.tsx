@@ -1,12 +1,20 @@
 import { useState } from 'react'
-import { Alert, Button, Form, Input, Modal, Select, Typography } from 'antd'
+import { Alert, Button, Form, Input, Modal, Select, Typography, message } from 'antd'
+import { CopyOutlined } from '@ant-design/icons'
 
 export function Installation({ command }: { command: string }) {
   if (!command) return <Alert type="info" showIcon title="An HTTPS control plane domain is required"
-    description="Set the main domain under Settings and enable HTTPS. Then open this machine in Resources to get the installation command. Localhost is not reachable from a remote machine." />
+    description="Open NanoVercel through a reachable HTTPS domain. Then open this machine in Resources to get the installation command. Localhost is not reachable from a remote machine." />
   return <>
-    <Typography.Paragraph>Run this once on the Linux host with systemd. Keep the command private because it contains the agent credential.</Typography.Paragraph>
-    <Typography.Paragraph copyable={{ text: command }} code>Copy agent installation command</Typography.Paragraph>
+    <Typography.Paragraph>Run this once on the Linux host with systemd. The agent will connect to {window.location.host}. Keep the command private because it contains the agent credential.</Typography.Paragraph>
+    <Button icon={<CopyOutlined />} onClick={async () => {
+      try {
+        await navigator.clipboard.writeText(command)
+        message.success('Installation command copied')
+      } catch {
+        message.error('Allow clipboard access for this site and try again.')
+      }
+    }}>Copy agent installation command</Button>
   </>
 }
 

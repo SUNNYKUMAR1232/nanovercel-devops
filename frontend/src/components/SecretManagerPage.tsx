@@ -311,7 +311,7 @@ export const SecretManagerPage: React.FC = () => {
           type="warning"
           showIcon
           message="The previous token is now invalid."
-          description="The new token is only shown once. Save it securely. NanoVercel does not currently provide a safe machine-agent installer; do not run the control-plane installer on this machine."
+          description="The new token is shown only once. Reopen this machine in Resources and use Agent setup to copy a fresh installation command."
         />
         <Input.Password
           readOnly

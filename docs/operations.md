@@ -4,7 +4,7 @@
 
 ## Machine resources
 
-Resources shows NanoVercel Control Plane first when host metrics are available, followed by the registered machines visible in the workspace. Use Add machine to register a Linux host. Configure a reachable HTTPS main domain before installing the agent. Open the machine details and choose Agent setup to copy its private installation command. Run the command on the target Linux host with systemd. A machine stays pending until its first heartbeat and goes offline after two minutes without a heartbeat.
+Resources shows NanoVercel Control Plane first when host metrics are available, followed by the registered machines visible in the workspace. Use Add machine to register a Linux host. Open NanoVercel on a stable HTTPS domain reachable from the target host. The installer download and agent connection use the dashboard hostname and port you opened. Open the machine details and choose Agent setup to copy its private installation command. Run the command on the target Linux host with systemd. A machine stays pending until its first heartbeat and goes offline after two minutes without a heartbeat.
 
 The page polls every ten seconds. CPU percentage requires two samples. Older agents can report one-minute load instead of CPU percentage. Reinstall the current agent to report CPU usage and uptime. Windows control plane disk usage refers to the drive containing the working directory.
 
