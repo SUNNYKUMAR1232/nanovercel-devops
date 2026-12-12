@@ -1,6 +1,7 @@
 <p align="center"><img src="frontend/public/favicon.svg" width="72" alt=""></p>
 
 <h1 align="center">NanoVercel</h1>
+
 <p align="center"><strong>Deploy GitHub projects to your own Linux servers.</strong></p>
 <p align="center">Manage builds, domains, machine health and traffic from one self-hosted dashboard.</p>
 <p align="center"><a href="docs/quickstart.md">Quickstart</a> · <a href="docs/README.md">Documentation</a> · <a href="docs/deploy.md">First deployment</a> · <a href="docs/assistant.md">AI assistant</a></p>
