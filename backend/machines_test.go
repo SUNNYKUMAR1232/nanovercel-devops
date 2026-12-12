@@ -16,7 +16,9 @@ func TestMachineInstallCommandUsesDedicatedAgentInstaller(t *testing.T) {
 	for _, expected := range []string{
 		"https://control.example/machine-agent.sh",
 		"curl -4fsSL",
-		"--tlsv1.2 --tls-max 1.2",
+		"--tlsv1.2 --connect-timeout 8 --max-time 30",
+		"for n in 1 2 3 4 5",
+		"[ \"$n\" -lt 5 ] || exit 1",
 		"--mode=oracle",
 		shellQuote("--name=" + machine.Name),
 		shellQuote("--token=" + machine.AgentToken),
@@ -28,6 +30,16 @@ func TestMachineInstallCommandUsesDedicatedAgentInstaller(t *testing.T) {
 	}
 	if strings.Contains(command, "/install.sh") || strings.Contains(command, "| sudo bash") {
 		t.Fatalf("install command uses the control-plane installer or pipes directly to bash: %q", command)
+	}
+}
+
+func TestAgentWorkerDownloadBeforeConfig(t *testing.T) {
+	script := string(machineAgentInstallScript)
+	download := strings.Index(script, "/machine-agent-worker.py")
+	if download < 0 || download >= strings.Index(script, "mv -f") ||
+		!strings.Contains(script, "for n in 1 2 3 4 5") ||
+		strings.Contains(script, "--retry-all-errors") || strings.Contains(script, "--tls-max") {
+		t.Fatal("worker must download with portable retries before replacing configuration")
 	}
 }
 

@@ -67,6 +67,18 @@ if ! command -v python3 >/dev/null 2>&1; then
   apt-get install -y -qq python3
 fi
 
+# Finish the download before replacing any existing agent configuration.
+worker_tmp="$(mktemp)"
+trap 'rm -f "$worker_tmp"' EXIT
+for n in 1 2 3 4 5; do
+  if curl -4fsSL --proto '=https' --tlsv1.2 --connect-timeout 8 --max-time 30 "${SERVER}/machine-agent-worker.py" -o "$worker_tmp"; then
+    break
+  fi
+  [ "$n" -lt 5 ] || exit 1
+  sleep 2
+done
+python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$worker_tmp"
+
 if ! getent group nanovercel-agent >/dev/null 2>&1; then
   groupadd --system nanovercel-agent
 fi
@@ -83,9 +95,6 @@ chown root:root "$config_tmp"
 chmod 600 "$config_tmp"
 mv -f "$config_tmp" /etc/nanovercel/machine-agent.env
 
-worker_tmp="$(mktemp)"
-trap 'rm -f "$worker_tmp"' EXIT
-curl -4fsSL --tlsv1.2 --tls-max 1.2 "${SERVER}/machine-agent-worker.py" -o "$worker_tmp"
 install -o root -g root -m 755 "$worker_tmp" /usr/local/bin/nanovercel-machine-agent.py
 
 cat > /etc/systemd/system/nanovercel-machine-agent.service <<'UNIT'

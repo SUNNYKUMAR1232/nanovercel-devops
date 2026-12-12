@@ -344,7 +344,8 @@ func machineInstallCommand(m Machine, host string) string {
 	for i, arg := range args {
 		quotedArgs[i] = shellQuote(arg)
 	}
-	return fmt.Sprintf("tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -4fsSL --tlsv1.2 --tls-max 1.2 %s -o \"$tmp\" && sudo bash \"$tmp\" %s", scriptURL, strings.Join(quotedArgs, " "))
+	// Older curl releases lack --retry-all-errors. Retry the download only.
+	return fmt.Sprintf(`(tmp=$(mktemp) || exit 1; trap 'rm -f "$tmp"' EXIT; for n in 1 2 3 4 5; do if curl -4fsSL --proto '=https' --tlsv1.2 --connect-timeout 8 --max-time 30 %s -o "$tmp"; then break; fi; [ "$n" -lt 5 ] || exit 1; sleep 2; done; sudo bash "$tmp" %s)`, scriptURL, strings.Join(quotedArgs, " "))
 }
 
 func shellQuote(value string) string {
