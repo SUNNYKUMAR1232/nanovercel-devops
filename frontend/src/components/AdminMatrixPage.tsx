@@ -1,3 +1,4 @@
+import { tableLoader } from './tableLoader'
 import React from 'react';
 import { Badge, Card, Col, Empty, Progress, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import {
@@ -256,7 +257,7 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
       >
         <Table
           rowKey="id"
-          loading={loading}
+          loading={tableLoader(loading)}
           dataSource={users}
           columns={userColumns}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
@@ -275,7 +276,7 @@ export const AdminMatrixPage: React.FC<AdminMatrixPageProps> = ({ matrix, loadin
       >
         <Table
           rowKey="id"
-          loading={loading}
+          loading={tableLoader(loading)}
           dataSource={machines}
           columns={machineColumns}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}

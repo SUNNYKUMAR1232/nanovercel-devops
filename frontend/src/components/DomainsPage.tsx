@@ -27,7 +27,7 @@ export const DomainsPage: React.FC<DomainsPageProps> = ({ metricsPayload, onRefr
       setAutoEnabled(!!metricsPayload.dnsAuto.enabled);
       if (metricsPayload.dnsAuto.provider) setProvider(metricsPayload.dnsAuto.provider);
     }
-  }, [metricsPayload]);
+  }, [metricsPayload.mainDomain, metricsPayload.mainDomainSsl, metricsPayload.dnsAuto?.enabled, metricsPayload.dnsAuto?.provider]);
 
   const handleSave = async () => {
     if (!mainDomain.trim()) {

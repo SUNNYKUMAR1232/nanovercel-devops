@@ -200,7 +200,7 @@ func handleAdminDemoAccount(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"enabled": enabled, "email": demoAccountEmail, "projectCount": projectCount,
 			"projectLimit": demoProjectLimit, "messagesUsed": messagesUsed, "dailyChatLimit": demoChatDailyLimit,
-			"chatbotAvailable": readGroqAPIKey() != "",
+			"chatbotAvailable": demoAIAvailable(),
 		})
 	case http.MethodPost:
 		if !decodeAdminSecretJSON(w, r, &struct{}{}) {
@@ -271,7 +271,7 @@ func handleDemoOverview(w http.ResponseWriter, r *http.Request) {
 		},
 		"chatbot": map[string]any{
 			"messagesUsed": messagesUsed, "dailyLimit": demoChatDailyLimit,
-			"resetsAt": resetAt, "available": readGroqAPIKey() != "",
+			"resetsAt": resetAt, "available": demoAIAvailable(),
 		},
 	})
 }
@@ -399,6 +399,8 @@ func demoChatCompletion(ctxRequest *http.Request, provider, model, apiKey, promp
 		}
 	} else {
 		switch provider {
+		case "openrouter":
+			endpoint = routerBase + "/chat/completions"
 		case "groq":
 			endpoint = "https://api.groq.com/openai/v1/chat/completions"
 		case "openai":
@@ -463,6 +465,13 @@ func demoChatCompletion(ctxRequest *http.Request, provider, model, apiKey, promp
 	return result.Choices[0].Message.Content, nil
 }
 
+func demoAIAvailable() bool {
+	mu.RLock()
+	provider := appState.GroqAI.Provider
+	mu.RUnlock()
+	return providerKey(provider) != ""
+}
+
 func handleDemoChat(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -479,14 +488,14 @@ func handleDemoChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Prompt must be between 1 and 2000 bytes"})
 		return
 	}
-	apiKey := readGroqAPIKey()
+	mu.RLock()
+	provider, model := strings.ToLower(strings.TrimSpace(appState.GroqAI.Provider)), strings.TrimSpace(appState.GroqAI.Model)
+	mu.RUnlock()
+	apiKey := providerKey(provider)
 	if apiKey == "" {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Demo chatbot is temporarily unavailable"})
 		return
 	}
-	mu.RLock()
-	provider, model := strings.ToLower(strings.TrimSpace(appState.GroqAI.Provider)), strings.TrimSpace(appState.GroqAI.Model)
-	mu.RUnlock()
 	if provider == "" {
 		provider = "groq"
 	}

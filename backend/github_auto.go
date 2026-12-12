@@ -92,7 +92,7 @@ func projectWebhookURL(p Project, mainDomain string, mainSSL bool) string {
 }
 
 func ensureGitHubWebhook(p Project) error {
-	tok := readGitHubToken()
+	_, tok := projectGithub(p)
 	if tok == "" {
 		return fmt.Errorf("GitHub token not configured")
 	}
@@ -107,7 +107,7 @@ func ensureGitHubWebhook(p Project) error {
 	hookURL := projectWebhookURL(p, md, ssl)
 
 	client := &http.Client{Timeout: 12 * time.Second}
-	listURL := fmt.Sprintf("https://api.github.com/repos/%s/%s/hooks", owner, repo)
+	listURL := fmt.Sprintf("%s/repos/%s/%s/hooks", githubAPIBaseURL, owner, repo)
 	req, _ := http.NewRequest(http.MethodGet, listURL, nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -160,174 +160,99 @@ func ensureGitHubWebhook(p Project) error {
 }
 
 func autoRegisterProjectWebhook(p Project) {
-	mu.RLock()
-	auto := appState.GitHub.AutoWebhook
-	mu.RUnlock()
-	if !auto || readGitHubToken() == "" {
+	link, tok := projectGithub(p)
+	if !link.AutoWebhook || tok == "" {
 		return
 	}
 	_ = ensureGitHubWebhook(p)
 }
 
 func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	c, ok := getRequestClaims(r)
+	if !ok {
+		w.WriteHeader(401)
+		return
+	}
 	switch r.Method {
-	case http.MethodGet:
-		mu.RLock()
-		cfg := appState.GitHub
-		mu.RUnlock()
-		normalizeGitHubConfig(&cfg)
-		writeJSON(w, http.StatusOK, map[string]any{"github": cfg})
-
-	case http.MethodPost:
+	case "GET":
+	case "POST", "DELETE":
 		var body struct {
-			Token       string `json:"token"`
-			AutoWebhook *bool  `json:"autoWebhook"`
-			SyncAll     bool   `json:"syncAll"`
+			Token       string
+			AutoWebhook *bool
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
-			return
-		}
-		if t := strings.TrimSpace(body.Token); t != "" {
-			if status, err := validateGitHubToken(r.Context(), t); err != nil {
-				writeJSON(w, status, map[string]string{"error": err.Error()})
+		if r.Method == "POST" {
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body) != nil {
+				w.WriteHeader(400)
 				return
 			}
-			if err := os.WriteFile(githubTokenFile, []byte(t), 0o600); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
-		}
-		mu.Lock()
-		if body.AutoWebhook != nil {
-			appState.GitHub.AutoWebhook = *body.AutoWebhook
-		}
-		normalizeGitHubConfig(&appState.GitHub)
-		cfg := appState.GitHub
-		projs := append([]Project(nil), appState.Projects...)
-		_ = saveStateLocked()
-		mu.Unlock()
-
-		synced := 0
-		var errs []string
-		if body.SyncAll && cfg.TokenSet {
-			for _, p := range projs {
-				if err := ensureGitHubWebhook(p); err != nil {
-					errs = append(errs, p.ID+": "+err.Error())
-				} else {
-					synced++
+			body.Token = strings.TrimSpace(body.Token)
+			if body.Token != "" {
+				if status, err := validateGitHubToken(r.Context(), body.Token); err != nil {
+					writeJSON(w, status, map[string]string{"error": err.Error()})
+					return
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":     true,
-			"github": cfg,
-			"synced": synced,
-			"errors": errs,
-		})
-
+		mu.Lock()
+		link := appState.GitHubLinks[githubKey(c)]
+		var err error
+		if r.Method == "DELETE" {
+			// Keep the immutable login ID for OAuth-only accounts so they can return.
+			if !strings.HasPrefix(c.Email, "github:") || strings.Contains(c.Email, "@") {
+				link = githubLink{}
+			}
+			link.AutoWebhook = false
+			err = saveGithubLinkLocked(c, link, "")
+		} else if body.Token != "" {
+			if body.AutoWebhook != nil {
+				link.AutoWebhook = *body.AutoWebhook
+			}
+			link.Login = ""
+			err = saveGithubLinkLocked(c, link, body.Token)
+		} else if body.AutoWebhook != nil && len(link.Encrypted) > 0 {
+			old := link
+			link.AutoWebhook = *body.AutoWebhook
+			appState.GitHubLinks[githubKey(c)] = link
+			err = saveStateLocked()
+			if err != nil {
+				appState.GitHubLinks[githubKey(c)] = old
+			}
+		} else {
+			mu.Unlock()
+			writeJSON(w, 400, map[string]string{"error": "Connect GitHub first"})
+			return
+		}
+		mu.Unlock()
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": "Could not save GitHub connection"})
+			return
+		}
 	default:
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-func handleGitHubOAuthStart(w http.ResponseWriter, r *http.Request) {
-	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
-	if cid == "" {
-		http.Error(w, "GitHub OAuth is not configured yet (set GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET on EC2)", http.StatusBadRequest)
+		w.WriteHeader(405)
 		return
 	}
-	scheme := "https"
-	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "http"
-	}
-	redirectURI := fmt.Sprintf("%s://%s/api/auth/github/callback", scheme, r.Host)
-	authURL := fmt.Sprintf("https://github.com/login/oauth/authorize?client_id=%s&scope=repo,admin:repo_hook&redirect_uri=%s", cid, redirectURI)
-	http.Redirect(w, r, authURL, http.StatusFound)
-}
-
-func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.URL.Query().Get("code"))
-	cid := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
-	csec := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET"))
-	if code == "" || cid == "" || csec == "" {
-		http.Error(w, "Missing GitHub OAuth code or credentials", http.StatusBadRequest)
-		return
-	}
-
-	payload, _ := json.Marshal(map[string]string{
-		"client_id":     cid,
-		"client_secret": csec,
-		"code":          code,
-	})
-	req, _ := http.NewRequest(http.MethodPost, "https://github.com/login/oauth/access_token", bytes.NewReader(payload))
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 12 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		http.Error(w, "GitHub OAuth exchange failed: "+err.Error(), http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	var tokRes struct {
-		AccessToken string `json:"access_token"`
-		Error       string `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &tokRes)
-	if tokRes.AccessToken == "" {
-		http.Error(w, "GitHub OAuth failed: "+tokRes.Error, http.StatusUnauthorized)
-		return
-	}
-
-	_ = os.WriteFile(githubTokenFile, []byte(tokRes.AccessToken), 0o600)
-	mu.Lock()
-	appState.GitHub.TokenSet = true
-	appState.GitHub.AutoWebhook = true
-	_ = saveStateLocked()
-	mu.Unlock()
-
-	setSessionCookie(w, r, SessionClaims{
-		UserID:   "github",
-		Email:    "github",
-		TenantID: "default",
-		Role:     "owner",
-	})
-	http.Redirect(w, r, "/", http.StatusFound)
+	link, tok := githubConnection(c)
+	writeJSON(w, 200, map[string]any{"github": GitHubConfig{TokenSet: tok != "", AutoWebhook: link.AutoWebhook}, "oauthEnabled": githubLoginEnabled(), "login": link.Login, "ok": true})
 }
 
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != "GET" {
+		w.WriteHeader(405)
 		return
 	}
-	tok := readGitHubToken()
+	c, ok := getRequestClaims(r)
+	if !ok {
+		w.WriteHeader(401)
+		return
+	}
+	_, tok := githubConnection(c)
 	if tok == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "GitHub not connected yet. Sign in with GitHub or add your token in Connect GitHub."})
+		writeJSON(w, 400, map[string]string{"error": "Connect GitHub in Settings or enter a public repository URL."})
 		return
 	}
-	reposURL := strings.TrimRight(githubAPIBaseURL, "/") + "/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member"
-	req, _ := http.NewRequest(http.MethodGet, reposURL, nil)
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	client := &http.Client{Timeout: 12 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "GitHub API failed: " + err.Error()})
-		return
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "GitHub rejected the saved token"})
-		return
-	}
-	if resp.StatusCode >= 300 {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("GitHub API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))})
-		return
-	}
-	var ghRepos []struct {
+	type repository struct {
 		Name          string `json:"name"`
 		FullName      string `json:"full_name"`
 		CloneURL      string `json:"clone_url"`
@@ -336,11 +261,39 @@ func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {
 		Language      string `json:"language"`
 		UpdatedAt     string `json:"updated_at"`
 	}
-	if err := json.Unmarshal(raw, &ghRepos); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Invalid GitHub repos response"})
-		return
+	repos := []repository{}
+	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for page := 1; ; page++ {
+		url := fmt.Sprintf("%s/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member&page=%d", strings.TrimRight(githubAPIBaseURL, "/"), page)
+		req, err := http.NewRequestWithContext(r.Context(), "GET", url, nil)
+		if err != nil {
+			w.WriteHeader(500)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Accept", "application/vnd.github+json")
+		res, err := client.Do(req)
+		if err != nil {
+			writeJSON(w, 502, map[string]string{"error": "GitHub is unavailable. Retry shortly."})
+			return
+		}
+		var batch []repository
+		decodeErr := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&batch)
+		res.Body.Close()
+		if res.StatusCode == 401 {
+			writeJSON(w, 401, map[string]string{"error": "GitHub authorization expired. Reconnect your account."})
+			return
+		}
+		if res.StatusCode != 200 || decodeErr != nil {
+			writeJSON(w, 502, map[string]string{"error": "Could not load repositories. Check GitHub permissions or retry later."})
+			return
+		}
+		repos = append(repos, batch...)
+		if !strings.Contains(res.Header.Get("Link"), "rel=\"next\"") {
+			break
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"repos": ghRepos})
+	writeJSON(w, 200, map[string]any{"repos": repos})
 }
 
 func startGitHubBranchPoller() {
@@ -380,7 +333,9 @@ func startGitHubBranchPoller() {
 				if !validGitBranchName(branch) {
 					continue
 				}
-				out, err := exec.Command("git", "ls-remote", p.RepoURL, "refs/heads/"+branch).Output()
+				cmd := exec.Command("git", "ls-remote", "--", p.RepoURL, "refs/heads/"+branch)
+				authorizeGit(cmd, p)
+				out, err := cmd.Output()
 				if err != nil {
 					continue
 				}

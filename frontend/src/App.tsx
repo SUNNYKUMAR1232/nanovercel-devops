@@ -1,3 +1,15 @@
+import { AssistantMark } from './components/AssistantMark';
+import { PageLoader } from './components/PageLoader'
+import { openRouterModel } from './assistantStream'
+import { AdminUsers, EmailPreferences } from './components/AdminUsers';
+import { animateHeading, animatePage } from './pageMotion';
+import { DeploymentMachine } from './components/DeploymentMachine';
+import { ProjectAlerts } from './components/ProjectAlerts';
+import { useFleet } from './useFleet';
+import { MachinesPage } from './components/MachinesPage';
+import { ConnectMachineModal } from './components/ConnectMachineModal';
+import './components/machines.css';
+import { controlPlane, projectList } from './projectList';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Layout,
@@ -11,14 +23,15 @@ import {
   message,
   ConfigProvider,
   theme,
-  Spin,
   Drawer,
 } from 'antd';
 import {
+  LogoutOutlined,
+  BarChartOutlined,
   DashboardOutlined,
   ProjectOutlined,
   GlobalOutlined,
-  RobotOutlined,
+  MoreOutlined,
   ReloadOutlined,
   GithubOutlined,
   DeleteOutlined,
@@ -31,13 +44,11 @@ import {
   SettingOutlined,
   CodeOutlined,
   HistoryOutlined,
-  CloseOutlined,
   SafetyCertificateOutlined,
   DatabaseOutlined,
 } from '@ant-design/icons';
-import { Card, FloatButton, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
+import { Card, Dropdown, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
-import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
@@ -45,13 +56,16 @@ import { DataTable } from './components/DataTable';
 import { TerminalConsole } from './components/TerminalConsole';
 import { SecretManagerPage } from './components/SecretManagerPage';
 import './index.css';
-import NProgress from 'nprogress';
-import 'nprogress/nprogress.css';
+import './shell.css';
 
-NProgress.configure({ showSpinner: false, speed: 350, minimum: 0.15 });
+const OverviewPage = React.lazy(() => import('./components/OverviewPage'));
+const AnalyticsView = React.lazy(() =>
+  import('./pages/AnalyticsView').then(({ AnalyticsView }) => ({ default: AnalyticsView })),
+);
+
 
 const { Header, Sider, Content } = Layout;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const darkTheme = {
   algorithm: theme.darkAlgorithm,
@@ -97,7 +111,8 @@ const lightTheme = {
 };
 
 const pageTitles: Record<string, string> = {
-  overview: 'System Overview',
+  overview: 'Overview',
+  analytics: 'Web Analytics',
   projects: 'Projects',
   resources: 'Machine Resources',
   history: 'Deployment History',
@@ -114,7 +129,7 @@ type GitHubRepository = {
   private: boolean;
 };
 
-const VALID_TABS = new Set(['overview', 'projects', 'resources', 'history', 'trash', 'terminal', 'settings']);
+const VALID_TABS = new Set(['overview', 'analytics', 'projects', 'resources', 'history', 'trash', 'terminal', 'settings']);
 
 const getTabFromHash = (): string => {
   if (typeof window === 'undefined') return 'overview';
@@ -122,31 +137,38 @@ const getTabFromHash = (): string => {
   return VALID_TABS.has(raw) ? raw : 'overview';
 };
 
-const App: React.FC = () => {
+const App: React.FC<{ account: string; admin: boolean; emailPreferences: boolean; isDark: boolean; toggleTheme: () => void }> = ({ isDark, toggleTheme, admin, emailPreferences, account }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('nv-theme') !== 'light';
-    }
-    return true;
-  });
   const [trashRetentionDays, setTrashRetentionDays] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       return Number(localStorage.getItem('nv-trash-retention') || '3');
     }
     return 3;
   });
+  const [analyticsProject, setAnalyticsProject] = useState('');
+  const openAnalytics = (project: Project) => {
+    setAnalyticsProject(project.id);
+    setActiveKey('analytics');
+  };
   const [activeKey, setActiveKey] = useState<string>(getTabFromHash);
+  const [addingMachine, setAddingMachine] = useState(false);
+
   const [projects, setProjects] = useState<Project[]>([]);
   const [deployments, setDeployments] = useState<DeploymentRecord[]>([]);
   const [metricsPayload, setMetricsPayload] = useState<MetricsPayload>({} as MetricsPayload);
   const [metricsLoaded, setMetricsLoaded] = useState(false);
   const [metricsError, setMetricsError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [githubOpen, setGithubOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [createOpen, setCreateOpen] = useState(() => new URLSearchParams(location.search).get('deploy') === '1');
+  const fleet = useFleet(createOpen || ['projects', 'history', 'terminal', 'resources', 'overview'].includes(activeKey));
+  const [githubOAuth, setGithubOAuth] = useState(false);
+  const [githubLogin, setGithubLogin] = useState('');
+  const [autoWebhook, setAutoWebhook] = useState(false);
+  const [githubTab] = useState(() => new URLSearchParams(location.search).has('github'));
+  const repoVersion = React.useRef(0);
   const [githubConnected, setGithubConnected] = useState<boolean | null>(null);
   const [githubStatusError, setGithubStatusError] = useState<string | null>(null);
   const [githubRepos, setGithubRepos] = useState<GitHubRepository[]>([]);
@@ -196,7 +218,6 @@ const App: React.FC = () => {
 
   const fetchDashboardData = async () => {
     setLoading(true);
-    NProgress.start();
     try {
       const metRes = await fetch('/api/metrics');
       if (!metRes.ok) {
@@ -226,7 +247,6 @@ const App: React.FC = () => {
       message.error('Failed to load dashboard data');
     } finally {
       setLoading(false);
-      NProgress.done();
     }
   };
 
@@ -234,7 +254,9 @@ const App: React.FC = () => {
     const response = await fetch('/api/github/config');
     const data = await response.json() as {
       error?: string;
-      github?: { tokenSet?: boolean };
+      github?: { tokenSet?: boolean; autoWebhook?: boolean };
+      login?: string;
+      oauthEnabled?: boolean;
     };
     if (!response.ok) {
       throw new Error(data.error || `GitHub status request failed (HTTP ${response.status})`);
@@ -244,11 +266,15 @@ const App: React.FC = () => {
     }
     const connected = Boolean(data.github?.tokenSet);
     setGithubConnected(connected);
+    setGithubOAuth(!!data.oauthEnabled);
+    setGithubLogin(data.login || '');
+    setAutoWebhook(!!data.github.autoWebhook);
     setGithubStatusError(null);
     return connected;
   }, []);
 
   const loadGitHubRepos = useCallback(async (): Promise<GitHubRepository[] | null> => {
+    const version = ++repoVersion.current;
     setGithubReposLoading(true);
     setGithubReposError(null);
     try {
@@ -257,9 +283,11 @@ const App: React.FC = () => {
         error?: string;
         repos?: GitHubRepository[];
       };
+      if (version !== repoVersion.current) return null;
       if (!response.ok) {
         if (response.status === 401) {
           setGithubConnected(false);
+          setGithubRepos([]);
           setGithubStatusError(data.error || 'GitHub rejected the saved token. Connect again.');
         }
         throw new Error(data.error || `GitHub repository request failed (HTTP ${response.status})`);
@@ -271,23 +299,35 @@ const App: React.FC = () => {
       setGithubRepos(repositories);
       return repositories;
     } catch (error) {
+      if (version !== repoVersion.current) return null;
       const errorMessage = error instanceof Error ? error.message : 'Could not load GitHub repositories';
       setGithubReposError(errorMessage);
       message.error(errorMessage);
       return null;
     } finally {
-      setGithubReposLoading(false);
+      if (version === repoVersion.current) setGithubReposLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadGitHubStatus()
-      .then((connected) => connected ? loadGitHubRepos() : null)
+    const params = new URLSearchParams(location.search);
+    if (params.get('login') === 'failed') message.error('GitHub authorization failed. Check the account and repository permissions.');
+    if (params.has('login') || params.has('github') || params.has('deploy')) {
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
+    const timer = window.setTimeout(() => void loadGitHubStatus()
       .catch((error) => {
         const errorMessage = error instanceof Error ? error.message : 'Could not load GitHub connection status';
         setGithubStatusError(errorMessage);
-      });
-  }, [loadGitHubRepos, loadGitHubStatus]);
+      }), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadGitHubStatus]);
+
+  useEffect(() => {
+    if (!createOpen || !githubConnected) return;
+    const timer = window.setTimeout(() => void loadGitHubRepos(), 0);
+    return () => window.clearTimeout(timer);
+  }, [createOpen, githubConnected, loadGitHubRepos]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -296,6 +336,35 @@ const App: React.FC = () => {
         window.history.replaceState(null, '', targetHash);
       }
     }
+  }, [activeKey]);
+
+  useEffect(() => {
+    if ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
+    let pulseTimer: number | undefined;
+    let pulse: (() => void) | undefined;
+    // A cancelled render or StrictMode remount should not count as a visit.
+    const timer = window.setTimeout(() => {
+      let visitor = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+      try {
+        visitor = localStorage.getItem('nv-dashboard-visitor') || visitor;
+        localStorage.setItem('nv-dashboard-visitor', visitor);
+      } catch { /* Use a temporary identifier when storage is unavailable. */ }
+      const send = (heartbeat: boolean) => fetch('/api/analytics/event?project=' + controlPlane.id, {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visitor, heartbeat, hidden: document.hidden, path: '/' + activeKey, referrer: document.referrer ? new URL(document.referrer).origin : '' }),
+      }).then(response => {
+        if (!heartbeat && response.ok) window.dispatchEvent(new Event('nv-control-plane-view'));
+      }).catch(() => {});
+      void send(false);
+      pulse = () => { if (!document.hidden) void send(true); };
+      pulseTimer = window.setInterval(pulse, 20000);
+      document.addEventListener('visibilitychange', pulse);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(pulseTimer);
+      if (pulse) document.removeEventListener('visibilitychange', pulse);
+    };
   }, [activeKey]);
 
   useEffect(() => {
@@ -323,6 +392,7 @@ const App: React.FC = () => {
       try {
         const res = await fetch('/api/metrics');
         if (!res.ok) {
+          if (res.status === 401) { location.replace("/"); return }
           if (res.status === 429) {
             const retryAfterSeconds = Number(res.headers.get('Retry-After'));
             const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
@@ -382,11 +452,7 @@ const App: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem('nv-theme', isDark ? 'dark' : 'light');
-    document.body.style.backgroundColor = isDark ? '#0a0a0f' : '#f8fafc';
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-  }, [isDark]);
+
 
   const handleProjectAction = async (id: string, action: string) => {
     try {
@@ -409,16 +475,16 @@ const App: React.FC = () => {
   const handleUpdateProject = async (id: string, settings: Record<string, unknown>): Promise<boolean> => {
     try {
       const res = await fetch('/api/projects', {
-        method: 'PUT',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, ...settings }),
+        body: JSON.stringify({ projectId: id, ...settings }),
       });
       if (res.ok) {
         message.success('Project updated');
         fetchDashboardData();
         return true;
       } else {
-        message.error('Failed to update project');
+        message.error((await res.json().catch(() => null))?.error || 'Failed to update project');
         return false;
       }
     } catch {
@@ -427,7 +493,9 @@ const App: React.FC = () => {
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string }) => {
+  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string }) => {
+    if (creating) return;
+    setCreating(true);
     try {
       const res = await fetch('/api/projects', {
         method: 'POST',
@@ -437,47 +505,42 @@ const App: React.FC = () => {
           repoUrl: values.repo_url,
           branch: values.branch,
           host: values.domain,
+          machineId: values.machineId === '__host__' ? '' : values.machineId,
         }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null) as { error?: string } | null;
         throw new Error(data?.error || `Failed to create project (HTTP ${res.status})`);
       }
-      message.success('Project created');
+      message.success(values.machineId === '__host__' ? 'Project created on the control plane' : 'Deployment queued for the selected machine');
       setCreateOpen(false);
       createForm.resetFields();
       fetchDashboardData();
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Create project failed');
+    } finally {
+      setCreating(false);
     }
   };
 
-  const handleConnectGithub = async (values: { token?: string }) => {
+  const updateGithub = async (values?: { token?: string; autoWebhook?: boolean }) => {
     try {
-      const res = await fetch('/api/github/config', {
-        method: 'POST',
+      const response = await fetch('/api/github/config', {
+        method: values ? 'POST' : 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: values ? JSON.stringify(values) : undefined,
       });
-      const data = await res.json() as {
-        error?: string;
-        github?: { tokenSet?: boolean };
-      };
-      if (!res.ok) {
-        throw new Error(data.error || `GitHub connection failed (HTTP ${res.status})`);
-      }
-      if (!data.github?.tokenSet) {
-        throw new Error('GitHub did not confirm a saved token');
-      }
-      setGithubConnected(true);
-      setGithubStatusError(null);
-      setGithubOpen(false);
+      if (!response.ok) throw new Error((await response.json()).error || 'Could not update GitHub');
+      repoVersion.current++;
+      setGithubRepos([]);
+      setGithubReposError(null);
+      setGithubReposLoading(false);
       githubForm.resetFields();
-      message.success('GitHub connected');
-      setCreateOpen(true);
-      await loadGitHubRepos();
+      if (!values) createForm.resetFields();
+      await loadGitHubStatus();
+      message.success(values ? 'GitHub settings saved' : 'GitHub disconnected from NanoVercel');
     } catch (error) {
-      message.error(error instanceof Error ? error.message : 'GitHub connection failed');
+      message.error(error instanceof Error ? error.message : 'GitHub update failed');
     }
   };
 
@@ -504,10 +567,26 @@ const App: React.FC = () => {
   const activeProjects = projects.filter((p) => !p.deletedAt);
   const trashedProjects = projects.filter((p) => !!p.deletedAt);
 
+  const signOut = async () => {
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!res.ok) throw new Error();
+      location.replace('/');
+    } catch { message.error('Sign out failed. Please retry.'); }
+  };
+  const themeLabel = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+  const brand = (
+    <a href="#/overview" className="nv-wordmark" onClick={() => setMobileNavOpen(false)}>
+      <img src="/favicon.svg" width="34" height="34" alt="" />
+      NanoVercel
+    </a>
+  );
+
   const navItems = [
     { key: 'overview', icon: <DashboardOutlined />, label: 'Overview' },
     { key: 'projects', icon: <ProjectOutlined />, label: 'Projects' },
     { key: 'resources', icon: <DatabaseOutlined />, label: 'Resources' },
+    { key: 'analytics', icon: <BarChartOutlined />, label: 'Web Analytics' },
     { key: 'history', icon: <HistoryOutlined />, label: 'History' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
     { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
@@ -516,12 +595,9 @@ const App: React.FC = () => {
 
   return (
     <ConfigProvider theme={isDark ? darkTheme : lightTheme}>
-      {loading && (
-        <div className="nv-top-loader" aria-label="Loading">
-          <div className="nv-top-loader-bar" />
-        </div>
-      )}
-      <Layout style={{ minHeight: '100vh' }}>
+      {addingMachine && <ConnectMachineModal onClose={() => setAddingMachine(false)} onCreated={fleet.reload} />}
+
+      <Layout inert={aiOpen} style={{ minHeight: '100vh' }}>
         {!isMobile && (
           <Sider
             theme={isDark ? 'dark' : 'light'}
@@ -531,27 +607,7 @@ const App: React.FC = () => {
               borderRight: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}`,
             }}
           >
-            <div style={{ padding: '20px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <img
-                src="/favicon.svg"
-                alt="NanoVercel"
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
-                  flexShrink: 0,
-                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
-                }}
-              />
-              <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
-                <Title level={5} style={{ margin: 0 }}>
-                  NanoVercel
-                </Title>
-                <Text type="secondary" style={{ fontSize: 11 }}>
-                  Open Self-Hosted Deploy
-                </Text>
-              </div>
-            </div>
+            <div className="nv-brand-slot">{brand}</div>
             <Menu
               theme={isDark ? 'dark' : 'light'}
               mode="inline"
@@ -562,7 +618,7 @@ const App: React.FC = () => {
           </Sider>
         )}
         <Drawer
-          title="NanoVercel"
+          title={brand}
           placement="left"
           open={isMobile && mobileNavOpen}
           onClose={() => setMobileNavOpen(false)}
@@ -584,84 +640,64 @@ const App: React.FC = () => {
           />
         </Drawer>
         <Layout>
-          <Header
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 8,
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '10px 16px',
-              height: 'auto',
-              minHeight: 64,
-              background: isDark ? '#11131a' : '#ffffff',
-              borderBottom: `1px solid ${isDark ? '#1f222d' : '#e2e8f0'}`,
-            }}
-          >
-            <Space>
-              {isMobile && (
-                <Button icon={<MenuOutlined />} onClick={() => setMobileNavOpen(true)} />
-              )}
-              <Text strong style={{ fontSize: 16 }}>
-                {pageTitles[activeKey] || 'Dashboard'}
-              </Text>
-            </Space>
-            <Space size={isMobile ? 4 : 'small'}>
-              <Button
-                icon={isDark ? <SunOutlined /> : <MoonOutlined />}
-                onClick={() => setIsDark((d) => !d)}
-                title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              />
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => setCreateOpen(true)}
-                title="Deploy Project"
-              >
-                {!isMobile && 'Deploy Project'}
+          <Header className="nv-appbar">
+            <div className="nv-location">
+              {isMobile
+                ? <Button type="text" aria-label="Open navigation" icon={<MenuOutlined />} onClick={() => setMobileNavOpen(true)} />
+                : <span className="nv-section-icon">{navItems.find(item => item.key === activeKey)?.icon}</span>}
+              <h1 key={activeKey} ref={animateHeading}>{pageTitles[activeKey] || 'Dashboard'}</h1>
+            </div>
+            <div className="nv-tools">
+              {metricsLoaded && <ProjectAlerts metrics={metricsPayload} navigate={setActiveKey} />}
+              {!isMobile && <>
+                <Button type="text" aria-label="Refresh" title="Refresh" icon={<ReloadOutlined />} loading={loading} onClick={fetchDashboardData} />
+                <Button type="text" aria-label={themeLabel} title={themeLabel} icon={isDark ? <SunOutlined /> : <MoonOutlined />} onClick={toggleTheme} />
+              </>}
+              <Button type="primary" className="nv-deploy-action" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}
+                aria-label="Deploy Project" title="Deploy Project">
+                {isMobile ? 'Deploy' : 'Deploy project'}
               </Button>
-              <Button
-                icon={<GithubOutlined />}
-                onClick={() => setGithubOpen(true)}
-                title={githubConnected ? 'GitHub Connected' : 'Connect GitHub'}
-              >
-                {!isMobile && (githubConnected ? 'GitHub Connected' : 'Connect GitHub')}
-              </Button>
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={fetchDashboardData}
-                loading={loading}
-                title="Refresh"
-              >
-                {!isMobile && 'Refresh'}
-              </Button>
-            </Space>
+              {isMobile ? <Dropdown trigger={['click']} placement="bottomRight" menu={{
+                items: [
+                  { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh', onClick: fetchDashboardData },
+                  { key: 'theme', icon: isDark ? <SunOutlined /> : <MoonOutlined />, label: themeLabel, onClick: toggleTheme },
+                  { type: 'divider' },
+                  { key: 'logout', icon: <LogoutOutlined />, label: 'Sign out', onClick: signOut },
+                ],
+              }}>
+                <Button type="text" aria-label="More actions" icon={<MoreOutlined />} />
+              </Dropdown> : <>
+                <span className="nv-rule" />
+                <Button type="text" icon={<LogoutOutlined />} title="Sign out" aria-label="Sign out" onClick={signOut} />
+              </>}
+            </div>
           </Header>
-          <Content style={{ margin: '24px' }}>
-            {loading && projects.length === 0 ? (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-                <div className="nv-modern-loader">
-                  <div className="nv-modern-loader-ring" />
-                  <Text type="secondary" style={{ fontSize: 13 }}>Loading...</Text>
-                </div>
-              </div>
+          <Content style={{ margin: '24px', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            {loading && !metricsLoaded ? (
+              <PageLoader label="Loading dashboard" />
             ) : (
-            <>
+            <React.Suspense fallback={<PageLoader label="Loading page" />}>
+            <div key={activeKey} data-page={activeKey} ref={animatePage}>
+            {activeKey === 'analytics' && (
+              <AnalyticsView
+                  projects={projectList(activeProjects)}
+                  selected={analyticsProject}
+                  onSelect={setAnalyticsProject}
+                />
+            )}
             {activeKey === 'overview' && (
               <OverviewPage
-                projects={activeProjects}
-                machines={[]}
-                metricsPayload={metricsPayload}
-                metricsAvailable={metricsLoaded}
-                metricsError={metricsError}
-                onRefresh={fetchDashboardData}
-                onNavigate={(key) => {
-                  if (key === 'ai') setAiOpen(true);
-                  else setActiveKey(key);
-                }}
-                onOpenCreate={() => setCreateOpen(true)}
-                onOpenConnectMachine={() => setActiveKey('settings')}
-              />
+                  projects={projectList(activeProjects)}
+                  machines={fleet.fleet?.machines}
+                  canViewHostServices={!!fleet.fleet?.includeHost}
+                  fleetError={fleet.error}
+                  metricsPayload={metricsPayload}
+                  metricsAvailable={metricsLoaded}
+                  metricsError={metricsError}
+                  onNavigate={setActiveKey}
+                  onAnalytics={openAnalytics}
+                  onOpenCreate={() => setCreateOpen(true)}
+                />
             )}
             {activeKey === 'projects' && (
               <ProjectsPage
@@ -671,53 +707,15 @@ const App: React.FC = () => {
                 onOpenCreate={() => setCreateOpen(true)}
                 onAction={handleProjectAction}
                 onOpenLogs={openProjectLogs}
+                onOpenAnalytics={openAnalytics}
                 onUpdateProject={handleUpdateProject}
+                source={fleet}
                 mode="projects"
               />
             )}
             {activeKey === 'resources' && (
-              <Card>
-                <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                  {[
-                    {
-                      name: 'PostgreSQL',
-                      detail: 'postgresql://postgres@127.0.0.1:5432/postgres',
-                      up: metricsPayload.metrics?.postgresUp !== false,
-                    },
-                    {
-                      name: 'Caddy',
-                      detail: 'Reverse Proxy & Auto-HTTPS',
-                      up: metricsPayload.metrics?.caddyUp !== false,
-                    },
-                    {
-                      name: 'NanoVercel Control Plane',
-                      detail: 'systemd: nanovercel.service (:9090)',
-                      up: true,
-                    },
-                  ].map((item) => (
-                    <div
-                      key={item.name}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 8,
-                        padding: '8px 0',
-                        borderBottom: `1px solid ${isDark ? '#1f222d' : '#f1f5f9'}`,
-                      }}
-                    >
-                      <Space direction="vertical" size={0}>
-                        <Text strong>{item.name}</Text>
-                        <Text type="secondary" copyable={item.name === 'PostgreSQL'} style={{ fontSize: 12 }}>
-                          {item.detail}
-                        </Text>
-                      </Space>
-                      <Tag color={item.up ? 'green' : 'red'}>{item.up ? 'UP' : 'DOWN'}</Tag>
-                    </div>
-                  ))}
-                </Space>
-              </Card>
+              <MachinesPage source={fleet} metrics={metricsPayload.metrics} metricsError={metricsError}
+                onAdd={() => setAddingMachine(true)} onRefresh={() => { fleet.reload(); void fetchDashboardData(); }} />
             )}
             {activeKey === 'history' && (
               <ProjectsPage
@@ -727,7 +725,9 @@ const App: React.FC = () => {
                 onOpenCreate={() => setCreateOpen(true)}
                 onAction={handleProjectAction}
                 onOpenLogs={openProjectLogs}
+                onOpenAnalytics={openAnalytics}
                 onUpdateProject={handleUpdateProject}
+                source={fleet}
                 mode="history"
               />
             )}
@@ -780,10 +780,44 @@ const App: React.FC = () => {
                 ]}
               />
             )}
-            {activeKey === 'terminal' && <TerminalConsole />}
+            {activeKey === 'terminal' && <TerminalConsole source={fleet} />}
             {activeKey === 'settings' && (
-              <Tabs
+              <Tabs defaultActiveKey={githubTab ? 'github' : 'domains'}
                 items={[
+                  ...(admin ? [{ key: 'users', label: 'Users', children: <AdminUsers /> }] : []),
+                  ...(emailPreferences ? [{ key: 'email', label: 'Email preferences', children: <EmailPreferences /> }] : []),
+                  {
+                    key: 'github', label: <span><GithubOutlined /> GitHub</span>,
+                    children: <Card title="GitHub repository access" style={{ maxWidth: 560 }}>
+                      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                        {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
+                        {githubConnected && <>
+                          <Space><Tag color="success">Connected</Tag><Text strong>{githubLogin ? '@' + githubLogin : 'Personal access token'}</Text></Space>
+                          <Text>Open Deploy project to choose from your authorized repositories.</Text>
+                          <Button onClick={() => void updateGithub({ autoWebhook: !autoWebhook })}>
+                            {autoWebhook ? 'Disable' : 'Enable'} automatic webhooks for new projects
+                          </Button>
+                          <Popconfirm title="Disconnect GitHub?" description="Removes your saved repository token. Private deployments will need new authorization. Existing webhooks remain."
+                            onConfirm={() => updateGithub()} okText="Disconnect">
+                            <Button danger>Disconnect GitHub</Button>
+                          </Popconfirm>
+                          <Text type="secondary">To revoke the app grant on GitHub, open <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer">Authorized OAuth Apps</a>.</Text>
+                        </>}
+                        {githubConnected === false && <>
+                          {githubOAuth ? <>
+                            <Text>GitHub will request read and write access to public and private repositories, including webhooks.</Text>
+                            <Button type="primary" icon={<GithubOutlined />} href="/api/auth/github?link=1">Connect GitHub</Button>
+                          </> : <Text type="secondary">OAuth is unavailable on this server. You can connect a personal access token.</Text>}
+                          <Form form={githubForm} layout="vertical" onFinish={updateGithub}>
+                            <Form.Item name="token" label="Personal access token" rules={[{ required: true, whitespace: true }]}>
+                              <Input.Password autoComplete="off" placeholder="GitHub token" />
+                            </Form.Item>
+                            <Button htmlType="submit">Save token</Button>
+                          </Form>
+                        </>}
+                      </Space>
+                    </Card>,
+                  },
                   {
                     key: 'domains',
                     label: (
@@ -806,21 +840,29 @@ const App: React.FC = () => {
                           <Form
                             form={aiKeyForm}
                             layout="vertical"
-                            initialValues={{ provider: 'groq', model: 'openai/gpt-oss-120b', apiKey: '' }}
+                            initialValues={{ provider: metricsPayload.groqAi?.provider || 'groq', model: metricsPayload.groqAi?.model || 'openai/gpt-oss-120b', apiKey: '' }}
                             onFinish={async (vals) => {
                               const res = await fetch('/api/ai/config', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify(vals),
                               });
-                              if (res.ok) message.success('AI key & config saved');
-                              else message.error('Failed to save AI config');
+                              if (res.ok) {
+                                aiKeyForm.setFieldValue('apiKey', '');
+                                message.success('AI key & config saved');
+                                void fetchDashboardData();
+                              } else message.error((await res.json()).error || 'Failed to save AI config');
                             }}
                           >
                             <Form.Item name="provider" label="Provider">
                               <Select
-                                onChange={(val) => loadAiModels(val)}
+                                onChange={(val) => {
+                                  aiKeyForm.setFieldsValue({ apiKey: '', model: val === 'openrouter' ? openRouterModel : undefined });
+                                  setAiModels(val === 'openrouter' ? [openRouterModel] : []);
+                                  void loadAiModels(val, '');
+                                }}
                                 options={[
+                                  { value: 'openrouter', label: 'OpenRouter' },
                                   { value: 'groq', label: 'Groq (Free Tier)' },
                                   { value: 'apinex', label: 'APInex (Free Models)' },
                                   { value: 'opencode', label: 'OpenCode' },
@@ -851,37 +893,7 @@ const App: React.FC = () => {
                             </Space>
                           </Form>
                         </Card>
-                        <Card
-                          title={
-                            <Space>
-                              <span>GitHub Personal Access Token</span>
-                              {githubConnected && <Tag color="success">Connected</Tag>}
-                            </Space>
-                          }
-                        >
-                          {githubStatusError && (
-                            <Text type="danger" style={{ display: 'block', marginBottom: 12 }}>
-                              {githubStatusError}
-                            </Text>
-                          )}
-                          {githubConnected && (
-                            <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-                              Repositories are fetched automatically when you connect.
-                            </Text>
-                          )}
-                          <Form layout="vertical" onFinish={handleConnectGithub}>
-                            <Form.Item
-                              name="token"
-                              label="GitHub Token"
-                              rules={githubConnected ? [] : [{ required: true, message: 'GitHub token is required' }]}
-                            >
-                              <Input.Password placeholder={githubConnected ? 'Leave blank to keep the current token' : 'github_pat_...'} />
-                            </Form.Item>
-                            <Button type="primary" htmlType="submit">
-                              {githubConnected ? 'Update GitHub Token' : 'Save GitHub Token'}
-                            </Button>
-                          </Form>
-                        </Card>
+
                       </Space>
                     ),
                   },
@@ -929,10 +941,9 @@ const App: React.FC = () => {
                 ]}
               />
             )}
-            {activeKey === 'ai' && (
-              <AiAssistantPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />
-            )}
-            </>
+
+            </div>
+            </React.Suspense>
             )}
           </Content>
         </Layout>
@@ -943,12 +954,22 @@ const App: React.FC = () => {
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         onOk={() => createForm.submit()}
+        confirmLoading={creating}
         okText="Create & Deploy"
       >
         <Form form={createForm} layout="vertical" onFinish={handleCreateProject}>
           <Form.Item name="name" label="Project Name" rules={[{ required: true, message: 'Project name is required' }]}>
             <Input placeholder="my-app" />
           </Form.Item>
+          {githubConnected === false && <Space orientation="vertical" style={{ marginBottom: 16 }}>
+            {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
+            {githubOAuth ? <>
+              <Button href="/api/auth/github?link=1&return=deploy" icon={<GithubOutlined />}>Connect GitHub</Button>
+              <Text type="secondary">Requests read and write access to public and private repositories and webhooks.</Text>
+            </> : <Button icon={<GithubOutlined />} onClick={() => location.assign('/?github=setup#/settings')}>Connect GitHub in Settings</Button>}
+            <Text type="secondary">You can also enter a public repository URL below.</Text>
+          </Space>}
+          {githubConnected === null && githubStatusError && <Text type="danger">{githubStatusError}</Text>}
           {githubConnected && (
             <Space direction="vertical" size="small" style={{ display: 'flex', marginBottom: 16 }}>
               <Text strong>Choose a repository from your GitHub account</Text>
@@ -996,78 +1017,29 @@ const App: React.FC = () => {
           <Form.Item name="branch" label="Branch" initialValue="main">
             <Input />
           </Form.Item>
+          <DeploymentMachine source={fleet} />
           <Form.Item name="domain" label="Domain (optional, for Caddy HTTPS)">
             <Input placeholder="app.example.com" />
           </Form.Item>
         </Form>
       </Modal>
 
-      <Modal
-        title={githubConnected ? 'GitHub Connected' : 'Connect GitHub'}
-        open={githubOpen}
-        onCancel={() => setGithubOpen(false)}
-        onOk={() => githubForm.submit()}
-        okText={githubConnected ? 'Update Token' : 'Save Token'}
-      >
-        {githubConnected && !githubReposError && (
-          <Text type="success" style={{ display: 'block', marginBottom: 16 }}>
-            {githubReposLoading
-              ? 'Connected. Loading repositories...'
-              : `Connected. ${githubRepos.length} repositories loaded and ready to select.`}
-          </Text>
-        )}
-        {githubReposError && <Text type="danger">{githubReposError}</Text>}
-        {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
-        <Form form={githubForm} layout="vertical" onFinish={handleConnectGithub}>
-          <Form.Item
-            name="token"
-            label="GitHub Personal Access Token"
-            rules={githubConnected ? [] : [{ required: true, message: 'GitHub token is required' }]}
-          >
-            <Input.Password placeholder={githubConnected ? 'Leave blank to keep the current token' : 'github_pat_...'} />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-            <Drawer
+      <Drawer
         title={logsProject ? `Logs — ${logsProject.name}` : 'Logs'}
         open={logsOpen}
         onClose={() => setLogsOpen(false)}
         width={680}
       >
-        {logsLoading ? <Spin /> : <div className="nv-log-viewer">{logsContent}</div>}
+        {logsLoading ? <PageLoader size="panel" label="Loading logs" /> : <div className="nv-log-viewer">{logsContent}</div>}
       </Drawer>
 
-      {aiOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            right: isMobile ? 12 : 24,
-            bottom: isMobile ? 76 : 84,
-            width: isMobile ? 'calc(100vw - 24px)' : 420,
-            height: 540,
-            maxHeight: '78vh',
-            zIndex: 1001,
-            borderRadius: 16,
-            overflow: 'hidden',
-            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
-          }}
-        >
-          <AiAssistantPage
-            metricsPayload={metricsPayload}
-            onRefresh={fetchDashboardData}
-            onClose={() => setAiOpen(false)}
-          />
-        </div>
-      )}
+      {aiOpen && <AiAssistantPage account={account} metricsPayload={metricsPayload}
+        onRefresh={fetchDashboardData} onClose={() => setAiOpen(false)} />}
 
-      <FloatButton
-        type="primary"
-        icon={aiOpen ? <CloseOutlined /> : <RobotOutlined />}
-        tooltip="AI Deploy Assistant"
-        onClick={() => setAiOpen((v) => !v)}
-        style={{ right: 24, bottom: 24, zIndex: 1000 }}
-      />
+      {!aiOpen && <button type="button" className="nv-assistant-launcher" aria-haspopup="dialog"
+        aria-label="Open AI assistant" title="NanoVercel AI" onClick={() => setAiOpen(true)}>
+        <AssistantMark />
+      </button>}
     </ConfigProvider>
   );
 };

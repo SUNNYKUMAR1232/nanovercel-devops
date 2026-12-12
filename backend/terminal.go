@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -24,21 +27,50 @@ type terminalChunk struct {
 	Code int    `json:"code,omitempty"`
 }
 
-func resolveTerminalCwd(raw string) string {
-	dir := strings.TrimSpace(raw)
-	if dir == "" || dir == "~" {
-		dir = "/home/ubuntu"
-	} else if strings.HasPrefix(dir, "~/") {
-		dir = filepath.Join("/home/ubuntu", dir[2:])
+var sshAlias = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+func terminalAlias(id string) string {
+	var targets map[string]string
+	if json.Unmarshal([]byte(os.Getenv("NANOVERCEL_TERMINAL_SSH")), &targets) != nil || !sshAlias.MatchString(targets[id]) {
+		return ""
 	}
-	abs, err := filepath.Abs(dir)
+	return targets[id]
+}
+
+func terminalTarget(c SessionClaims, id string) (string, int, string) {
+	if id == "" {
+		return "", 400, "Select a machine"
+	}
+	if id == "__host__" {
+		if c.TenantID != "default" || c.UserID != "admin" {
+			return "", 403, "Administrator access required"
+		}
+		return "", 200, ""
+	}
+	mu.RLock()
+	defer mu.RUnlock()
+	for _, m := range appState.Machines {
+		if m.ID != id || !(c.TenantID == "default" && c.UserID == "admin" || c.TenantID == m.TenantID && c.Role == "owner") {
+			continue
+		}
+		if !isMachineOnline(m, time.Now()) {
+			return "", 409, "Machine is offline"
+		}
+		alias := terminalAlias(id)
+		if alias == "" {
+			return "", 409, "SSH is not configured for this machine"
+		}
+		return alias, 200, ""
+	}
+	return "", 404, "Machine unavailable"
+}
+
+func terminalHome() string {
+	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/home/ubuntu"
+		home, _ = os.Getwd()
 	}
-	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
-		return "/home/ubuntu"
-	}
-	return abs
+	return home
 }
 
 func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +79,18 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	claims, ok := getRequestClaims(r)
+	if !ok {
+		w.WriteHeader(401)
+		return
+	}
+	if typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); typ != "application/json" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		w.WriteHeader(403)
+		return
+	}
 	var body struct {
+		MachineID string `json:"machineId"`
+
 		Command string `json:"command"`
 		Cwd     string `json:"cwd"`
 	}
@@ -68,10 +111,16 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	log.Printf("[TERMINAL AUDIT] remote=%s cwd=%s cmd=%q", r.RemoteAddr, body.Cwd, cmdStr)
-
-	cwd := resolveTerminalCwd(body.Cwd)
-
+	alias, status, message := terminalTarget(claims, body.MachineID)
+	if status != 200 {
+		writeJSON(w, status, map[string]string{"error": message})
+		return
+	}
+	log.Printf("[TERMINAL AUDIT] user=%q machine=%q", claims.UserID, body.MachineID)
+	cwd := body.Cwd
+	if alias == "" && (cwd == "" || cwd == "~") {
+		cwd = terminalHome()
+	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -89,42 +138,74 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Handle pure `cd` or `cd <dir>` directly so cwd persists seamlessly
-	if cmdStr == "cd" || strings.HasPrefix(cmdStr, "cd ") {
-		if !strings.ContainsAny(cmdStr, ";&|\n") {
-			target := strings.TrimSpace(strings.TrimPrefix(cmdStr, "cd"))
-			if target == "" || target == "~" {
-				target = "/home/ubuntu"
-			} else if strings.HasPrefix(target, "~/") {
-				target = filepath.Join("/home/ubuntu", target[2:])
-			} else if !filepath.IsAbs(target) {
-				target = filepath.Join(cwd, target)
-			}
-			abs, err := filepath.Abs(target)
-			if err != nil {
-				sendChunk(terminalChunk{Type: "err", Text: fmt.Sprintf("cd: %v\n", err)})
-				sendChunk(terminalChunk{Type: "exit", Code: 1})
-				return
-			}
-			info, err := os.Stat(abs)
-			if err != nil || !info.IsDir() {
-				sendChunk(terminalChunk{Type: "err", Text: fmt.Sprintf("cd: %s: No such directory\n", abs)})
-				sendChunk(terminalChunk{Type: "exit", Code: 1})
-				return
-			}
-			sendChunk(terminalChunk{Type: "cwd", Cwd: abs})
-			sendChunk(terminalChunk{Type: "exit", Code: 0})
+	changeDir := (cmdStr == "cd" || strings.HasPrefix(cmdStr, "cd ")) && !strings.ContainsAny(cmdStr, ";&|\n")
+	if changeDir && alias == "" {
+		target := strings.Trim(strings.TrimSpace(strings.TrimPrefix(cmdStr, "cd")), "'\"")
+		if target == "" || target == "~" {
+			target = terminalHome()
+		} else if strings.HasPrefix(target, "~/") {
+			target = filepath.Join(terminalHome(), target[2:])
+		} else if !filepath.IsAbs(target) {
+			target = filepath.Join(cwd, target)
+		}
+		abs, err := filepath.Abs(target)
+		if err != nil {
+			sendChunk(terminalChunk{Type: "err", Text: fmt.Sprintf("cd: %v\n", err)})
+			sendChunk(terminalChunk{Type: "exit", Code: 1})
 			return
 		}
+		info, err := os.Stat(abs)
+		if err != nil || !info.IsDir() {
+			sendChunk(terminalChunk{Type: "err", Text: fmt.Sprintf("cd: %s: No such directory\n", abs)})
+			sendChunk(terminalChunk{Type: "exit", Code: 1})
+			return
+		}
+		sendChunk(terminalChunk{Type: "cwd", Cwd: abs})
+		sendChunk(terminalChunk{Type: "exit", Code: 0})
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 
-	// Run inside user's ubuntu-friendly PATH with cwd; allow root or ubuntu tools seamlessly
-	cmd := exec.CommandContext(ctx, "/bin/bash", "-lc", cmdStr)
-	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "HOME=/home/ubuntu")
-
+	var cmd *exec.Cmd
+	if alias != "" {
+		prefix := ""
+		if cwd != "" && cwd != "~" {
+			prefix = "cd " + shellQuote(cwd) + " || exit 1; "
+		}
+		if changeDir {
+			target := strings.Trim(strings.TrimSpace(strings.TrimPrefix(cmdStr, "cd")), "'\"")
+			switch {
+			case target == "" || target == "~":
+				cmdStr = "cd && pwd"
+			case strings.HasPrefix(target, "~/"):
+				cmdStr = "cd \"$HOME\"/" + shellQuote(target[2:]) + " && pwd"
+			default:
+				cmdStr = "cd " + shellQuote(target) + " && pwd"
+			}
+		}
+		cmd = exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10", alias, prefix+cmdStr)
+		if changeDir {
+			out, err := cmd.Output()
+			if err != nil || !strings.HasPrefix(string(out), "/") {
+				sendChunk(terminalChunk{Type: "err", Text: "Could not change remote directory. Check SSH access and path."})
+				sendChunk(terminalChunk{Type: "exit", Code: 1})
+				return
+			}
+			sendChunk(terminalChunk{Type: "cwd", Cwd: strings.TrimSpace(string(out))})
+			sendChunk(terminalChunk{Type: "exit"})
+			return
+		}
+	} else {
+		if runtime.GOOS == "windows" {
+			cmd = exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmdStr)
+		} else {
+			cmd = exec.CommandContext(ctx, "/bin/bash", "-lc", cmdStr)
+		}
+		cmd.Dir = cwd
+		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		sendChunk(terminalChunk{Type: "err", Text: err.Error() + "\n"})

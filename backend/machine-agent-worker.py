@@ -49,8 +49,25 @@ def public_ip():
     return value
 
 
+previous_cpu = None
+
+
 def collect_host_metrics():
+    global previous_cpu
     metrics = {}
+    try:
+        with open("/proc/uptime", encoding="ascii") as f:
+            minutes = int(float(f.read().split()[0])) // 60
+            metrics["uptime"] = f"{minutes // 1440}d {minutes // 60 % 24}h {minutes % 60}m"
+        with open("/proc/stat", encoding="ascii") as f:
+            ticks = list(map(int, f.readline().split()[1:9]))
+        total, idle = sum(ticks), ticks[3] + ticks[4]
+        if previous_cpu and total > previous_cpu[0]:
+            busy = 1 - (idle - previous_cpu[1]) / (total - previous_cpu[0])
+            metrics["cpuPercent"] = round(max(0, min(100, busy * 100)), 1)
+        previous_cpu = total, idle
+    except (OSError, IndexError, ValueError):
+        pass
     try:
         metrics["load1m"] = round(os.getloadavg()[0], 2)
     except Exception:
@@ -85,6 +102,25 @@ def collect_host_metrics():
     return metrics
 
 
+def collect_services():
+    services = {}
+    for action in ("list-unit-files", "list-units"):
+        output = subprocess.check_output(
+            ["systemctl", action, "--type=service", "--all", "--no-legend",
+             "--no-pager", "--plain", "--full"],
+            timeout=5, text=True, stderr=subprocess.DEVNULL,
+        )
+        for line in output.splitlines():
+            cols = line.split()
+            if len(cols) < 2 or not cols[0].endswith(".service"):
+                continue
+            if action == "list-unit-files":
+                services[cols[0]] = "not loaded"
+            elif len(cols) >= 4:
+                services[cols[0]] = "failed" if cols[2] == "failed" else cols[3]
+    return services
+
+
 def heartbeat_loop():
     while not stop_event.is_set():
         try:
@@ -93,6 +129,12 @@ def heartbeat_loop():
                 job_id = active_job
             payload = {"publicIp": ip, "jobId": job_id}
             payload.update(collect_host_metrics())
+            try:
+                services = collect_services()
+                if len(services) <= 8192 and len(json.dumps(services)) < 1500000:
+                    payload["serviceStatuses"] = services
+            except (OSError, subprocess.SubprocessError, UnicodeError):
+                pass  # Keep reporting resource usage if systemd is unavailable.
             api_post("/api/machines/heartbeat", payload)
         except Exception as error:
             print("Machine heartbeat failed: {}".format(error), file=sys.stderr, flush=True)

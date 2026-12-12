@@ -1,0 +1,108 @@
+.access {
+  --panel: #11131a;
+  --line: #2d3040;
+  --muted: #adb3c6;
+  --accent: #afa6ff;
+  --dots: #ffffff12;
+  --shadow: #0005;
+  color-scheme: dark;
+  color: #f5f6ff;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  grid-template-columns: minmax(0, 456px);
+  justify-content: center;
+  padding: clamp(16px, 4vw, 44px);
+  font-family: Inter, system-ui, sans-serif;
+  background:
+    radial-gradient(var(--dots) 1px, transparent 1px) center / 22px 22px,
+    radial-gradient(ellipse at 28% 10%, #7764ff24, transparent 55%),
+    radial-gradient(ellipse at 80% 90%, #29ceea12, transparent 50%);
+}
+
+[data-theme="light"] .access {
+  --panel: #fff;
+  --line: #e0e3ef;
+  --muted: #586176;
+  --accent: #5140cc;
+  --dots: #47459416;
+  --shadow: #27336b16;
+  color-scheme: light;
+  color: #17192a;
+}
+
+.access section {
+  width: 100%;
+  box-sizing: border-box;
+  padding: clamp(22px, 6vw, 40px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 22px 64px var(--shadow);
+}
+
+.access-header, .access-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -.04em;
+}
+
+.access-header {
+  position: relative;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.access-header .ant-btn { position: absolute; right: 0 }
+.access h1, .access p { text-align: center; text-wrap: balance }
+
+.access h1 {
+  margin: 0;
+  font-size: clamp(26px, 6vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -.045em;
+}
+
+.access p, .access-help, .access-switch {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.access p { margin: 8px 0 24px }
+.access .ant-input-prefix { margin-right: 10px; color: var(--muted) }
+.access .ant-form-item { margin-bottom: 18px }
+.access .ant-form-item-label > label { height: auto !important; font-weight: 500 }
+.access .ant-input::placeholder { color: var(--muted); opacity: .9 }
+.access .ant-alert { margin-bottom: 16px }
+.access .ant-btn { font-weight: 600 }
+.access .access-submit.ant-btn { background: #604de4; color: white; box-shadow: none }
+.access .access-submit.ant-btn:hover { background: #5140cc }
+.access .ant-divider { margin: 16px 0; color: var(--muted) }
+.access-github .anticon { font-size: 20px }
+.access-help { margin-top: 12px; font-size: 13px }
+.access-switch {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.access-switch button {
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.access-switch button:hover { text-decoration: underline }
+
+@media (max-width: 480px) {
+  .access .ant-input { font-size: 16px }
+  .access-brand { font-size: 19px; gap: 8px }
+}

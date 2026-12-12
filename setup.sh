@@ -15,12 +15,12 @@ if [ -f package-lock.json ]; then
 else
   npm install
 fi
-npm run build
+npm run build:compact
 
 echo "==> Building Go backend..."
 cd "$ROOT_DIR/backend"
 go mod tidy || true
-go build -o "$ROOT_DIR/nanovercel" .
+go build -trimpath -ldflags="-s -w" -o "$ROOT_DIR/nanovercel" .
 
 echo ""
 echo "Setup complete!"

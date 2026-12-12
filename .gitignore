@@ -2,3 +2,6 @@ nanovercel-linux
 nanovercel
 *.exe
 *.log
+/build-openrouter/
+/build-compact/
+__pycache__/

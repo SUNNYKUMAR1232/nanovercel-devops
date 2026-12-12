@@ -17,12 +17,14 @@ if (Test-Path "package-lock.json") {
 } else {
     & npm.cmd install
 }
-& npm.cmd run build
+& npm.cmd run build:compact
+if ($LASTEXITCODE -ne 0) { throw "Frontend build failed" }
 Pop-Location
 
 Write-Host "==> Building Go backend..."
 Push-Location "$RootDir\backend"
-& go build -o "$RootDir\nanovercel.exe" .
+& go build -trimpath -ldflags="-s -w" -o "$RootDir\nanovercel.exe" .
+if ($LASTEXITCODE -ne 0) { throw "Backend build failed" }
 Pop-Location
 
 Write-Host ""

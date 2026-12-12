@@ -1,0 +1,60 @@
+.nv-loader {
+  --orbit: 80px;
+  --violet: #9c88ff;
+  --aqua: #5ce4ee;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  animation: nv-loader-appear .18s ease-out .16s backwards;
+}
+
+[data-theme="light"] .nv-loader {
+  --violet: #6048e8;
+  --aqua: #008bab;
+}
+
+.nv-loader--screen { min-height: 100dvh }
+.nv-loader--page { flex: 1; min-height: 100px }
+.nv-loader--panel { --orbit: 60px; min-height: clamp(150px, 36dvh, 360px) }
+.nv-loader--compact { --orbit: 42px; min-height: 100% }
+
+.nv-orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--orbit);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #7362ff33, transparent 70%);
+}
+
+.nv-orbit img {
+  width: 46%;
+  filter: drop-shadow(0 3px 8px #7666ff40);
+  animation: nv-logo-breathe 1.8s ease-in-out infinite alternate;
+}
+
+.nv-orbit::before, .nv-orbit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(transparent 20%, var(--violet) 49%, transparent 50% 70%, var(--aqua) 99%, transparent);
+  mask: radial-gradient(closest-side, transparent calc(100% - 3px), black calc(100% - 2px));
+  animation: nv-orbit-turn 1.45s linear infinite;
+}
+
+.nv-orbit::after {
+  inset: 10%;
+  opacity: .65;
+  animation-direction: reverse;
+  animation-duration: 2.2s;
+}
+
+@keyframes nv-loader-appear { from { opacity: 0 } }
+@keyframes nv-orbit-turn { to { transform: rotate(1turn) } }
+@keyframes nv-logo-breathe { from { transform: scale(.92) } to { transform: scale(1.06) } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-loader, .nv-orbit img, .nv-orbit::before, .nv-orbit::after { animation: none }
+}

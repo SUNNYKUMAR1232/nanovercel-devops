@@ -155,6 +155,7 @@ func handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
+	recordLogin(claims, "Google")
 	setSessionCookie(w, r, claims)
 	http.Redirect(w, r, "/", http.StatusFound)
 }

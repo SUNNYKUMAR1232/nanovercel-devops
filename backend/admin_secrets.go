@@ -254,7 +254,9 @@ func setIntegrationSecretConfiguredLocked(id string, configured bool) {
 	case "github":
 		appState.GitHub.TokenSet = configured
 	case "groq":
-		appState.GroqAI.KeySet = configured
+		if appState.GroqAI.Provider != "openrouter" {
+			appState.GroqAI.KeySet = configured
+		}
 	case "cloudflare":
 		appState.Security.CFAPITokenSet = configured
 	case "dns":

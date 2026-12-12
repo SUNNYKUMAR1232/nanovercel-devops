@@ -30,3 +30,11 @@ func TestMachineInstallCommandUsesDedicatedAgentInstaller(t *testing.T) {
 		t.Fatalf("install command uses the control-plane installer or pipes directly to bash: %q", command)
 	}
 }
+
+func TestMachineInstallRequiresConfiguredDomain(t *testing.T) {
+	for _, host := range []string{"", "localhost"} {
+		if machineInstallCommand(Machine{}, host) != "" {
+			t.Fatal("unexpected fallback installer")
+		}
+	}
+}

@@ -1,9 +1,13 @@
+import { PageLoader } from './PageLoader'
+import { tableLoader } from './tableLoader'
+import { projectList } from '../projectList';
 import React, { useEffect, useRef, useState } from 'react';
-import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Spin, Form, Switch, Pagination, Dropdown } from 'antd';
+import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
 import {
   PlusOutlined,
   RocketOutlined,
   ReloadOutlined,
+  BarChartOutlined,
   FileTextOutlined,
   StopOutlined,
   DeleteOutlined,
@@ -24,13 +28,18 @@ import type { DeploymentRecord, Project } from '../types';
 
 const { Text } = Typography;
 
+import { DeploymentMachine } from './DeploymentMachine';
+import type { useFleet } from '../useFleet';
+
 interface ProjectsPageProps {
+  source: ReturnType<typeof useFleet>;
   projects: Project[];
   deployments: DeploymentRecord[];
   loading: boolean;
   onOpenCreate: () => void;
   onAction: (id: string, action: string, commit?: string) => void;
   onUpdateProject: (id: string, settings: Record<string, unknown>) => Promise<boolean>;
+  onOpenAnalytics: (project: Project) => void;
   onOpenLogs: (project: Project) => void;
   mode?: 'projects' | 'history';
 }
@@ -62,11 +71,13 @@ const deployStatusColor = (status: string) => {
 
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   projects,
+  source,
   deployments,
   loading,
   onOpenCreate,
   onAction,
   onUpdateProject,
+  onOpenAnalytics,
   onOpenLogs,
   mode = 'projects',
 }) => {
@@ -103,19 +114,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logGenerationRef = useRef(0);
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
-  const controlPlaneRow: Project = {
-    id: '__control_plane__',
-    name: 'NanoVercel Control Plane',
-    stack: 'go + react',
-    branch: 'main',
-    host: typeof window !== 'undefined' ? window.location.hostname : '',
-    publicUrl: typeof window !== 'undefined' ? window.location.origin : '',
-    serviceState: 'active',
-    httpCode: 200,
-    port: 9090,
-  };
-
-  const filtered = [controlPlaneRow, ...projects].filter(
+  const filtered = projectList(projects).filter(
     (p) =>
       p.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
       (p.publicUrl || p.host || '').toLowerCase().includes(debouncedSearch.toLowerCase())
@@ -309,6 +308,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
             Logs
           </Button>
+          <Button size="small" icon={<BarChartOutlined />} onClick={() => onOpenAnalytics(record)}>
+            Web Analytics
+          </Button>
           <Tag color="purple">System · Protected</Tag>
         </Space>
       );
@@ -328,11 +330,13 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           items: [
             { key: 'history', label: 'History', icon: <HistoryOutlined /> },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
+            { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
           ],
           onClick: ({ key }) => {
             if (key === 'history') setHistoryProject(record);
             if (key === 'restart') onAction(record.id, 'restart');
+            if (key === 'analytics') onOpenAnalytics(record);
             if (key === 'logs') onOpenLogs(record);
           },
         }}
@@ -370,6 +374,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const openSettings = (project: Project) => {
     setSettingsProject(project);
     settingsForm.setFieldsValue({
+      machineId: project.machineId || '__host__',
       repoUrl: project.repoUrl || '',
       branch: project.branch || 'main',
       stack: project.stack || 'node',
@@ -387,6 +392,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const saveSettings = async (values: {
     repoUrl: string;
+    machineId: string;
     branch: string;
     stack: string;
     port?: number;
@@ -420,6 +426,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     const deleteEnvVars = existingKeys.filter((key) => !submittedKeys.has(key));
     const payload: Record<string, unknown> = {
       repoUrl: values.repoUrl,
+      machineId: values.machineId === '__host__' ? '' : values.machineId,
       branch: values.branch,
       stack: values.stack,
       port: values.port,
@@ -471,6 +478,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     );
   };
 
+  const machineName = (project: Project) => project.machineId
+    ? source.fleet?.machines.find(m => m.id === project.machineId)?.name || project.machineId
+    : 'Control plane';
+
   const columns = [
     {
       title: 'Project',
@@ -479,6 +490,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       render: (name: string, r: Project) => (
         <Space direction="vertical" size={0}>
           <Text strong>{name}</Text>
+          <Text type="secondary">Target: {machineName(r)}</Text>
           <Text type="secondary" style={{ fontSize: 12 }}>
             {r.stack || 'node'} · :{r.port || '--'} {r.lastCommit ? `· ${r.lastCommit}` : ''}
           </Text>
@@ -637,7 +649,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       >
         <div className="nv-responsive-record-list">
           {loading ? (
-            <div className="nv-responsive-loading"><Spin size="small" /></div>
+            <PageLoader size="panel" label="Loading records" />
           ) : filtered.length > 0 ? (
             filtered.map((project) => (
               <article className="nv-responsive-record" key={project.id}>
@@ -653,6 +665,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                 </div>
                 <div className="nv-responsive-record-meta">
                   <Tag>{project.branch || 'main'}</Tag>
+                  <Tag>Target: {machineName(project)}</Tag>
                   {project.publicUrl ? (
                     <a className="nv-responsive-record-url" href={project.publicUrl} target="_blank" rel="noreferrer">
                       <LinkOutlined /> {project.publicUrl}
@@ -675,7 +688,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         <Table
           className="nv-responsive-desktop-table"
           rowKey="id"
-          loading={loading}
+          loading={tableLoader(loading)}
           dataSource={filtered}
           columns={columns}
           pagination={false}
@@ -709,7 +722,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       >
         <div className="nv-responsive-record-list">
           {loading ? (
-            <div className="nv-responsive-loading"><Spin size="small" /></div>
+            <PageLoader size="panel" label="Loading records" />
           ) : filteredDeployments.length > 0 ? (
             filteredDeployments.slice((currentHistoryPage - 1) * 10, currentHistoryPage * 10).map((deployment) => (
               <article className="nv-responsive-record" key={deployment.id}>
@@ -761,7 +774,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         <Table
           className="nv-responsive-desktop-table"
           rowKey="id"
-          loading={loading}
+          loading={tableLoader(loading)}
           dataSource={filteredDeployments}
           columns={renderDeployColumns(true)}
           pagination={{ pageSize: 6, hideOnSinglePage: true }}
@@ -840,10 +853,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
             <div className="nv-deploy-log-heading">
               <Text strong>Build output</Text>
-              {depLogLoading && <Spin size="small" />}
             </div>
             <pre ref={logPaneRef} className="nv-logs-pre nv-deploy-live-log">
-              {depLogLoading ? 'Loading deployment output…' : depLogText}
+              {depLogLoading ? <PageLoader size="panel" label="Loading deployment output" /> : depLogText}
             </pre>
           </div>
         )}
@@ -864,6 +876,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         }
       >
         <Form form={settingsForm} layout="vertical" onFinish={saveSettings}>
+          <DeploymentMachine source={source} project={settingsProject} />
           <Form.Item name="repoUrl" label="Git Repository URL" rules={[{ required: true }]}>
             <Input placeholder="https://github.com/owner/repository" />
           </Form.Item>

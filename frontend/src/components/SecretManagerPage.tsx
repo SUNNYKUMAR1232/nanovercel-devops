@@ -1,3 +1,4 @@
+import { PageLoader } from './PageLoader'
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
@@ -10,7 +11,6 @@ import {
   Popconfirm,
   Row,
   Space,
-  Spin,
   Tag,
   Typography,
   message,
@@ -43,8 +43,6 @@ const fetchSecretCatalog = async (): Promise<AdminSecretsPayload> => {
 
 export const SecretManagerPage: React.FC = () => {
   const [catalog, setCatalog] = useState<AdminSecretsPayload | null>(null);
-  const [centralKey, setCentralKey] = useState('');
-  const [unlocked, setUnlocked] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState('');
   const [integrationValues, setIntegrationValues] = useState<Record<string, string>>({});
@@ -169,7 +167,7 @@ export const SecretManagerPage: React.FC = () => {
   }
 
   if (!catalog) {
-    return <Spin size="large" />;
+    return <PageLoader size="panel" label="Loading secrets" />;
   }
 
   const integrations = catalog?.integrations || [];
@@ -177,70 +175,8 @@ export const SecretManagerPage: React.FC = () => {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Alert
-        type="warning"
-        showIcon
-        message="Existing secret values are never returned or displayed."
-        description="Project environment secrets are managed in project settings and are not listed here. Replace or delete platform integration values here; host/systemd environment secrets must be changed on the server."
-        action={
-          <Button icon={<ReloadOutlined />} onClick={() => void loadCatalog()}>
-            Refresh
-          </Button>
-        }
-      />
-
-      <Card size="small" title="Central Secret Key">
-        <Space wrap>
-          <Input.Password
-            placeholder="Enter central secret key to view all secrets"
-            value={centralKey}
-            onChange={(e) => setCentralKey(e.target.value)}
-            style={{ width: 280 }}
-          />
-          <Button
-            type="primary"
-            onClick={async () => {
-              if (unlocked) {
-                setUnlocked(false);
-                setIntegrationValues({});
-                message.success('Secrets locked');
-                return;
-              }
-              if (!centralKey.trim()) {
-                message.warning('Enter a central secret key');
-                return;
-              }
-              try {
-                const res = await fetch('/api/admin/secrets/unlock', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ key: centralKey.trim() }),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (res.ok && data.unlocked) {
-                  const sec = data.secrets || {};
-                  setUnlocked(true);
-                  setIntegrationValues((prev) => ({
-                    ...prev,
-                    github: sec.githubToken || prev.github || '',
-                    groq: sec.groqKey || prev.groq || '',
-                    dns: sec.dnsAutoToken || prev.dns || '',
-                  }));
-                  message.success('Secrets unlocked in integration inputs');
-                } else {
-                  message.error(data.error || 'Invalid central secret key');
-                }
-              } catch {
-                message.error('Failed to unlock secrets');
-              }
-            }}
-          >
-            {unlocked ? 'Lock Secrets' : 'Unlock & Show All'}
-          </Button>
-        </Space>
-      </Card>
-
       <Card
+        extra={<Button icon={<ReloadOutlined />} onClick={() => void loadCatalog()}>Refresh</Button>}
         title={
           <Space>
             <SafetyCertificateOutlined style={{ color: '#60a5fa' }} />

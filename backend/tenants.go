@@ -1,7 +1,9 @@
 package main
 
 import (
+	"runtime"
 	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -10,8 +12,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type SessionClaims struct {
@@ -22,6 +26,14 @@ type SessionClaims struct {
 }
 
 func hashPassword(password, salt string) string {
+	if strings.HasPrefix(salt, "pbkdf2-sha256-v1:") {
+		key, err := pbkdf2.Key(sha256.New, password, []byte(salt), 600000, 32)
+		if err != nil {
+			panic(err)
+		}
+		return hex.EncodeToString(key)
+	}
+	// Existing accounts use the original salt format.
 	h := sha256.Sum256([]byte(salt + ":" + password))
 	return hex.EncodeToString(h[:])
 }
@@ -69,12 +81,12 @@ func parseSessionClaims(cookieVal string) (SessionClaims, bool) {
 func getRequestClaims(r *http.Request) (SessionClaims, bool) {
 	c, err := r.Cookie("nv_session")
 	if err != nil {
-		return SessionClaims{UserID: "superadmin", Email: "admin@nanovercel.local", TenantID: "default", Role: "superadmin"}, true
+		return SessionClaims{}, false
 	}
 	if claims, ok := parseSessionClaims(c.Value); ok {
 		return claims, true
 	}
-	return SessionClaims{UserID: "superadmin", Email: "admin@nanovercel.local", TenantID: "default", Role: "superadmin"}, true
+	return SessionClaims{}, false
 }
 
 func tenantOwnsProject(claims SessionClaims, p Project) bool {
@@ -154,14 +166,16 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Email         string `json:"email"`
 		Password      string `json:"password"`
+		MarketingOptIn bool `json:"marketingOptIn"`
 		WorkspaceName string `json:"workspaceName"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(body.Email))
-	if email == "" || !strings.Contains(email, "@") {
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || len(email) > 254 || strings.ContainsAny(email, "|,;\\\" ") || strings.EqualFold(email, adminUsername) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Valid email is required"})
 		return
 	}
@@ -169,15 +183,21 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "This email is reserved for the demo account"})
 		return
 	}
-	if len(body.Password) < 6 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Password must be at least 6 characters"})
+	if utf8.RuneCountInString(body.Password) < 12 || len(body.Password) > 512 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Use at least 12 characters and at most 512 bytes"})
 		return
 	}
 	wsName := strings.TrimSpace(body.WorkspaceName)
+	if utf8.RuneCountInString(wsName) > 80 {
+		writeJSON(w, 400, map[string]string{"error": "Workspace name must be 80 characters or fewer"})
+		return
+	}
 	if wsName == "" {
 		wsName = strings.Split(email, "@")[0] + "'s Workspace"
 	}
 
+	salt := "pbkdf2-sha256-v1:" + randomHex(16)
+	passwordHash := hashPassword(body.Password, salt)
 	mu.Lock()
 	for _, u := range appState.Users {
 		if u.Email == email {
@@ -188,22 +208,29 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	tenantID := "t_" + randomHex(6)
 	userID := "u_" + randomHex(6)
-	salt := randomHex(8)
+
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	appState.Tenants = append(appState.Tenants, Tenant{ID: tenantID, Name: wsName, CreatedAt: now})
+	optInAt := ""
+	if body.MarketingOptIn {
+		optInAt = now
+	}
 	appState.Users = append(appState.Users, TenantUser{
+		MarketingOptInAt: optInAt, LastLoginAt: now, LastLoginMethod: "Password", LoginCount: 1,
 		ID:           userID,
 		Email:        email,
-		PasswordHash: hashPassword(body.Password, salt),
+		PasswordHash: passwordHash,
 		Salt:         salt,
 		TenantID:     tenantID,
 		Role:         "owner",
 		CreatedAt:    now,
 	})
 	if err := saveStateLocked(); err != nil {
+		appState.Users = appState.Users[:len(appState.Users)-1]
+		appState.Tenants = appState.Tenants[:len(appState.Tenants)-1]
 		mu.Unlock()
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeJSON(w, 500, map[string]string{"error": "Could not save your account. Try again."})
 		return
 	}
 	mu.Unlock()
@@ -291,12 +318,11 @@ func handleTenantMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func machineInstallCommand(m Machine, host string) string {
-	base := "https://yupy.run.place"
-	if strings.TrimSpace(host) != "" {
-		domain := strings.TrimSpace(host)
-		domain = strings.TrimPrefix(domain, "https://")
-		base = "https://" + strings.TrimRight(domain, "/")
+	domain := sanitizeDomain(host)
+	if !isValidDomain(domain) {
+		return ""
 	}
+	base := "https://" + domain
 	mode := "cloud"
 	if m.Provider == "local" {
 		mode = "local"
@@ -322,6 +348,7 @@ func shellQuote(value string) string {
 }
 
 func handleMachines(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	claims, ok := getRequestClaims(r)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
@@ -334,6 +361,9 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		for _, m := range appState.Machines {
 			if claims.TenantID == "default" || m.TenantID == claims.TenantID {
 				status := "offline"
+				if m.LastSeen == "" {
+					status = "pending"
+				}
 				if isMachineOnline(m, time.Now().UTC()) {
 					status = "connected"
 				}
@@ -344,9 +374,12 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 					"provider":   m.Provider,
 					"publicIp":   m.PublicIP,
 					"ipOverride": m.IPOverride,
+					"terminalConfigured": terminalAlias(m.ID)!="",
 					"status":     status,
 					"lastSeen":   m.LastSeen,
 					"createdAt":  m.CreatedAt,
+					"cpuPercent": m.CPUPercent,
+					"uptime":     m.Uptime,
 					"load1m":     m.Load1m,
 					"memUsedMB":  m.MemUsedMB,
 					"memTotalMB": m.MemTotalMB,
@@ -355,14 +388,14 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 					"diskTotal":  m.DiskTotal,
 					"diskPctNum": m.DiskPctNum,
 				}
-				if claims.TenantID != "default" {
+				if r.URL.Query().Get("installFor") == m.ID && m.TenantID == claims.TenantID {
 					item["installCmd"] = machineInstallCommand(m, appState.MainDomain)
 				}
 				list = append(list, item)
 			}
 		}
 		mu.RUnlock()
-		writeJSON(w, http.StatusOK, map[string]any{"machines": list})
+		writeJSON(w, http.StatusOK, map[string]any{"machines": list, "includeHost": claims.TenantID == "default", "hostDeployable": runtime.GOOS == "linux" && claims.TenantID == "default"})
 
 	case http.MethodPost:
 		var body struct {
@@ -399,7 +432,12 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		appState.Machines = append(appState.Machines, m)
 		md := appState.MainDomain
-		_ = saveStateLocked()
+		if err := saveStateLocked(); err != nil {
+			appState.Machines = appState.Machines[:len(appState.Machines)-1]
+			mu.Unlock()
+			writeJSON(w, 500, map[string]string{"error": "Could not save machine"})
+			return
+		}
 		mu.Unlock()
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"ok": true,
@@ -534,19 +572,26 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Token      string  `json:"token"`
-		PublicIP   string  `json:"publicIp"`
-		JobID      string  `json:"jobId"`
-		Load1m     float64 `json:"load1m"`
-		MemUsedMB  int64   `json:"memUsedMB"`
-		MemTotalMB int64   `json:"memTotalMB"`
-		MemPercent float64 `json:"memPercent"`
-		DiskUsed   string  `json:"diskUsed"`
-		DiskTotal  string  `json:"diskTotal"`
-		DiskPctNum float64 `json:"diskPctNum"`
+		ServiceStatuses map[string]string `json:"serviceStatuses"`
+		CPUPercent      *float64          `json:"cpuPercent,omitempty"`
+		Uptime          string            `json:"uptime,omitempty"`
+		Token           string            `json:"token"`
+		PublicIP        string            `json:"publicIp"`
+		JobID           string            `json:"jobId"`
+		Load1m          float64           `json:"load1m"`
+		MemUsedMB       int64             `json:"memUsedMB"`
+		MemTotalMB      int64             `json:"memTotalMB"`
+		MemPercent      float64           `json:"memPercent"`
+		DiskUsed        string            `json:"diskUsed"`
+		DiskTotal       string            `json:"diskTotal"`
+		DiskPctNum      float64           `json:"diskPctNum"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Token) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Token required"})
+		return
+	}
+	if !validServiceReport(body.ServiceStatuses) {
+		w.WriteHeader(400)
 		return
 	}
 	publicIP := strings.TrimSpace(body.PublicIP)
@@ -559,6 +604,12 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(appState.Machines[i].AgentToken), []byte(strings.TrimSpace(body.Token))) == 1 {
 			now := time.Now().UTC()
 			oldIP := appState.Machines[i].PublicIP
+			if body.CPUPercent != nil && *body.CPUPercent >= 0 && *body.CPUPercent <= 100 {
+				appState.Machines[i].CPUPercent = body.CPUPercent
+			}
+			if len(body.Uptime) <= 40 && body.Uptime != "" {
+				appState.Machines[i].Uptime = body.Uptime
+			}
 			if body.MemTotalMB > 0 {
 				appState.Machines[i].Load1m = body.Load1m
 				appState.Machines[i].MemUsedMB = body.MemUsedMB
@@ -585,6 +636,10 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 					writeJSON(w, http.StatusConflict, map[string]string{"error": "Active deployment lease not found"})
 					return
 				}
+			}
+			if body.ServiceStatuses != nil {
+				appState.Machines[i].ServiceStatuses = body.ServiceStatuses
+				appState.Machines[i].ServicesUpdated = now.Format(time.RFC3339)
 			}
 			appState.Machines[i].Status = "connected"
 			if publicIP != "" {
@@ -684,7 +739,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if project == nil {
+		if project == nil || project.MachineID != dep.MachineID || project.DeletedAt != "" {
 			dep.Status = "failed"
 			dep.Stage = "failed"
 			dep.FinishedAt = now.Format(time.RFC3339)

@@ -1,16 +1,9 @@
+import { PageLoader } from './PageLoader'
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Tooltip } from 'antd';
-import {
-  BranchesOutlined,
-  CheckOutlined,
-  ClearOutlined,
-  ClockCircleOutlined,
-  DisconnectOutlined,
-  FolderOpenFilled,
-  GithubFilled,
-  ReloadOutlined,
-  SearchOutlined,
-} from '@ant-design/icons';
+import { Alert, Button, Select, theme } from 'antd';
+import { ClearOutlined, CodeOutlined, ReloadOutlined, SearchOutlined, DisconnectOutlined } from '@ant-design/icons';
+import { controlPlane } from '../projectList';
+import type { useFleet } from '../useFleet';
 
 interface HistoryItem {
   id: number;
@@ -19,7 +12,6 @@ interface HistoryItem {
 
 interface PromptSnapshot {
   cwd: string;
-  gitBranch: string;
   timestamp: string;
   lastExitOk: boolean;
 }
@@ -30,164 +22,40 @@ interface OutputEntry {
   output: string;
 }
 
-const INITIAL_HISTORY: HistoryItem[] = [
-  { id: 1, cmd: 'systemctl status nanovercel --no-pager' },
-  { id: 2, cmd: 'df -h' },
-  { id: 3, cmd: 'free -m' },
-  { id: 4, cmd: 'uptime' },
-  { id: 5, cmd: 'git status' },
-  { id: 6, cmd: 'ls -la' },
-];
-
-const Powerlevel10kPrompt: React.FC<PromptSnapshot> = ({
-  cwd,
-  gitBranch,
-  timestamp,
-  lastExitOk,
-}) => (
-  <div
-    style={{
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      width: '100%',
-      userSelect: 'none',
-      fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-      fontSize: 12.5,
-      lineHeight: 1,
-      margin: '6px 0',
-      flexWrap: 'wrap',
-      gap: 6,
-    }}
-  >
-    <div style={{ display: 'flex', alignItems: 'center' }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          background: '#e5e7eb',
-          color: '#1f2937',
-          height: 22,
-          paddingLeft: 10,
-          paddingRight: 8,
-          fontWeight: 700,
-          borderRadius: '2px 0 0 2px',
-          position: 'relative',
-        }}
-      >
-        <svg viewBox="0 0 24 24" style={{ width: 14, height: 14, fill: 'currentColor' }}>
-          <circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="2.2" />
-          <circle cx="12" cy="4" r="2" />
-          <circle cx="5.1" cy="16" r="2" />
-          <circle cx="18.9" cy="16" r="2" />
-        </svg>
-        <div
-          style={{
-            width: 0,
-            height: 0,
-            borderTop: '11px solid transparent',
-            borderBottom: '11px solid transparent',
-            borderLeft: '9px solid #e5e7eb',
-            marginRight: -9,
-            transform: 'translateX(8px)',
-            zIndex: 20,
-          }}
-        />
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          background: '#2563eb',
-          color: '#fff',
-          height: 22,
-          paddingLeft: 16,
-          paddingRight: 8,
-          fontWeight: 700,
-          zIndex: 10,
-        }}
-      >
-        <FolderOpenFilled style={{ marginRight: 6, fontSize: 11 }} />
-        <span>{cwd}</span>
-        <div
-          style={{
-            width: 0,
-            height: 0,
-            borderTop: '11px solid transparent',
-            borderBottom: '11px solid transparent',
-            borderLeft: '9px solid #2563eb',
-            marginRight: -9,
-            transform: 'translateX(8px)',
-            zIndex: 20,
-          }}
-        />
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          background: '#d9a406',
-          color: '#18181b',
-          height: 22,
-          paddingLeft: 16,
-          paddingRight: 8,
-          fontWeight: 600,
-        }}
-      >
-        <span style={{ marginRight: 6, opacity: 0.8 }}>on</span>
-        <GithubFilled style={{ marginRight: 4, fontSize: 11 }} />
-        <BranchesOutlined style={{ marginRight: 4, fontSize: 11 }} />
-        <span style={{ fontWeight: 700 }}>{gitBranch}</span>
-        <div
-          style={{
-            width: 0,
-            height: 0,
-            borderTop: '11px solid transparent',
-            borderBottom: '11px solid transparent',
-            borderLeft: '9px solid #d9a406',
-            marginRight: -9,
-            transform: 'translateX(8px)',
-          }}
-        />
-      </div>
+export function TerminalConsole({source}: {source: ReturnType<typeof useFleet>}) {
+  const {fleet, error, reload} = source;
+  const [selection, select] = useState<string>();
+  const {token} = theme.useToken();
+  const machines = fleet?.machines.map(m => ({
+    value: m.id, label: m.name, status: m.status, configured: m.terminalConfigured
+  })) ?? [];
+  if (fleet?.includeHost) machines.unshift({value:'__host__', label:controlPlane.name, status:'connected', configured:true});
+  const id = selection ?? (fleet?.includeHost ? '__host__' : undefined);
+  const target = machines.find(m => m.value === id);
+  const notice = error ? 'Could not refresh machines. Retry before running commands.'
+    : !fleet ? '' : !machines.length ? 'Add a machine in Resources to use the terminal.'
+    : !target ? 'Select a machine to start a session.'
+    : target.status !== 'connected' ? 'This machine is ' + target.status + '. Waiting for an agent heartbeat.'
+    : !target.configured ? 'SSH is not configured. Ask the administrator to map this machine ID in NANOVERCEL_TERMINAL_SSH: ' + target.value : '';
+  return <section aria-label="Machine terminal" style={{background:token.colorBgContainer, color:token.colorText, border:'1px solid '+token.colorBorderSecondary,borderRadius:14,overflow:'hidden'}}>
+    <div style={{display:'flex',alignItems:'center',gap:10,padding:12,background:token.colorFillQuaternary,borderBottom:'1px solid '+token.colorBorderSecondary}}>
+      <CodeOutlined style={{fontSize:18,color:token.colorPrimary}}/>
+      <Select aria-label="Machine" placeholder="Select machine" style={{width:300,minWidth:0, maxWidth:'75%'}} value={target?.value} options={machines} onChange={select}/>
+      <Button style={{marginLeft:'auto'}} type="text" title="Refresh machines" aria-label="Refresh machines" icon={<ReloadOutlined/>} onClick={reload}/>
     </div>
+    {notice ? <Alert style={{margin:16}} type={error?'warning':'info'} title={notice}/> : target ? <Session key={target.value} machineId={target.value}/> : <PageLoader size="panel" label="Loading terminal" />}
+  </section>
+}
 
-    <div style={{ display: 'flex', alignItems: 'center' }}>
-      <div style={{ padding: '0 10px', fontSize: 12, fontWeight: 700 }}>
-        {lastExitOk ? (
-          <CheckOutlined style={{ color: '#22c55e' }} />
-        ) : (
-          <span style={{ color: '#ef4444' }}>✘ 1</span>
-        )}
-      </div>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          background: '#e5e7eb',
-          color: '#1f2937',
-          height: 22,
-          padding: '0 10px',
-          fontWeight: 500,
-          borderRadius: '0 2px 2px 0',
-        }}
-      >
-        <span>at {timestamp}</span>
-        <ClockCircleOutlined style={{ marginLeft: 6, fontSize: 11, color: '#374151' }} />
-      </div>
-    </div>
-  </div>
-);
-
-export const TerminalConsole: React.FC = () => {
-  const [status, setStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connected');
-  const [cwd, setCwd] = useState('/home/ubuntu');
-  const [gitBranch] = useState('main');
+function Session({machineId}:{machineId:string}) {
+  const {token} = theme.useToken();
+  const [status,setStatus] = useState<'connected'|'disconnected'>('connected');
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const [cwd, setCwd] = useState('~');
   const [lastExitOk, setLastExitOk] = useState(true);
   const [clockTime, setClockTime] = useState(() => new Date().toLocaleTimeString());
-  const [historyList, setHistoryList] = useState<HistoryItem[]>(INITIAL_HISTORY);
+  const [historyList, setHistoryList] = useState<HistoryItem[]>([]);
   const [outputLines, setOutputLines] = useState<OutputEntry[]>([]);
   const [commandInput, setCommandInput] = useState('');
   const [running, setRunning] = useState(false);
@@ -210,7 +78,7 @@ export const TerminalConsole: React.FC = () => {
 
   useEffect(() => {
     hiddenInputRef.current?.focus();
-  }, [isReverseSearch, status]);
+  }, [isReverseSearch, status, running]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -228,7 +96,6 @@ export const TerminalConsole: React.FC = () => {
     const cmd = rawCmd.trim();
     const promptSnapshot: PromptSnapshot = {
       cwd,
-      gitBranch,
       timestamp: clockTime,
       lastExitOk,
     };
@@ -254,12 +121,15 @@ export const TerminalConsole: React.FC = () => {
     let output = '';
     let ok = true;
     try {
+      request.current = new AbortController();
       const res = await fetch('/api/terminal/exec', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: cmd, cwd }),
+        signal: request.current.signal,
+        body: JSON.stringify({ command: cmd, cwd, machineId }),
       });
 
+      ok = res.ok;
       const reader = res.body?.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -363,256 +233,35 @@ export const TerminalConsole: React.FC = () => {
     }
   };
 
-  const handleReconnect = () => {
-    setStatus('connecting');
-    setTimeout(() => setStatus('connected'), 250);
-  };
 
-  return (
-    <div
-      style={{
-        width: '100%',
-        background: '#1b1e21',
-        border: '1px solid #2b3036',
-        borderRadius: 12,
-        overflow: 'hidden',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
-      <div
-        style={{
-          height: 44,
-          padding: '0 16px',
-          background: '#171a1d',
-          borderBottom: '1px solid #2b3036',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          userSelect: 'none',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span
-            onClick={() => setStatus('disconnected')}
-            title="Disconnect"
-            style={{ width: 12, height: 12, borderRadius: '50%', background: '#ff5f56', cursor: 'pointer' }}
-          />
-          <span style={{ width: 12, height: 12, borderRadius: '50%', background: '#ffbd2e' }} />
-          <span
-            onClick={handleReconnect}
-            title="Reconnect"
-            style={{ width: 12, height: 12, borderRadius: '50%', background: '#27c93f', cursor: 'pointer' }}
-          />
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: '#22262a',
-            border: '1px solid #2f353c',
-            borderRadius: 999,
-            padding: '2px 12px',
-            fontSize: 12,
-            fontFamily: "'JetBrains Mono', monospace",
-            color: '#d4d4d8',
-          }}
-        >
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: status === 'connected' ? '#22c55e' : status === 'connecting' ? '#f59e0b' : '#ef4444',
-            }}
-          />
-          <span>ubuntu@aws-server · {status}</span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <Tooltip title="Fuzzy History Search (Ctrl+R)">
-            <Button
-              type="text"
-              size="small"
-              icon={<SearchOutlined />}
-              onClick={() => {
-                setIsReverseSearch((p) => !p);
-                setSearchQuery('');
-                hiddenInputRef.current?.focus();
-              }}
-              style={{ color: isReverseSearch ? '#60a5fa' : '#9ca3af' }}
-            />
-          </Tooltip>
-          <Tooltip title="Clear Terminal (Ctrl+L)">
-            <Button
-              type="text"
-              size="small"
-              icon={<ClearOutlined />}
-              onClick={() => {
-                setOutputLines([]);
-                hiddenInputRef.current?.focus();
-              }}
-              style={{ color: '#9ca3af' }}
-            />
-          </Tooltip>
-          <Tooltip title="Reconnect">
-            <Button
-              type="text"
-              size="small"
-              icon={<ReloadOutlined spin={status === 'connecting'} />}
-              onClick={handleReconnect}
-              style={{ color: '#9ca3af' }}
-            />
-          </Tooltip>
-          <Tooltip title="Disconnect">
-            <Button
-              type="text"
-              size="small"
-              icon={<DisconnectOutlined />}
-              onClick={() => setStatus('disconnected')}
-              disabled={status !== 'connected'}
-              style={{ color: '#9ca3af' }}
-            />
-          </Tooltip>
-        </div>
-      </div>
-
-      <div
-        ref={scrollRef}
-        onClick={() => {
-          if (!window.getSelection()?.toString()) {
-            hiddenInputRef.current?.focus();
-          }
-        }}
-        style={{
-          fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-          minHeight: 440,
-          maxHeight: '65vh',
-          overflowY: 'auto',
-          background: '#1b1e21',
-          padding: '16px 20px',
-          fontSize: 13.5,
-          lineHeight: 1.48,
-          color: '#d4d4d8',
-          cursor: 'text',
-          position: 'relative',
-        }}
-      >
-        <input
-          ref={hiddenInputRef}
-          type="text"
-          value={isReverseSearch ? searchQuery : commandInput}
-          onChange={(e) => {
-            if (status !== 'connected') return;
-            if (isReverseSearch) setSearchQuery(e.target.value);
-            else setCommandInput(e.target.value);
-          }}
-          onKeyDown={handleKeyDown}
-          onPaste={(e) => {
-            const text = e.clipboardData.getData('text');
-            if (!text || status !== 'connected') return;
-            e.preventDefault();
-            if (isReverseSearch) setSearchQuery((p) => p + text);
-            else setCommandInput((p) => p + text);
-          }}
-          style={{ opacity: 0, position: 'absolute', pointerEvents: 'none', width: 0, height: 0 }}
-          autoFocus
-          aria-label="Terminal Input"
-        />
-
-        {status === 'disconnected' ? (
-          <div style={{ textAlign: 'center', padding: '64px 0' }}>
-            <p style={{ color: '#9ca3af', fontSize: 12, marginBottom: 12 }}>
-              Session closed · ubuntu@aws-server
-            </p>
-            <Button type="primary" size="small" icon={<ReloadOutlined />} onClick={handleReconnect}>
-              Reconnect
-            </Button>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <Powerlevel10kPrompt
-              cwd={cwd}
-              gitBranch={gitBranch}
-              timestamp={clockTime}
-              lastExitOk={lastExitOk}
-            />
-
-            {outputLines.map((item, index) => (
-              <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', color: '#f3f4f6' }}>
-                  <span style={{ color: '#22c55e', fontWeight: 700, marginRight: 10 }}>❯</span>
-                  <span>{item.command}</span>
-                </div>
-                {item.output && (
-                  <pre style={{ whiteSpace: 'pre-wrap', color: '#9ca3af', fontSize: 13, paddingLeft: 20, margin: 0, lineHeight: 1.5 }}>
-                    {item.output}
-                  </pre>
-                )}
-                <Powerlevel10kPrompt
-                  cwd={item.prompt.cwd}
-                  gitBranch={item.prompt.gitBranch}
-                  timestamp={item.prompt.timestamp}
-                  lastExitOk={item.prompt.lastExitOk}
-                />
-              </div>
-            ))}
-
-            {isReverseSearch ? (
-              <div style={{ paddingTop: 4, userSelect: 'none' }}>
-                {filteredHistory.map((item, idx) => {
-                  const isSelected = idx === selectedIdx;
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedIdx(idx);
-                        setIsReverseSearch(false);
-                        setSearchQuery('');
-                        setCommandInput(item.cmd);
-                        hiddenInputRef.current?.focus();
-                      }}
-                      onMouseEnter={() => setSelectedIdx(idx)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        padding: '1px 4px',
-                        borderRadius: 2,
-                        cursor: 'pointer',
-                        background: isSelected ? '#262b31' : 'transparent',
-                        color: isSelected ? '#fff' : '#b4b8c0',
-                        fontWeight: isSelected ? 600 : 400,
-                      }}
-                    >
-                      <span style={{ width: 20, fontWeight: 700, color: isSelected ? '#ec4899' : 'transparent' }}>&gt;</span>
-                      <span style={{ width: 44, color: isSelected ? '#e5e7eb' : '#8b929a' }}>{item.id}</span>
-                      <span>{item.cmd}</span>
-                    </div>
-                  );
-                })}
-                <div style={{ paddingLeft: 12, paddingTop: 4, color: '#8b929a', fontSize: 12.5 }}>
-                  {filteredHistory.length}/{historyList.length} +S
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', paddingTop: 2 }}>
-                  <span style={{ color: '#60a5fa', fontWeight: 700, marginRight: 8 }}>&gt;</span>
-                  <span style={{ color: '#fff' }}>{searchQuery}</span>
-                  <span style={{ display: 'inline-block', width: 8, height: 16, background: '#e5e7eb', marginLeft: 2 }} />
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', paddingTop: 4 }}>
-                <span style={{ color: '#22c55e', fontWeight: 700, marginRight: 10 }}>❯</span>
-                <span style={{ color: '#fff', whiteSpace: 'pre' }}>{commandInput}</span>
-                <span style={{ display: 'inline-block', width: 8, height: 16, background: '#e5e7eb', marginLeft: 2 }} />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+  const prompt = (snapshot: PromptSnapshot) => <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:8,margin:'12px 0 6px'}}>
+    <strong style={{color:token.colorPrimary,background:token.colorPrimaryBg,padding:'2px 9px',borderRadius:5,overflowWrap:'anywhere'}}>{snapshot.cwd}</strong>
+    <span style={{color:snapshot.lastExitOk?token.colorSuccess:token.colorError}}>{snapshot.lastExitOk?'':'Command failed'}</span>
+    <small style={{marginLeft:'auto',color:token.colorTextSecondary}}>{snapshot.timestamp}</small>
+  </div>;
+  return <>
+    <div style={{display:'flex',alignItems:'center',gap:4,padding:'6px 12px'}}>
+      <span style={{marginRight:'auto',color:token.colorTextSecondary,fontSize:12}}>{status==='disconnected'?'Closed':running?'Running...':machineId==='__host__'?'Local shell':'SSH'}</span>
+      <Button type="text" title="Search history (Ctrl+R)" aria-label="Search history" disabled={running || status==='disconnected'} icon={<SearchOutlined/>} onClick={()=>{setIsReverseSearch(!isReverseSearch);setSearchQuery('');setSelectedIdx(0)}}/>
+      <Button type="text" title="Clear output" aria-label="Clear output" disabled={running} icon={<ClearOutlined/>} onClick={()=>setOutputLines([])}/>
+      <Button type="text" title="Close session" aria-label="Close session" disabled={status==='disconnected'} icon={<DisconnectOutlined/>} onClick={()=>{request.current?.abort();setStatus('disconnected');setIsReverseSearch(false);setCommandInput('');setCwd('~');setHistoryList([]);setOutputLines([])}}/>
     </div>
-  );
-};
+    <div ref={scrollRef} style={{height:'clamp(260px, calc(100dvh - 270px), 900px)',overflow:'auto',padding:'0 20px 64px',font:'13px/1.6 ui-monospace, Consolas, monospace',overflowWrap:'anywhere'}} onClick={()=>hiddenInputRef.current?.focus()}>
+      {status==='disconnected'?<Button onClick={()=>setStatus('connected')}>Reopen terminal</Button>:<>
+        {outputLines.map((entry,i)=><div key={i}>
+          {prompt(entry.prompt)}
+          <div><b style={{color:token.colorSuccess}}>&#10095; </b>{entry.command}</div>
+          <pre style={{whiteSpace:'pre-wrap',font:'inherit',margin:'4px 0'}}>{entry.output}</pre>
+        </div>)}
+        {!running && <>
+          {prompt({cwd,timestamp:clockTime,lastExitOk})}
+          {isReverseSearch && filteredHistory.map((item,i)=><div key={item.id} style={{background:i===selectedIdx?token.colorPrimaryBg:undefined}}>{item.cmd}</div>)}
+          <div style={{display:'flex',gap:10}}>
+            <b style={{color:token.colorSuccess}}>{isReverseSearch?'Search':'\u276f'}</b>
+            <input ref={hiddenInputRef} aria-label="Terminal command" autoComplete="off" spellCheck={false} style={{background:'transparent',color:token.colorText,caretColor:token.colorPrimary,outline:'none',border:0,font:'inherit',minWidth:0,flex:1}} value={isReverseSearch?searchQuery:commandInput} onKeyDown={handleKeyDown} onChange={e=>{if(isReverseSearch){setSearchQuery(e.target.value);setSelectedIdx(0)}else setCommandInput(e.target.value)}}/>
+          </div>
+        </>}
+      </>}
+    </div>
+  </>
+}

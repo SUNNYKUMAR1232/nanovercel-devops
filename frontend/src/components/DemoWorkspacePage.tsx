@@ -1,5 +1,6 @@
+import { PageLoader } from './PageLoader'
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Card, Col, Empty, Form, Input, Layout, Modal, Row, Select, Space, Spin, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Empty, Form, Input, Layout, Modal, Row, Select, Space, Tag, Typography, message } from 'antd';
 import { DeleteOutlined, LogoutOutlined, PlusOutlined, RobotOutlined } from '@ant-design/icons';
 
 const { Header, Content } = Layout;
@@ -145,7 +146,7 @@ export const DemoWorkspacePage: React.FC<DemoWorkspacePageProps> = ({ email, onL
     }
   };
 
-  if (!overview && loading) return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}><Spin size="large" /></div>;
+  if (!overview && loading) return <PageLoader size="screen" label="Loading workspace" />;
   if (!overview && loadError) {
     return (
       <div style={{ maxWidth: 620, margin: '100px auto', padding: 16 }}>

@@ -14,11 +14,14 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var termWSUpgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
-}
+var termWSUpgrader = websocket.Upgrader{}
 
 func handleTerminalWS(w http.ResponseWriter, r *http.Request) {
+	claims, ok := getRequestClaims(r)
+	if !ok || claims.TenantID != "default" || claims.UserID != "admin" || r.URL.Query().Get("machineId") != "__host__" {
+		w.WriteHeader(403)
+		return
+	}
 	ws, err := termWSUpgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("[TERMINAL WS] upgrade error: %v", err)
@@ -34,8 +37,8 @@ func handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cmd := exec.Command(shell, "-l")
-	cmd.Dir = "/home/ubuntu"
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "HOME=/home/ubuntu", "USER=ubuntu")
+	cmd.Dir = terminalHome()
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
