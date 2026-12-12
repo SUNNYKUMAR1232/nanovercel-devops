@@ -1,11 +1,14 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react'
-import { Badge, Button, Popover, Empty, Typography, notification, theme } from 'antd'
+import { Badge, Button, Popover, Typography, notification, theme } from 'antd'
+import { CheckOutlined, ClearOutlined, CloseOutlined } from '@ant-design/icons'
+import './projectAlerts.css'
 import { gsap } from 'gsap'
 import { ArrowRightOutlined, BellOutlined, CheckCircleFilled, CloseCircleFilled, WarningFilled } from '@ant-design/icons'
 import type { MetricsPayload } from '../types'
 
 type Event = {
   id: string
+  project: string
   title: string
   time: string
   detail: string
@@ -22,7 +25,7 @@ function projectEvents(metrics: MetricsPayload) {
     const failed = d.status === 'failed' || d.status === 'error'
     events.push({
       id: 'deploy-' + d.id, time: d.finishedAt || d.startedAt, target: 'history',
-      title: name + (failed ? ' deployment failed' : ' deployed successfully'),
+      project: name, title: failed ? 'Deployment failed' : 'Deployment ready',
       type: failed ? 'error' : 'success',
       detail: failed ? 'Check the build logs in deployment history.' : 'Deployment is ready.',
     })
@@ -32,7 +35,7 @@ function projectEvents(metrics: MetricsPayload) {
     if (!name) continue
     events.push({
       id: 'incident-' + i.projectId + '-' + i.timestamp, time: i.timestamp, target: 'projects',
-      type: 'warning', title: name + ' failed a health check', detail: [i.message, i.action].filter(Boolean).join(' · '),
+      type: 'warning', project: name, title: 'Health check failed', detail: [i.message, i.action].filter(Boolean).join(' · '),
     })
   }
   return events.sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 30)
@@ -57,7 +60,9 @@ function animateRow(node: HTMLElement | null) {
   return () => { timeline.revert() }
 }
 
-export function ProjectAlerts({ metrics, navigate }: { metrics: MetricsPayload; navigate: (page: string) => void }) {
+type Inbox = { read: string[]; hidden: string[] }
+
+export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; metrics: MetricsPayload; navigate: (page: string) => void }) {
   const bell = useRef<HTMLSpanElement>(null)
   const { token } = theme.useToken()
   const styles = {
@@ -67,62 +72,123 @@ export function ProjectAlerts({ metrics, navigate }: { metrics: MetricsPayload; 
   }
   const events = useMemo(() => projectEvents(metrics), [metrics])
   const previous = useRef<Set<string> | null>(null)
-  const [read, setRead] = useState(() => new Set(events.map(e => e.id)))
+  const storageKey = 'nv-inbox-v1:' + scope
+  const [inbox, setInbox] = useState<Inbox>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null')
+      if (Array.isArray(saved?.read) && Array.isArray(saved?.hidden)) return saved
+    } catch { /* Start with an empty inbox preference list. */ }
+    return { read: [], hidden: [] }
+  })
+  const [issuesOnly, setIssuesOnly] = useState(false)
+  const [undo, setUndo] = useState<string[]>([])
+  const visible = events.filter(e => !inbox.hidden.includes(e.id))
   const [open, setOpen] = useState(false)
   const [api, context] = notification.useNotification({ maxCount: 3 })
-  const unread = open ? 0 : events.filter(e => !read.has(e.id)).length
+  const unread = visible.filter(e => !inbox.read.includes(e.id)).length
 
   useEffect(() => {
     const known = previous.current
     previous.current = new Set(events.map(e => e.id))
     if (!known) return
-    const incoming = events.filter(e => !known.has(e.id))
+    const incoming = events.filter(e => !known.has(e.id) && !inbox.hidden.includes(e.id) && !inbox.read.includes(e.id))
     if (!incoming.length) return
     const ring = bell.current && motionAllowed() ? gsap.fromTo(bell.current,
       { rotation: 0, transformOrigin: '50% 15%' },
       { keyframes: { rotation: [0, -22, 19, -12, 7, 0], easeEach: 'sine.inOut' }, duration: 0.65 },
     ) : null
     for (const event of incoming.slice(0, 3).reverse()) {
-      api[event.type]({ key: event.id, title: <span ref={animateTitle} style={{ display: 'inline-block' }}>{event.title}</span>, description: event.detail, placement: 'bottomRight' })
+      api[event.type]({ key: event.id, title: <span ref={animateTitle} style={{ display: 'inline-block' }}>{event.title}</span>,
+        description: <div style={{ overflowWrap: 'anywhere' }}><strong>{event.project}</strong><br />{event.detail}</div>, placement: 'bottomRight' })
     }
     return () => { ring?.revert() }
-  }, [events, api])
+  }, [events, api, inbox])
 
-  function close() {
-    setRead(new Set(events.map(e => e.id)))
-    setOpen(false)
+  function update(changes: Partial<Inbox>) {
+    const value = { ...inbox, ...changes }
+    setInbox(value)
+    try { localStorage.setItem(storageKey, JSON.stringify(value)) } catch { /* Session only */ }
   }
 
+  function dismiss(ids: string[]) {
+    setUndo(ids)
+    update({ hidden: [...inbox.hidden, ...ids].slice(-500) })
+    ids.forEach(id => api.destroy(id))
+  }
+
+  const issues = visible.filter(e => e.type !== 'success')
+  const rows = issuesOnly ? issues : visible
   const content = (
-    <div style={{ width: 'min(312px, 100vw - 56px)', maxHeight: 'min(340px, 60dvh)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
-      {!events.length && <Empty description="No recent deployments or incidents" />}
-      {events.map((event, index) => {
-        const { icon: Icon, color, background } = styles[event.type]
-        return <article key={event.id} data-index={index} ref={animateRow}
-          style={{ display: 'flex', gap: 12, paddingBlock: 10,
-            borderBottom: '1px solid ' + token.colorBorderSecondary }}>
-          <span className="nv-event-icon" style={{ display: 'grid', placeItems: 'center', flex: '0 0 36px',
-            height: 36, borderRadius: 12, fontSize: 18, color, background }}>
-            <Icon />
-          </span>
-          <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{new Date(event.time).toLocaleString()}</Typography.Text>
-            <div style={{ marginBlock: 4 }}><Typography.Text strong>{event.title}</Typography.Text></div>
-            <Typography.Text type="secondary">{event.detail}</Typography.Text>
-            <div><Button type="link" style={{ padding: 0, whiteSpace: 'normal', height: 'auto', marginTop: 8 }}
-              onClick={() => { close(); navigate(event.target) }}>
-              {event.target === 'history' ? 'View deployment history' : 'View projects'} <ArrowRightOutlined />
-            </Button></div>
-          </div>
-        </article>
-      })}
-    </div>
+    <section className="nv-inbox" aria-label="Project notifications" style={{ color: token.colorText, borderColor: token.colorBorderSecondary }}>
+      <header>
+        <strong><BellOutlined style={{color: token.colorPrimaryText}} /> Notifications</strong>
+        <Button type="text" size="small" disabled={!unread} icon={<CheckOutlined />}
+          onClick={() => update({ read: events.map(e => e.id) })}>Mark all read</Button>
+      </header>
+      <div className="nv-inbox-tabs" style={{ background: token.colorFillTertiary }}>
+        {[false, true].map(filter => <button key={String(filter)} aria-pressed={filter === issuesOnly}
+          style={{ color: filter === issuesOnly ? token.colorText : token.colorTextSecondary,
+            background: filter === issuesOnly ? token.colorBgElevated : undefined }}
+          onClick={() => setIssuesOnly(filter)}>
+          {filter ? 'Issues' : 'All'} <span>{filter ? issues.length : visible.length}</span>
+        </button>)}
+      </div>
+      <div className="nv-inbox-list" key={String(issuesOnly)}>
+        {!rows.length && <div className="nv-inbox-empty">
+          <CheckCircleFilled style={{ color: token.colorSuccess, fontSize: 26 }} />
+          <strong>{issuesOnly ? 'No issues to review' : 'All caught up'}</strong>
+          <Typography.Text type="secondary">{issuesOnly ? 'Failed deployments and health checks appear here.' : 'New project alerts will appear here.'}</Typography.Text>
+        </div>}
+        {rows.map((event, index) => {
+          const { icon: Icon, color, background } = styles[event.type]
+          const date = new Date(event.time)
+          const timestamp = date.toDateString() === new Date().toDateString()
+            ? date.toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'})
+            : date.toLocaleDateString(undefined, {month:'short', day:'numeric'})
+          const fresh = !inbox.read.includes(event.id)
+          return <article key={event.id} data-index={index} ref={animateRow}
+            style={{ borderColor: token.colorBorderSecondary, background: fresh ? token.colorFillQuaternary : undefined }}>
+            <button className="nv-inbox-item" title={event.project + ' · ' + date.toLocaleString()}
+              aria-label={`${fresh ? 'Unread, ' : ''}${event.title}, ${event.project}, ${date.toLocaleString()}. Open ${event.target}`} onClick={() => {
+              update({read: [...inbox.read, event.id].slice(-500)})
+              setOpen(false)
+              navigate(event.target)
+            }}>
+              <span className="nv-event-icon" style={{color, background}}><Icon />
+                {fresh && <i style={{background:token.colorPrimary, borderColor:token.colorBgElevated}} />}
+              </span>
+              <span className="nv-inbox-copy">
+                <span className="nv-inbox-heading">
+                  <strong>{event.title}</strong>
+                  <time style={{color:token.colorTextSecondary}}>{timestamp}</time>
+                </span>
+                <span className="nv-inbox-project" style={{color:token.colorTextSecondary}}>{event.project}</span>
+                {event.type === 'warning' && event.detail && <span className="nv-inbox-detail" title={event.detail}>{event.detail}</span>}
+                <span className="nv-inbox-link" style={{color:token.colorPrimaryText}}>
+                  {event.target === 'history' ? 'View history' : 'View projects'} <ArrowRightOutlined />
+                </span>
+              </span>
+            </button>
+            <Button type="text" size="small" icon={<CloseOutlined />} aria-label={'Dismiss ' + event.title + ' for ' + event.project}
+              onClick={() => dismiss([event.id])} />
+          </article>
+        })}
+      </div>
+      <footer style={{borderColor: token.colorBorderSecondary}}>
+        <span role="status">{undo.length ? <>{undo.length} cleared <Button type="link" size="small" onClick={() => {
+          update({hidden: inbox.hidden.filter(id => !undo.includes(id))})
+          setUndo([])
+        }}>Undo</Button></> : unread + ' unread'}</span>
+        <Button size="small" type="text" disabled={!rows.length} icon={<ClearOutlined />}
+          onClick={() => dismiss(rows.map(e => e.id))}>{issuesOnly ? 'Clear issues' : 'Clear all'}</Button>
+      </footer>
+    </section>
   )
 
   return <>
     {context}
-    <Popover title="Project alerts" content={content} trigger="click" placement="bottom"
-      open={open} destroyOnHidden onOpenChange={next => next ? setOpen(true) : close()}>
+    <Popover content={content} trigger="click" placement="bottomRight" arrow={false} styles={{container:{padding:0, borderRadius:16}}}
+      open={open} destroyOnHidden onOpenChange={setOpen}>
       <Badge count={unread} size="small">
         <Button type="text" icon={<span ref={bell} style={{ display: 'inline-flex' }}><BellOutlined /></span>}
           aria-label={`Project alerts, ${unread} unread`} aria-expanded={open} title="Project alerts" />

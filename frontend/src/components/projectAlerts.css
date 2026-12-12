@@ -1,0 +1,78 @@
+.nv-inbox {
+  width: min(404px, 100vw - 28px);
+  max-height: min(548px, 100dvh - 88px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid;
+  border-radius: 16px;
+  box-shadow: 0 16px 48px #06091a22;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.nv-inbox header, .nv-inbox footer, .nv-inbox-heading, .nv-inbox article,
+.nv-inbox-tabs, .nv-inbox header strong, .nv-inbox-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nv-inbox header, .nv-inbox footer {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 16px 12px 12px 18px;
+}
+.nv-inbox header strong { font-size: 16px; letter-spacing: -.35px }
+.nv-inbox footer { padding-block: 10px; border-top: 1px solid; font-size: 12px }
+.nv-inbox-tabs { margin: 0 14px 12px; padding: 3px; border-radius: 10px; gap: 3px }
+.nv-inbox-tabs button, .nv-inbox-item {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.nv-inbox-tabs button { flex: 1; padding: 6px; border-radius: 8px; font-weight: 600 }
+.nv-inbox-tabs button[aria-pressed=true] { box-shadow: 0 1px 4px #080c2026 }
+.nv-inbox-tabs span { padding: 1px 6px; margin-left: 3px; border-radius: 8px; background: #8892ae22; font-size: 11px }
+.nv-inbox-list {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #8892ae70 transparent;
+}
+.nv-inbox article { padding-right: 10px; align-items: flex-start; position: relative }
+.nv-inbox article + article { border-top: 1px solid }
+.nv-inbox article:hover, .nv-inbox article:focus-within { box-shadow: inset 0 0 0 200px #8892ae10 }
+.nv-inbox article > .ant-btn { margin-top: 11px; opacity: .65; font-size: 11px }
+.nv-inbox article > .ant-btn:is(:hover,:focus-visible) { opacity: 1 }
+.nv-inbox-item { display: flex; min-width: 0; flex: 1; gap: 12px; text-align: left; padding: 14px 0 14px 16px }
+.nv-inbox button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px }
+.nv-inbox .nv-event-icon {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 16px;
+}
+.nv-event-icon i { position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border: 2px solid; border-radius: 50% }
+.nv-inbox-copy { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 3px }
+.nv-inbox-heading { flex-wrap: wrap; gap: 2px 6px }
+.nv-inbox-heading strong { font-weight: 600; font-size: 14px }
+.nv-inbox-heading time { font-size: 11px; font-variant-numeric: tabular-nums }
+.nv-inbox-project { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.nv-inbox-detail { overflow-wrap: anywhere; font-size: 12px }
+.nv-inbox-link { justify-content: flex-start; gap: 6px; margin-top: 3px; font-size: 12px; font-weight: 500 }
+.nv-inbox-item:hover .nv-inbox-link { text-decoration: underline; text-underline-offset: 3px }
+.nv-inbox-empty { display: grid; gap: 6px; padding: 38px 18px; text-align: center; justify-items: center }
+.nv-inbox-empty strong { font-size: 15px; margin-top: 6px }
+@media (max-width: 390px) {
+  .nv-inbox-item { padding-left: 10px; gap: 8px }
+  .nv-inbox header { padding-inline: 12px 6px }
+  .nv-inbox header strong { font-size: 14px }
+  .nv-inbox article { padding-right: 5px; gap: 4px }
+}

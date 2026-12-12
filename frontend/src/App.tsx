@@ -657,7 +657,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               <h1 key={activeKey} ref={animateHeading}>{pageTitles[activeKey] || 'Dashboard'}</h1>
             </div>
             <div className="nv-tools">
-              {metricsLoaded && <ProjectAlerts metrics={metricsPayload} navigate={setActiveKey} />}
+              {metricsLoaded && <ProjectAlerts key={JSON.stringify([account, workspace])} scope={JSON.stringify([account, workspace])} metrics={metricsPayload} navigate={setActiveKey} />}
               {!isMobile && <>
                 <Button type="text" aria-label="Refresh" title="Refresh" icon={<ReloadOutlined />} loading={loading} onClick={fetchDashboardData} />
                 <Button type="text" aria-label={themeLabel} title={themeLabel} icon={isDark ? <SunOutlined /> : <MoonOutlined />} onClick={toggleTheme} />
