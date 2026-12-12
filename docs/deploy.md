@@ -1,0 +1,56 @@
+[NanoVercel](../README.md) / [Documentation](README.md)
+
+# Deploy a project
+
+Start with a configured [Linux host](server.md) and a trusted GitHub repository. For a private repository, [connect GitHub](access.md#dashboard-sign-in) first. Check that the target machine has the tools needed by your build.
+
+## Deploy a Vite site
+
+This example assumes the repository contains a package lockfile and an npm build script that produces `dist/index.html`.
+
+1. Open **Projects → Deploy project**. Select a repository or paste its HTTPS URL. Confirm the branch and target machine.
+2. Choose the static frontend runtime and review the settings below. If a field is only available in project settings, save it there and redeploy.
+3. Start the deployment. In the deployment history, check that dependency installation and the build both finished.
+4. Open the site. Refresh a nested route and confirm the page and its JavaScript assets load. Caddy serves the files directly, so there is no Node.js start command.
+
+| Field | Example |
+| --- | --- |
+| Runtime | `frontend-static` |
+| Repository root directory | Leave blank for the repository root |
+| Build command | `npm ci && npm run build` |
+| Static publish directory | `dist` |
+| Health check path | `/` |
+
+## Choose a server runtime
+
+| Runtime | Check before deploying |
+| --- | --- |
+| `node` | The default commands expect npm build and start scripts. Match the app’s listening port to the configured port. |
+| `python` | The preset installs `requirements.txt` and starts Uvicorn with `main:app`. Override the start command for another module. |
+| `go` | The preset builds the current package into an executable named `app`. |
+| `nextjs-standalone` | Enable standalone output. Review the default build command before use. It includes Prisma generation and **db push**, which can change a database schema. Supply a custom build command if needed. |
+
+For a service, choose a health path that responds successfully without a login. Verify it on the deployed domain after the service starts.
+
+## Connect a frontend and API from one repository
+
+Create two projects pointing at the same branch. Each project builds in its own root directory.
+
+| Project | Repository root directory | Runtime | Additional setting |
+| --- | --- | --- | --- |
+| API | `apps/api` | `node` | Health check path `/api/health` if implemented |
+| Website | `apps/web` | `frontend-static` | Static publish directory `dist` |
+
+Deploy the API first. On the same host, enter its project ID in the website’s **API backend project ID** field. Save and redeploy. Request `/api/health` on the website domain. Expect the API response rather than the SPA’s HTML. Use relative `/api/` URLs in the frontend.
+
+## Environment variables and domains
+
+In project settings, add the variables required at build time or startup. Leave a saved secret value blank to keep it. Remove the row to delete it. Values embedded in a browser bundle are public, even when the settings screen masks them.
+
+Point the domain’s DNS record at the serving host, assign the hostname to the project in **Domains** and verify HTTPS. Check both the site and API routes after a domain change.
+
+## Updates and rollback
+
+Enable **Automatic deployment** when the chosen branch is ready for continuous delivery. Branch polling and GitHub push webhooks can trigger updates. Automatic webhook creation is a separate opt-in setting.
+
+If a release fails, inspect the build log and runtime logs first. For a code regression, select a known working commit in deployment history and use rollback. Verify the health path and fix the branch before the next automatic deployment. A code rollback does not restore database contents or previous environment values.
