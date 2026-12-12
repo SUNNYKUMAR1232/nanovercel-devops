@@ -26,6 +26,8 @@ type Project struct {
 	LastDeploy      string            `json:"lastDeploy"`
 	WebhookKey      string            `json:"webhookKey"`
 	AutoDeploy      *bool             `json:"autoDeploy,omitempty"`
+	AutoWebhook     *bool             `json:"autoWebhook,omitempty"`
+	AutoSubdomain   *bool             `json:"autoSubdomain,omitempty"`
 	AutoHeal        bool              `json:"autoHeal"`
 	MachineID       string            `json:"machineId,omitempty"`
 	ActiveMachineID string            `json:"activeMachineId,omitempty"`

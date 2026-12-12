@@ -159,9 +159,16 @@ func ensureGitHubWebhook(p Project) error {
 	return nil
 }
 
+func projectWebhookEnabled(p Project, accountDefault bool) bool {
+	if p.AutoWebhook != nil {
+		return *p.AutoWebhook
+	}
+	return accountDefault
+}
+
 func autoRegisterProjectWebhook(p Project) {
 	link, tok := projectGithub(p)
-	if !link.AutoWebhook || tok == "" {
+	if !projectWebhookEnabled(p, link.AutoWebhook) || tok == "" {
 		return
 	}
 	_ = ensureGitHubWebhook(p)

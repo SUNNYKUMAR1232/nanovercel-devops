@@ -573,6 +573,12 @@ func syncCaddyfile(projects []Project) error {
 	mu.RLock()
 	mainDomain := sanitizeDomain(appState.MainDomain)
 	mainDomainSSL := appState.MainDomainSSL
+	projectHosts := make(map[string]string, len(projects))
+	projectTLS := make(map[string]bool, len(projects))
+	for _, p := range projects {
+		root, ssl := getTenantMainDomainLocked(p.TenantID)
+		projectHosts[p.ID], projectTLS[p.ID] = effectiveProjectHost(p, root, ssl)
+	}
 	sec := appState.Security
 	machines := make(map[string]Machine, len(appState.Machines))
 	for _, machine := range appState.Machines {
@@ -613,7 +619,7 @@ func syncCaddyfile(projects []Project) error {
 
 	seenHTTP := map[string]bool{}
 	for _, p := range projects {
-		host, _ := effectiveProjectHost(p, mainDomain, mainDomainSSL)
+		host := projectHosts[p.ID]
 		if isValidDomain(host) && !strings.HasSuffix(host, ".trycloudflare.com") && host != mainDomain && !seenHTTP[host] {
 			seenHTTP[host] = true
 			matcher := "h_" + strings.ReplaceAll(p.ID, "-", "_")
@@ -685,7 +691,7 @@ func syncCaddyfile(projects []Project) error {
 
 	// Dedicated Caddy Auto-HTTPS (Let's Encrypt) blocks for direct domains and <project>.<mainDomain> subdomains
 	for _, p := range projects {
-		host, useSSL := effectiveProjectHost(p, mainDomain, mainDomainSSL)
+		host, useSSL := projectHosts[p.ID], projectTLS[p.ID]
 		if useSSL && isValidDomain(host) && !seenTLS[host] && !strings.HasSuffix(host, ".trycloudflare.com") && !strings.HasSuffix(host, ".sslip.io") {
 			seenTLS[host] = true
 			sb.WriteString(fmt.Sprintf("\n%s {\n", host))

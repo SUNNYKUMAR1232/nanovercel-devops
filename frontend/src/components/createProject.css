@@ -1,0 +1,62 @@
+.nv-create .ant-modal-container { padding: 0; overflow: hidden; border-radius: 18px }
+.nv-create .ant-modal-header { margin: 0; padding: 20px 24px; border-bottom: 1px solid #8590ac2b }
+.nv-create-heading { display: flex; align-items: center; gap: 12px; font-size: 19px; padding-right: 24px }
+.nv-create-heading > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg,#806cf9,#5142d3);
+  color: #fff;
+  font-size: 21px;
+}
+.nv-create-heading .ant-typography, .nv-automation .ant-typography {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.nv-create .ant-modal-body { padding: 18px 24px; max-height: calc(100dvh - 220px); overflow: auto; scrollbar-width: thin }
+.nv-create .ant-modal-footer { border-top: 1px solid #8590ac2b; padding: 15px 24px; margin: 0 }
+.nv-create .ant-modal-footer .ant-btn { min-height: 36px; border-radius: 9px }
+.nv-create .ant-form-item { margin-bottom: 14px }
+.nv-create .ant-form-item-label { padding-bottom: 5px }
+.nv-create .ant-form-item-extra { min-height: 0; font-size: 12px; margin-top: 4px }
+.nv-create .ant-input, .nv-create .ant-select { min-height: 37px; border-radius: 9px }
+.nv-create-pair, .nv-git-select { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px }
+.nv-git-select { grid-template-columns: minmax(0,1fr) auto; gap: 8px; margin-bottom: 10px; align-items: center }
+.nv-git-select > .ant-typography { grid-column: 1 / -1 }
+.nv-git-connect {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border: 1px solid #8976fe35;
+  border-radius: 12px;
+  background: #8976fe0b;
+}
+.nv-git-connect .ant-typography { font-size: 12px }
+.nv-automation { display: grid; min-width: 0; padding: 0; margin: 0; border: 0 }
+.nv-automation legend { margin: 0 0 8px; font-size: 14px; font-weight: 600; border: 0 }
+.nv-automation .ant-checkbox-wrapper {
+  align-items: flex-start;
+  padding: 12px 15px;
+  border: 1px solid #8590ac30;
+  background: #8590ac08;
+  overflow-wrap: anywhere;
+}
+.nv-automation .ant-checkbox-wrapper:first-of-type { border-radius: 12px 12px 0 0 }
+.nv-automation .ant-checkbox-wrapper:last-of-type { border-radius: 0 0 12px 12px }
+.nv-automation .ant-checkbox-wrapper + .ant-checkbox-wrapper { border-top: none; margin-inline-start: 0 }
+.nv-automation .ant-checkbox-wrapper:has(input:checked) { background: #8470ff0e }
+.nv-automation .ant-checkbox { margin-top: 3px }
+.nv-automation strong { font-weight: 600 }
+@media (max-width: 580px) {
+  .nv-create .ant-modal-body, .nv-create .ant-modal-header, .nv-create .ant-modal-footer { padding: 14px 16px }
+  .nv-create-pair { grid-template-columns: minmax(0,1fr); gap: 0 }
+  .nv-git-connect { flex-direction: column; align-items: flex-start; gap: 6px }
+  .nv-automation .ant-checkbox-wrapper { padding: 10px }
+}
