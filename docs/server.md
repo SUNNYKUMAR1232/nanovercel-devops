@@ -7,12 +7,12 @@ Use a fresh Ubuntu host with systemd, Git, sudo access and outbound internet acc
 > [!WARNING]
 > Review [install.sh](../install.sh) before running it. It runs as root, replaces the Caddy configuration, installs PostgreSQL and other packages, may create swap, clears root’s Go build directories and starts a public Cloudflare tunnel. The generated service runs with elevated privileges. Use a dedicated host and trusted repositories. Choose the [local quickstart](quickstart.md) for a private preview.
 
-## Install this branch
+## Install from main
 
-The installer normally clones the remote default branch. To build the same commit you reviewed, give it the path to a fresh local clone. Use a regular user account with sudo privileges.
+A standard clone checks out the default branch, `main`. To build the same commit you reviewed, give it the path to a fresh local clone. Use a regular user account with sudo privileges.
 
 ```bash
-git clone --branch version/v1.1.0 --single-branch https://github.com/SUNNYKUMAR1232/nanovercel-devops.git
+git clone https://github.com/SUNNYKUMAR1232/nanovercel-devops.git
 cd nanovercel-devops
 git log -1 --oneline
 less install.sh
