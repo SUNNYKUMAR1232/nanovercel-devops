@@ -21,6 +21,8 @@ Start with the dashboard on your computer or install the control plane on a dedi
 
 ### Administer NanoVercel
 
+- [CI/CD and staging](ci-cd.md) explains automated checks, release artifacts and promotion to production.
+
 - [Accounts and access](access.md) covers registration, OAuth, secrets and the shared demo.
 - [Server configuration](server.md#configuration) lists the settings to check before sharing a dashboard.
 - [Troubleshooting](troubleshooting.md) groups common problems by symptom.

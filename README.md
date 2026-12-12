@@ -13,6 +13,7 @@ Connect a GitHub repository, pick a branch and choose a machine. NanoVercel buil
 | --- | --- |
 | Try the dashboard on your laptop | [Build and sign in locally](docs/quickstart.md) |
 | Run NanoVercel on an Ubuntu VPS | [Install the control plane](docs/server.md) |
+| Test changes and prepare a release | [CI/CD and staging](docs/ci-cd.md) |
 | Publish a Vite site or pair it with an API | [Deploy a project](docs/deploy.md) |
 | Connect another server or inspect its services | [Manage machines](docs/operations.md#machine-resources) |
 | Ask “check health” and choose a machine in chat | [Use the assistant](docs/assistant.md) |
