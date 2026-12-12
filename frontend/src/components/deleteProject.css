@@ -1,0 +1,45 @@
+.nv-delete-project .nv-delete-title,
+.nv-delete-project .nv-delete-target,
+.nv-delete-project .nv-delete-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nv-delete-project .nv-delete-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -.35px;
+  line-height: 1.3;
+}
+.nv-delete-title > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+  font-size: 21px;
+  border-radius: 13px;
+}
+.nv-delete-target {
+  margin: 20px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.nv-delete-target > .anticon { font-size: 18px }
+.nv-delete-target strong { font-size: 14px; font-weight: 600 }
+.nv-delete-project p { line-height: 1.6; margin: 0 0 6px }
+.nv-delete-project [role=alert] { margin-top: 12px }
+.nv-delete-project .nv-delete-actions { margin-top: 24px; justify-content: flex-end; gap: 10px }
+.nv-delete-actions .ant-btn { min-height: 38px; padding-inline: 18px; border-radius: 9px }
+.nv-delete-actions .nv-delete-confirm.ant-btn:not(:disabled) {
+  background: #c7293f !important;
+  color: #fff;
+  box-shadow: none;
+}
+.nv-delete-actions .nv-delete-confirm.ant-btn:not(:disabled):hover { background: #ac1e33 !important }
+@media (max-width: 400px) {
+  .nv-delete-project .nv-delete-actions { flex-direction: column }
+  .nv-delete-actions .ant-btn { width: 100% }
+}
