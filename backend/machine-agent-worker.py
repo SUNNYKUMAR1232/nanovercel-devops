@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 SERVER = os.environ["NANOVERCEL_AGENT_SERVER"].rstrip("/")
@@ -589,17 +591,59 @@ def run_job(job):
         print("Deployment {} failed: {}".format(deployment_id, error), file=sys.stderr, flush=True)
 
 
-def terminal_loop():
-    endpoint = "/api/machines/terminal"
-    while not stop_event.is_set():
+class TerminalConnection:
+    """Keep the authenticated poll and its output on the same TLS connection."""
+
+    def __init__(self):
+        origin = urllib.parse.urlsplit(SERVER)
+        if origin.scheme != "https" or not origin.hostname:
+            raise ValueError("terminal requires HTTPS")
+        self.client = http.client.HTTPSConnection(
+            origin.hostname, origin.port, timeout=20, context=TLS_CONTEXT
+        )
+        self.last_response = 0
+
+    def post(self, payload):
+        body = json.dumps(dict(payload, token=TOKEN)).encode()
         try:
-            job = api_post(endpoint, {})
+            if time.monotonic() - self.last_response > 15:
+                self.client.close()
+            if self.client.sock is None:
+                # Only retry before HTTP bytes are sent. A lost response may
+                # already have been accepted by the control plane.
+                for attempt in range(6):
+                    try:
+                        self.client.connect()
+                        break
+                    except (ConnectionResetError, ssl.SSLEOFError):
+                        self.client.close()
+                        if attempt == 5 or stop_event.wait(0.25 * (attempt + 1)):
+                            raise
+            self.client.request("POST", "/api/machines/terminal", body,
+                                {"Content-Type": "application/json"})
+            with self.client.getresponse() as response:
+                data = response.read()
+                self.last_response = time.monotonic()
+                if response.status != 200:
+                    raise RuntimeError("terminal HTTP {}".format(response.status))
+                return json.loads(data)
+        except Exception:
+            self.client.close()
+            raise
+
+
+def terminal_loop():
+    connection = TerminalConnection()
+    while not stop_event.is_set():
+        job = {}
+        try:
+            job = connection.post({})
             if not job.get("id"):
                 stop_event.wait(1)
                 continue
 
             def send(chunk):
-                api_post(endpoint, {"id": job["id"], "chunk": chunk})
+                connection.post({"id": job["id"], "chunk": chunk})
 
             # Never pass the root worker environment or its token to a shell.
             with subprocess.Popen(
@@ -615,7 +659,14 @@ def terminal_loop():
                 send({"type": "exit", "code": process.wait()})
         except Exception as error:
             print("Terminal connection failed: {}".format(error), file=sys.stderr, flush=True)
-            stop_event.wait(10)
+            if job.get("id"):
+                try:
+                    connection.post({"id": job["id"], "chunk": {
+                        "type": "out", "text": "Terminal interrupted. Check command outcome before retrying.\n"}})
+                    connection.post({"id": job["id"], "chunk": {"type": "exit", "code": 1}})
+                except Exception as report_error:
+                    print("Terminal interruption report failed: {}".format(report_error), file=sys.stderr, flush=True)
+            stop_event.wait(2 if isinstance(error, ConnectionError) else 10)
 
 
 def main():
@@ -646,6 +697,7 @@ def stop_agent(_signum, _frame):
     stop_event.set()
 
 
-signal.signal(signal.SIGTERM, stop_agent)
-signal.signal(signal.SIGINT, stop_agent)
-main()
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_agent)
+    signal.signal(signal.SIGINT, stop_agent)
+    main()
