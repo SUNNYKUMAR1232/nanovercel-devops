@@ -4,8 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test": "node --test tests/*.test.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:compact": "tsc -b && vite build --mode compact",
     "lint": "oxlint",
     "preview": "vite preview"
   },
@@ -15,9 +17,11 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "antd": "^6.7.2",
+    "gsap": "^3.15.1",
     "nprogress": "^0.2.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

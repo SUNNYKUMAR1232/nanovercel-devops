@@ -1202,6 +1202,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	} else if _, err := os.Stat(filepath.Join(proj.AppDir, ".git")); os.IsNotExist(err) {
 		_ = os.MkdirAll(filepath.Dir(proj.AppDir), 0o755)
 		clone := exec.Command("git", "clone", "--branch", proj.Branch, "--", proj.RepoURL, proj.AppDir)
+		authorizeGit(clone, *proj)
 		if err := runCommand("", fmt.Sprintf("git clone --branch %q <repository> %q", proj.Branch, proj.AppDir), clone); err != nil {
 			status = "failed"
 			appendLog("ERROR: git clone failed: " + err.Error())
@@ -1223,6 +1224,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		}
 		if status != "failed" {
 			fetch := exec.Command("git", "-C", proj.AppDir, "fetch", "origin", proj.Branch)
+			authorizeGit(fetch, *proj)
 			if err := runCommand("", fmt.Sprintf("git fetch origin %q", proj.Branch), fetch); err != nil {
 				status = "failed"
 				appendLog("ERROR: git pull failed: " + err.Error())

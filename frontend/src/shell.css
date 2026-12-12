@@ -1,0 +1,90 @@
+.nv-brand-slot, .nv-wordmark, .nv-location, .nv-tools, .nv-appbar.ant-layout-header {
+  display: flex;
+  align-items: center;
+}
+.nv-brand-slot {
+  height: 68px;
+  padding-inline: 21px;
+  border-bottom: 1px solid var(--nv-glass-border);
+  margin-bottom: 12px;
+}
+a.nv-wordmark, a.nv-wordmark:hover {
+  color: inherit;
+  text-decoration: none;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.85px;
+  line-height: 1.1;
+}
+.nv-wordmark img { border-radius: 9px; box-shadow: 0 3px 9px #5144d92b }
+.nv-appbar.ant-layout-header {
+  height: 68px;
+  line-height: 1.2;
+  justify-content: space-between;
+  padding-inline: 24px;
+  gap: 12px;
+  border-bottom: 1px solid var(--nv-glass-border);
+}
+.nv-location { min-width: 0; gap: 11px }
+.nv-section-icon { color: #9386ff; display: flex; font-size: 19px }
+.nv-location h1 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -.55px;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nv-tools { flex-shrink: 0; gap: 8px }
+.nv-rule { height: 21px; width: 1px; margin: 0 6px; background: #8792ac42 }
+.nv-appbar .ant-btn { height: 36px; border-radius: 9px; font-size: 13px; font-weight: 500 }
+.nv-appbar .ant-btn-text { box-shadow: none; width: 34px; color: #aab6ca }
+.nv-appbar .ant-btn .anticon { font-size: 16px }
+.nv-appbar .nv-deploy-action.ant-btn-primary {
+  background: linear-gradient(115deg,#6555ed,#5340dd) !important;
+  color: white;
+  border: 1px solid #7364fa;
+  box-shadow: 0 2px 5px #4338ca26, inset 0 1px #ffffff20 !important;
+}
+.nv-appbar .nv-deploy-action:hover { filter: brightness(1.1) }
+[data-theme='light'] .nv-appbar .ant-btn-text { color: #536075 }
+[data-theme='light'] .nv-section-icon { color: #5747d8 }
+[data-theme='light'] .nv-brand-slot { border-color: #e2e8f0 }
+.nv-assistant-launcher {
+  position: fixed;
+  bottom: 22px;
+  right: 22px;
+  z-index: 990;
+  border-radius: 14px;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.nv-assistant-launcher:focus-visible, .nv-wordmark:focus-visible { outline: 3px solid #958cff; outline-offset: 3px }
+.ov { padding-bottom: 58px }
+@media (max-width: 991px) {
+  .nv-appbar.ant-layout-header { height: 60px; padding-inline: 10px; gap: 6px }
+  .nv-tools, .nv-location { gap: 4px }
+  .nv-location h1 { font-size: 16px }
+  .nv-appbar .nv-deploy-action { padding-inline: 10px }
+  .nv-assistant-launcher { bottom: 14px; right: 14px; width: 46px; height: 46px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-assistant-launcher { transition: none }
+}
+a.nv-wordmark, a.nv-wordmark:hover { color: #f1f4ff }
+[data-theme='light'] a.nv-wordmark { color: #15192b }
+.nv-brand-slot + .ant-menu .ant-menu-item-selected {
+  background: #8273ff22 !important;
+  color: #b2aaff !important;
+  font-weight: 600;
+}
+[data-theme='light'] .nv-brand-slot + .ant-menu .ant-menu-item-selected {
+  background: #efedff !important;
+  color: #5340cf !important;
+}

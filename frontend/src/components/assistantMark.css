@@ -1,0 +1,34 @@
+.nv-assistant-mark {
+  --mark-edge: #11131d;
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+[data-theme="light"] .nv-assistant-mark { --mark-edge: #f9faff }
+.nv-assistant-mark > span {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: 26.56%;
+  box-shadow: 0 7px 20px #4730db42, 0 0 0 1px #aca0ff55;
+}
+.nv-assistant-mark img { display: block; width: 100% }
+.nv-assistant-mark i {
+  position: absolute;
+  inset: -30% auto -30% 0;
+  width: 42%;
+  transform: skewX(-22deg);
+  background: linear-gradient(90deg, transparent, #ffffff60, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-assistant-mark i { display: none }
+}
+.nv-assistant-mark svg {
+  position: absolute;
+  width: 55%;
+  bottom: -9%;
+  right: -12%;
+  filter: drop-shadow(0 2px 3px #15234b40);
+}

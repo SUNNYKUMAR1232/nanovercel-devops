@@ -1,0 +1,30 @@
+.machine-panel { container-type: inline-size; margin-bottom: 18px }
+.machine-heading, .machine-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px }
+.machine-heading { justify-content: space-between }
+.machine-tools .ant-input-affix-wrapper { max-width: 330px }
+.machine-tools .ant-select { width: 170px }
+.machine-row {
+  display: grid; grid-template-columns: minmax(165px, 1.6fr) repeat(3,minmax(104px,1fr)) minmax(96px,.8fr) 32px;
+  align-items: start; gap: 20px; padding: 20px 0; border-top: 1px solid;
+}
+.machine-info, .machine-gauge { display: flex; flex-direction: column; align-items: start; min-width: 0; gap: 5px }
+.machine-info .ant-btn-link { max-width: 100%; padding: 0; height: auto; font-weight: 600; font-size: 15px; white-space: normal; text-align: left; overflow-wrap: anywhere }
+.machine-row small { opacity: .75; font-size: 12px; overflow-wrap: anywhere }
+.machine-gauge strong { font-size: 16px; font-variant-numeric: tabular-nums }
+.machine-gauge .ant-progress { line-height: 1 }
+.machine-open { align-self: center }
+.machine-waiting { grid-column: 2 / -2; align-self: center }
+@container (max-width: 810px) {
+  .machine-row { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px }
+  .machine-info { grid-column: 1 / -2 }
+  .machine-open { grid-column: -2 / -1; grid-row: 1; justify-self: end }
+  .machine-waiting { grid-column: 1 / -1 }
+}
+@container (max-width: 535px) {
+  .machine-row { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .machine-info { grid-column: 1 / -1; padding-right: 36px; grid-row: 1 }
+  .machine-tools .ant-select, .machine-tools .ant-input-affix-wrapper { width: 100%; max-width: none }
+}
+
+.machine-row { cursor: pointer }
+.machine-row:hover { background: rgba(125, 115, 235, .06) }

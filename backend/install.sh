@@ -47,10 +47,10 @@ fi
 echo "=== [5/7] Building frontend assets and NanoVercel binary ==="
 TMP_SRC="/tmp/nanovercel-src-$$"
 git clone --depth 1 "$REPO_URL" "$TMP_SRC"
-(cd "$TMP_SRC/frontend" && npm ci --no-audit --no-fund && npm run build)
+(cd "$TMP_SRC/frontend" && npm ci --no-audit --no-fund && npm run build:compact)
 mkdir -p /var/lib/nanovercel/web
 cp -a "$TMP_SRC/frontend/dist/." /var/lib/nanovercel/web/
-(cd "$TMP_SRC/backend" && CGO_ENABLED=0 go build -ldflags="-s -w" -o /usr/local/bin/nanovercel .)
+(cd "$TMP_SRC/backend" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/nanovercel .)
 rm -rf "$TMP_SRC" /root/go /root/.cache/go-build
 
 mkdir -p /home/"$APP_USER"/apps /var/lib/nanovercel /var/lib/nanovercel/backups /var/www/nanovercel

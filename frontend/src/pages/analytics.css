@@ -1,0 +1,63 @@
+.traffic-toolbar,
+.traffic-identity,
+.traffic-controls,
+.traffic-period,
+.traffic-status {
+  display: flex;
+  align-items: center;
+}
+
+.traffic-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border: 1px solid;
+  border-radius: 14px;
+  gap: 14px;
+  container-type: inline-size;
+}
+
+.traffic-identity { gap: 12px; min-width: 0; max-width: 100% }
+.traffic-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 21px;
+  color: white;
+  background: linear-gradient(145deg, #8072fa, #5145cd);
+}
+.traffic-project { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 330px }
+.traffic-project .ant-select {
+  min-width: 0;
+  height: 26px;
+  padding-inline: 0 6px;
+  font-size: 16px;
+  letter-spacing: -.25px;
+  font-weight: 600;
+}
+.traffic-project .ant-select-focused { outline: 2px solid #8273ed; outline-offset: 2px }
+.traffic-host { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; line-height: 20px }
+.traffic-controls { gap: 20px; font-size: 13px; white-space: nowrap }
+.traffic-status, .traffic-period { gap: 8px }
+.traffic-status { font-weight: 600 }
+.traffic-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent) }
+.traffic-period .anticon { font-size: 15px }
+@container (max-width: 640px) {
+  .traffic-controls { width: 100%; justify-content: space-between; padding-top: 12px; border-top: 1px solid; gap: 8px; font-size: 12px }
+  .traffic-identity { width: 100% }
+  .traffic-project .ant-select { font-size: 14px }
+}
+@container (max-width: 300px) {
+  .traffic-mark { flex-basis: 32px; height: 32px; border-radius: 9px }
+  .traffic-identity { gap: 8px }
+  .traffic-project .ant-select { padding-inline-end: 0 }
+  .traffic-controls { flex-wrap: wrap }
+  .traffic-period .anticon { display: none }
+  .traffic-status, .traffic-period { gap: 5px }
+}
+
+@media (max-width: 360px) {
+  .traffic-toolbar { padding-inline: 12px }
+}

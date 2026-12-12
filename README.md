@@ -116,13 +116,45 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o ../nanovercel
 Environment variables (`/etc/systemd/system/nanovercel.service`):
 - `NANOVERCEL_ADDR` (default `127.0.0.1:9090`)
 - `NANOVERCEL_PUBLIC_IP` (default `3.107.163.227`)
-- `NANOVERCEL_PASSWORD` (admin dashboard password)
+- `NANOVERCEL_USERNAME` defaults to `admin`. Choose a name distinct from tenant emails.
+- `NANOVERCEL_PASSWORD` enables administrator password sign-in. Direct builds have no fallback password. The Linux installer generates one when omitted.
 - `NANOVERCEL_STATE` (default `/var/lib/nanovercel/state.json`)
 - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (Google sign-up/sign-in)
 
+### Dashboard sign-in
+
+Set the environment variables on the Go server and restart it. Existing tenant users can enter their email and password. Sign out from the dashboard toolbar. Sessions expire after seven days. Use HTTPS outside localhost.
+
+For GitHub sign-in, create a dedicated GitHub OAuth app. Set the homepage to the dashboard origin and the callback to that origin followed by `/api/auth/github/callback`. For local development use `http://localhost:9090/api/auth/github/callback` and open the dashboard using the same hostname.
+
+- Set `NANOVERCEL_PUBLIC_URL` to the dashboard origin, defaulting to `http://localhost:9090`.
+- Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` on the server.
+- Optionally set `NANOVERCEL_GITHUB_USER_ID` to a single trusted numeric GitHub ID for administrator sign-in. Without it the administrator can link repositories after password login, but GitHub login cannot grant administrator privileges.
+
+GitHub sign-in uses state and PKCE and requests the [GitHub OAuth repo scope](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps). This permission includes write access to public and private repositories and webhooks. Deploy project loads authorized repositories and fills the clone URL and default branch. First-time GitHub users get a separate workspace only when registration is enabled. Existing password users should sign in first and connect from Settings > GitHub or Deploy project. Accounts are linked by numeric GitHub ID, never by matching email.
+
+Settings > GitHub also accepts a personal access token when OAuth is unavailable. Connections are per user and workspace. The legacy server token is not shared with users. Credentials are encrypted in the state file with a generated key beside it, named after the state file with a `.github.key` suffix. Protect both files and back up the key separately. Only run trusted code and grant access to trusted users on this host. The built-in terminal and build processes share host privileges.
+
+Control-plane Git operations use the project owner's connection for HTTPS github.com repository URLs. Remote machine agents need their own private-repository credentials. Automatic webhook creation is opt-in for new projects. Disconnect removes the saved token locally. It preserves the sign-in identifier for GitHub-only accounts. Existing webhooks remain. To revoke the OAuth grant, visit [Authorized OAuth Apps](https://github.com/settings/applications).
+
 ### Google Sign-Up and Sign-In
 
+Public registration and Google workspace creation are disabled by default. Enable the Sign up form with `NANOVERCEL_ALLOW_REGISTRATION=true` on trusted networks only. New accounts receive workspace access immediately, including deployment tools. Google registration is separately controlled by `NANOVERCEL_ALLOW_GOOGLE=true`.
+
+
 Create a Google OAuth 2.0 web client and add `https://<your-domain>/api/auth/google/callback` as an authorized redirect URI. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the NanoVercel systemd service environment, then restart the service. Google sign-in creates a workspace for a new verified email and links to an existing account with the same verified email.
+
+### Compact builds
+
+Setup and update scripts use `npm run build:compact` in the frontend and `go build -trimpath -ldflags="-s -w"` for the server. The release keeps one gzip copy of each compressed JavaScript and CSS asset. NanoVercel serves the original URLs, decompressing on demand for clients without gzip support. Deploy the compact frontend with the matching Go server.
+
+Use `npm run build` for a conventional static build, including Vite preview. Use a regular Go build when debugging with symbols.
+
+### Users and marketing preferences
+
+Super-admins can open **Settings → Users** to search accounts by email, GitHub username or workspace. The directory excludes the built-in administrator and shared demo account. Sign-in counts start with this release and include registration. Earlier activity is not reconstructed.
+
+Marketing email is optional and off by default. People with an account email can change their choice in **Settings → Email preferences**. GitHub-only accounts without an email address cannot subscribe. **Export subscribers** checks subscriptions again and downloads only matching email addresses. Export a fresh list before each campaign because existing CSV files do not reflect later opt-outs. NanoVercel does not send campaigns or verify ownership of password-registration email addresses.
 
 ### Admin Secret Manager
 
@@ -133,3 +165,25 @@ Machine setup installs a restricted systemd service that sends an outbound heart
 ### Shared Demo Account
 
 The global super-admin can create or rotate a shared demo login from **Admin Matrix**. Demo users share a 10-message chatbot quota per UTC day and can create up to two sample project records. The single demo machine is simulated; demo projects are never built or deployed, and demo sessions cannot access real machine controls, terminal, secrets, or admin APIs. Chat prompts go to the configured AI provider, so demo users should not enter confidential data. The generated password is shown only once.
+
+## Live web analytics
+
+Open Web Analytics and select a project, or choose More > Web Analytics from its Projects row. NanoVercel Control Plane automatically measures signed-in pageviews for the current workspace. For other projects, expand Set up tracking and copy the script tag shown in the report into the site's HTML and redeploy. The site's dedicated NanoVercel domain must serve `/_deploy/analytics.js` and forward `/_deploy/api/analytics/event` to this server through Caddy. Shared path-only deployments are unsupported. To record a named event, call `window.nanoTrack?.('checkout')` after the script loads.
+
+Reports refresh every ten seconds. The seven UTC calendar days include today. A visitor is a random browser identifier stored locally, scoped to the source. Browsers that block storage can count again after reload. A 30-minute gap starts a new session. Duration spans the first and last pageview, and a single-page session counts as a bounce. Custom events are counted separately. The collector stores paths without query strings or fragments, referrer hostnames, browser family, timestamps and hashed visitor IDs. Avoid sensitive data in paths or event names. The tracker skips browsers signaling Global Privacy Control.
+
+Daily event files live in the state file's adjacent `.analytics` directory. Each source has a 4 MiB daily limit and expired files are pruned on the next write. No historical visits are imported. Client-side counts can be affected by blockers or automated traffic.
+
+## Machine resources
+
+Resources shows NanoVercel Control Plane first when host metrics are available, followed by the registered machines visible in the workspace. Use Add machine to register a Linux host. Configure a reachable HTTPS main domain before installing the agent. Open the machine details and choose Agent setup to copy its private installation command. Run the command on the target Linux host with systemd. A machine stays pending until its first heartbeat and goes offline after two minutes without a heartbeat.
+
+The page polls every ten seconds. CPU percentage requires two samples. Older agents can report one-minute load instead of CPU percentage. Reinstall the current agent to report CPU usage and uptime. Windows control plane disk usage refers to the drive containing the working directory.
+
+Select a machine to open Services. Administrators can inspect the control plane's Windows services or systemd units. Other machines report systemd services through the Linux agent heartbeat. Reinstall older agents to enable this feature. The list refreshes every 15 seconds, and older reports are marked stale. The Resources tab retains CPU, memory, disk and agent setup details.
+
+### Machine terminals
+
+Terminal uses the Machines list. The control plane is available to the administrator and uses PowerShell on Windows or Bash on Linux. Commands run separately. Use a standalone `cd` to change directory.
+
+For remote Linux machines, configure an OpenSSH host alias under the control plane service account with a least-privilege login, key authentication and a verified known-host entry. Set `NANOVERCEL_TERMINAL_SSH` to a JSON object such as `{"machine-id":"production"}` and restart NanoVercel. Each mapping grants the machine workspace owner and server administrator command access as that SSH user. The agent must be online. The UI shows the machine ID when configuration is missing.

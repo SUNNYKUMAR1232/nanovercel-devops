@@ -1,3 +1,4 @@
+import { tableLoader } from './tableLoader'
 import { useEffect, useState } from 'react';
 import { Card, Input, Table } from 'antd';
 import type { TableProps } from 'antd';
@@ -53,7 +54,7 @@ export function DataTable<T extends object>({
         rowKey={rowKey}
         dataSource={filtered}
         columns={columns}
-        loading={loading}
+        loading={tableLoader(loading)}
         scroll={{ x: 'max-content' }}
         pagination={{ pageSize: 10, showSizeChanger: true }}
         locale={{ emptyText }}

@@ -22,12 +22,20 @@ func defaultGroqAIConfig() GroqAIConfig {
 
 func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 	p := strings.ToLower(strings.TrimSpace(cfg.Provider))
-	if p != "openai" && p != "anthropic" && p != "groq" && p != "apinex" {
+	if p == "gemini" {
+		cfg.Provider = p
+		cfg.Model = geminiModel()
+		cfg.KeySet = geminiToken() != ""
+		return
+	}
+	if p != "openrouter" && p != "openai" && p != "anthropic" && p != "groq" && p != "apinex" {
 		p = "opencode"
 	}
 	cfg.Provider = p
 	if strings.TrimSpace(cfg.Model) == "" || cfg.Model == "mixtral-8x7b-32768" {
 		switch p {
+		case "openrouter":
+			cfg.Model = routerModel
 		case "openai":
 			cfg.Model = "gpt-4o"
 		case "anthropic":
@@ -40,7 +48,7 @@ func normalizeGroqAIConfig(cfg *GroqAIConfig) {
 			cfg.Model = "deepseek-v4.1-flash-free"
 		}
 	}
-	cfg.KeySet = readGroqAPIKey() != ""
+	cfg.KeySet = providerKey(p) != ""
 }
 
 func readGroqAPIKey() string {
@@ -139,13 +147,38 @@ func handleAIConfig(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
 			return
 		}
+		body.Provider = strings.ToLower(strings.TrimSpace(body.Provider))
+		mu.Lock()
+		defer mu.Unlock()
+		previous := appState.GroqAI
+		if body.Provider == "" {
+			body.Provider = previous.Provider
+		}
+		if body.Provider == "gemini" && (geminiToken() == "" || body.ApiKey != "") {
+			writeJSON(w, 400, map[string]string{"error": "Configure Gemini on the server."})
+			return
+		}
+		if body.Provider == "openrouter" && strings.TrimSpace(body.ApiKey) == "" && providerKey("openrouter") == "" {
+			writeJSON(w, 400, map[string]string{"error": "Enter your OpenRouter API key or set OPENROUTER_API_KEY on the server."})
+			return
+		}
 		if k := strings.TrimSpace(body.ApiKey); k != "" {
-			if err := os.WriteFile(groqKeyFile, []byte(k), 0o600); err != nil {
+			path := groqKeyFile
+			if body.Provider == "openrouter" {
+				if strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")) != "" {
+					writeJSON(w, 400, map[string]string{"error": "OPENROUTER_API_KEY is managed by the server."})
+					return
+				}
+				path = routerKeyFile()
+			}
+			if err := writeAdminSecretFile(path, k); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save AI API key: " + err.Error()})
 				return
 			}
 		}
-		mu.Lock()
+		if body.Provider != previous.Provider {
+			appState.GroqAI.Model = ""
+		}
 		if p := strings.TrimSpace(body.Provider); p != "" {
 			appState.GroqAI.Provider = p
 		}
@@ -154,8 +187,11 @@ func handleAIConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		normalizeGroqAIConfig(&appState.GroqAI)
 		cfg := appState.GroqAI
-		_ = saveStateLocked()
-		mu.Unlock()
+		if err := saveStateLocked(); err != nil {
+			appState.GroqAI = previous
+			writeJSON(w, 500, map[string]string{"error": "Could not save provider settings"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "groqAi": cfg})
 
 	default:
@@ -227,29 +263,45 @@ func handleAIChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Prompt  string        `json:"prompt"`
-		History []ChatMessage `json:"history,omitempty"`
+		MachineID string        `json:"machineId"`
+		Prompt    string        `json:"prompt"`
+		History   []ChatMessage `json:"history,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Prompt) == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&body); err != nil || strings.TrimSpace(body.Prompt) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Prompt is required"})
 		return
 	}
 
-	apiKey := readGroqAPIKey()
-	if apiKey == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Groq API key not configured. Paste your gsk_... key above first."})
+	mu.RLock()
+	cfg := appState.GroqAI
+	mu.RUnlock()
+	normalizeGroqAIConfig(&cfg)
+	provider, model := cfg.Provider, cfg.Model
+	if !cfg.KeySet {
+		writeJSON(w, 400, map[string]string{"error": "Set an API key for the selected AI provider."})
 		return
 	}
-
-	mu.RLock()
-	provider := appState.GroqAI.Provider
-	model := appState.GroqAI.Model
-	mu.RUnlock()
-	if provider == "" {
-		provider = "groq"
+	claims, ok := getRequestClaims(r)
+	if !ok {
+		w.WriteHeader(401)
+		return
 	}
-	if model == "" {
-		model = "llama-3.3-70b-versatile"
+	summary, ok := machineContext(claims, body.MachineID)
+	if !ok {
+		writeJSON(w, 404, map[string]string{"error": "Selected machine is unavailable."})
+		return
+	}
+	if len(body.History) > 6 {
+		body.History = body.History[len(body.History)-6:]
+	}
+	if provider == "gemini" {
+		chatGemini(w, r, body.Prompt, summary, body.History)
+		return
+	}
+	apiKey := providerKey(provider)
+	if provider == "openrouter" {
+		streamOpenRouter(w, r, apiKey, model, body.Prompt, summary, body.History)
+		return
 	}
 
 	sysPrompt := `You are NanoVercel AI, an expert DevOps & SRE assistant embedded inside the NanoVercel control plane.
@@ -264,7 +316,10 @@ Always respond in valid JSON with this exact schema:
 }
 If the user asks to deploy a GitHub repo URL that is not yet in Projects, include a "create_and_deploy_project" action.`
 
-	ctxSummary := buildNanoVercelContextSummary()
+	ctxSummary := summary
+	if body.MachineID == "" && claims.UserID == "admin" && claims.TenantID == "default" {
+		ctxSummary = buildNanoVercelContextSummary()
+	}
 	ragDocs := RetrieveRelevantDocs(body.Prompt, 3)
 	ragContext, ragSources := formatRAGContext(ragDocs)
 	userContent := "LIVE SERVER STATE:\n" + ctxSummary
@@ -665,12 +720,17 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 		provider = "groq"
 	}
 
+	if provider == "gemini" {
+		writeJSON(w, 200, map[string][]string{"models": {geminiModel()}})
+		return
+	}
 	defaultModels := map[string][]string{
-		"groq":      {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"},
-		"apinex":    {"free/glm-5.3-flash"},
-		"opencode":  {"deepseek-v4.1-flash-free", "kimi-k3", "mimo-v2.6-flash-free", "claude-sonnet-4-5", "gpt-5"},
-		"openai":    {"gpt-4o", "gpt-4o-mini", "o3-mini"},
-		"anthropic": {"claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"},
+		"openrouter": {routerModel},
+		"groq":       {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"},
+		"apinex":     {"free/glm-5.3-flash"},
+		"opencode":   {"deepseek-v4.1-flash-free", "kimi-k3", "mimo-v2.6-flash-free", "claude-sonnet-4-5", "gpt-5"},
+		"openai":     {"gpt-4o", "gpt-4o-mini", "o3-mini"},
+		"anthropic":  {"claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"},
 	}
 
 	if provider == "anthropic" {
@@ -688,10 +748,10 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 		savedProvider := appState.GroqAI.Provider
 		mu.RUnlock()
 		if savedProvider == provider {
-			apiKey = readGroqAPIKey()
+			apiKey = providerKey(provider)
 		}
 	}
-	if apiKey == "" {
+	if apiKey == "" && provider != "openrouter" {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"provider": provider,
 			"live":     false,
@@ -701,6 +761,9 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	url := "https://api.groq.com/openai/v1/models"
+	if provider == "openrouter" {
+		url = routerBase + "/models"
+	}
 	if provider == "openai" {
 		url = "https://api.openai.com/v1/models"
 	} else if provider == "opencode" {
@@ -708,8 +771,10 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 	} else if provider == "apinex" {
 		url = "https://api.apinex.bond/v1/models"
 	}
-	req, _ := http.NewRequest(http.MethodGet, url, nil)
-	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, url, nil)
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -717,7 +782,7 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if resp.StatusCode >= 300 {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("Models API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))})
 		return
@@ -749,9 +814,61 @@ func handleAIModels(w http.ResponseWriter, r *http.Request) {
 		models = append(models, id)
 	}
 	sort.Strings(models)
+	if provider == "openrouter" {
+		for i, id := range models {
+			if id == routerModel {
+				models = append(models[:i], models[i+1:]...)
+				break
+			}
+		}
+		models = append([]string{routerModel}, models...)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"provider": provider,
 		"live":     true,
 		"models":   models,
 	})
+}
+
+func geminiToken() string { return strings.TrimSpace(os.Getenv("NANOVERCEL_GEMINI_TOKEN")) }
+func geminiModel() string { return envOr("GEMINI_MODEL", "gemini-3.1-flash-lite") }
+
+func chatGemini(w http.ResponseWriter, r *http.Request, prompt, summary string, history []ChatMessage) {
+	var contents []map[string]any
+	add := func(role, text string) {
+		contents = append(contents, map[string]any{"role": role, "parts": []map[string]string{{"text": text}}})
+	}
+	for _, m := range history {
+		if m.Content == "" {
+			continue
+		}
+		switch m.Role {
+		case "assistant":
+			add("model", m.Content)
+		case "user":
+			add("user", m.Content)
+		}
+	}
+	add("user", "Machine data:\n"+summary+"\nUser request:\n"+prompt)
+	payload, _ := json.Marshal(map[string]any{"model": geminiModel(), "system": routerInstructions, "contents": contents})
+	req, err := http.NewRequestWithContext(r.Context(), "POST", "http://127.0.0.1:8796/chat", bytes.NewReader(payload))
+	if err != nil {
+		w.WriteHeader(500)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+geminiToken())
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 100 * time.Second}).Do(req)
+	if err != nil {
+		writeJSON(w, 502, map[string]string{"error": "Gemini service unavailable."})
+		return
+	}
+	defer res.Body.Close()
+	if retry := res.Header.Get("Retry-After"); retry != "" {
+		w.Header().Set("Retry-After", retry)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
+	w.WriteHeader(res.StatusCode)
+	_, _ = io.Copy(w, res.Body)
 }

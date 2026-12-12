@@ -1,4 +1,7 @@
 export interface Project {
+  machineId?: string;
+  activeMachineId?: string;
+  tenantId?: string;
   id: string;
   name: string;
   repoUrl?: string;
@@ -27,6 +30,8 @@ export interface Project {
 }
 
 export interface SystemMetrics {
+  timestamp?: string;
+  cpuPercent?: number;
   hostname?: string;
   memUsedMB?: number;
   memTotalMB?: number;
@@ -60,6 +65,9 @@ export interface DeploymentRecord {
 }
 
 export interface MachineRecord {
+  terminalConfigured?: boolean;
+  cpuPercent?: number;
+  uptime?: string;
   id: string;
   tenantId: string;
   name: string;
@@ -143,6 +151,7 @@ export interface AdminSecretsPayload {
 }
 
 export interface MetricsPayload {
+  incidents?: { timestamp: string; projectId: string; message: string; action: string }[];
   metrics?: SystemMetrics;
   history?: MetricSample[];
   projects?: Project[];
@@ -177,6 +186,10 @@ export interface AIAction {
 }
 
 export interface ChatMessage {
+  healthStep?: 'choose' | 'result';
+  machineId?: string;
+  machineName?: string;
+  reasoningTokens?: number;
   role: 'user' | 'assistant';
   text: string;
   model?: string;

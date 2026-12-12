@@ -55,9 +55,14 @@ func TestGitHubConfigValidatesAndPersistsToken(t *testing.T) {
 	githubAPIBaseURL = api.URL
 	appState = State{GitHub: defaultGitHubConfig()}
 
+	claims := SessionClaims{UserID: "member", TenantID: "team", Email: "member@example.org"}
+	login := func(r *http.Request) *http.Request {
+		r.AddCookie(&http.Cookie{Name: "nv_session", Value: signTenantSession(claims)})
+		return r
+	}
 	invalidResponse := httptest.NewRecorder()
 	invalidRequest := httptest.NewRequest(http.MethodPost, "/api/github/config", strings.NewReader(`{"token":"invalid-test-token"}`))
-	handleGitHubConfig(invalidResponse, invalidRequest)
+	handleGitHubConfig(invalidResponse, login(invalidRequest))
 	if invalidResponse.Code != http.StatusUnauthorized {
 		t.Fatalf("invalid token status = %d, want %d", invalidResponse.Code, http.StatusUnauthorized)
 	}
@@ -67,20 +72,22 @@ func TestGitHubConfigValidatesAndPersistsToken(t *testing.T) {
 
 	validResponse := httptest.NewRecorder()
 	validRequest := httptest.NewRequest(http.MethodPost, "/api/github/config", strings.NewReader(`{"token":"valid-test-token"}`))
-	handleGitHubConfig(validResponse, validRequest)
+	handleGitHubConfig(validResponse, login(validRequest))
 	if validResponse.Code != http.StatusOK {
 		t.Fatalf("valid token status = %d, want %d: %s", validResponse.Code, http.StatusOK, validResponse.Body.String())
 	}
-	savedToken, err := os.ReadFile(githubTokenFile)
-	if err != nil {
-		t.Fatalf("read saved token: %v", err)
+	raw, err := os.ReadFile(stateFile)
+	if err != nil || strings.Contains(string(raw), "valid-test-token") {
+		t.Fatal("saved credential not protected")
 	}
-	if string(savedToken) != "valid-test-token" {
-		t.Fatalf("saved token = %q, want validated token", string(savedToken))
+	if _, token := githubConnection(claims); token != "valid-test-token" {
+		t.Fatal("saved credential missing")
 	}
-
+	if _, token := githubConnection(SessionClaims{UserID: "other", TenantID: "team"}); token != "" {
+		t.Fatal("cross-user credential leak")
+	}
 	configResponse := httptest.NewRecorder()
-	handleGitHubConfig(configResponse, httptest.NewRequest(http.MethodGet, "/api/github/config", nil))
+	handleGitHubConfig(configResponse, login(httptest.NewRequest(http.MethodGet, "/api/github/config", nil)))
 	var config struct {
 		GitHub GitHubConfig `json:"github"`
 	}
@@ -92,7 +99,7 @@ func TestGitHubConfigValidatesAndPersistsToken(t *testing.T) {
 	}
 
 	reposResponse := httptest.NewRecorder()
-	handleGitHubRepos(reposResponse, httptest.NewRequest(http.MethodGet, "/api/github/repos", nil))
+	handleGitHubRepos(reposResponse, login(httptest.NewRequest(http.MethodGet, "/api/github/repos", nil)))
 	if reposResponse.Code != http.StatusOK {
 		t.Fatalf("repository status = %d, want %d: %s", reposResponse.Code, http.StatusOK, reposResponse.Body.String())
 	}

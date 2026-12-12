@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "@google/genai": "^3.9.0"
+  },
+  "type": "module",
+  "scripts": {
+    "start": "node server.ts",
+    "test": "node --test quota.test.ts"
+  }
+}

@@ -51,6 +51,26 @@ func invalidateHostCaches() {
 	cachedHealth = map[string]projectHealthSnapshot{}
 }
 
+var cpuSample struct {
+	sync.Mutex
+	total, idle uint64
+	last        *float64
+}
+
+func sampleCPU(total, idle uint64) *float64 {
+	cpuSample.Lock()
+	defer cpuSample.Unlock()
+	if total <= cpuSample.total {
+		return cpuSample.last
+	}
+	if cpuSample.total > 0 && idle >= cpuSample.idle {
+		pct := max(0.0, 100*(1-float64(idle-cpuSample.idle)/float64(total-cpuSample.total)))
+		cpuSample.last = &pct
+	}
+	cpuSample.total, cpuSample.idle = total, idle
+	return cpuSample.last
+}
+
 func getSystemMetrics() SystemMetrics {
 	host, _ := os.Hostname()
 	m := SystemMetrics{
@@ -114,6 +134,7 @@ func getSystemMetrics() SystemMetrics {
 		}
 	}
 
+	platformMetrics(&m)
 	m.PostgresUp = isSystemdActiveCached("postgresql", 12*time.Second)
 	m.CaddyUp = isSystemdActiveCached("caddy", 12*time.Second)
 	return m

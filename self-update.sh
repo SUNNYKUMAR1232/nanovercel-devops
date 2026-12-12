@@ -17,10 +17,10 @@ else
 fi
 
 cd "$REPO_DIR/frontend"
-npm run build
+npm run build:compact
 
 cd "$REPO_DIR/backend"
-go build -o "$REPO_DIR/nanovercel" .
+go build -trimpath -ldflags="-s -w" -o "$REPO_DIR/nanovercel" .
 
 sudo cp "$REPO_DIR/nanovercel" "$BIN_PATH.tmp"
 sudo mv -f "$BIN_PATH.tmp" "$BIN_PATH"

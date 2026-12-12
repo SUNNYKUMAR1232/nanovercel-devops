@@ -1,0 +1,116 @@
+.nv-ai-shade {
+  position: fixed; inset: 0; z-index: 993;
+  background: #080b1b50; backdrop-filter: blur(3px);
+}
+.nv-ai {
+  --panel: #11131d;
+  --raised: #1c1e2d;
+  --line: #ffffff1c;
+  --ink: #f2f3ff;
+  --muted: #abb0c9;
+  --accent: #b7abff;
+  position: fixed; z-index: 995; right: 24px; bottom: 24px;
+  width: min(460px, 100vw - 48px);
+  height: min(680px, var(--ai-height, 100dvh) - 48px);
+  color: var(--ink); font: 14px/1.55 system-ui, sans-serif;
+  transition: width .28s ease, height .28s ease;
+}
+[data-theme="light"] .nv-ai {
+  --panel: #f9faff;
+  --raised: white;
+  --line: #26245c21;
+  --ink: #191b32;
+  --muted: #5a6079;
+  --accent: #5742c9;
+}
+.nv-ai-wide { width: min(920px, 100vw - 48px); height: calc(var(--ai-height, 100dvh) - 48px) }
+.nv-ai-frame {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 24px;
+  overflow: hidden; box-shadow: 0 24px 80px #070a2240; box-sizing: border-box;
+}
+.nv-ai header, .nv-ai-meta, .nv-ai-actions { display: flex; align-items: center; gap: 4px }
+.nv-ai header { padding: 15px 16px; border-bottom: 1px solid var(--line) }
+.nv-ai-logo { flex: 0 0 36px; margin-right: 10px }
+.nv-ai-name { flex: 1; min-width: 0; line-height: 1.4; font-size: 15px }
+.nv-ai-name button {
+  display: block; background: none; border: none; padding: 0; color: var(--accent);
+  font: inherit; font-size: 12px; cursor: pointer; max-width: 100%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+.nv-ai header .ant-btn { color: var(--muted); flex-shrink: 0 }
+.nv-ai-scroll {
+  overflow-y: auto; overscroll-behavior: contain; min-width: 0; padding: 18px;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+.nv-ai-scroll:has(.nv-ai-welcome) {
+  display: flex;
+  background: radial-gradient(ellipse at 50% 32%, #7966ff20, transparent 58%),
+    radial-gradient(var(--line) .65px, transparent .9px) center / 19px 19px;
+}
+.nv-ai-welcome { text-align: center; margin: auto; max-width: 420px; width: 100% }
+.nv-ai-art { display: block; width: 155px; margin: 0 auto 10px; filter: drop-shadow(0 0 12px #7966ff70) }
+.nv-ai h2 { margin: 0; font-size: 30px; letter-spacing: -.05em; line-height: 1.15; color: var(--ink) }
+.nv-ai-welcome p { color: var(--muted); max-width: 285px; margin: 10px auto 24px }
+.nv-ai-shortcuts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
+.nv-ai-shortcuts button {
+  display: flex; gap: 10px; align-items: center; text-align: left; background: var(--raised);
+  color: var(--ink); border: 1px solid var(--line); padding: 15px 12px; border-radius: 14px;
+  font: 550 13px/1.4 system-ui; cursor: pointer; transition: border-color .2s, translate .2s;
+}
+.nv-ai-shortcuts .anticon { font-size: 18px; color: var(--accent) }
+.nv-ai-shortcuts button:nth-child(2) .anticon { color: #e76891 }
+.nv-ai-shortcuts button:nth-child(3) .anticon { color: #369de6 }
+.nv-ai-shortcuts button:nth-child(4) .anticon { color: #25b295 }
+.nv-ai-shortcuts button:hover { border-color: var(--accent); translate: 0 -2px }
+.nv-ai-message, .nv-ai-dots { margin: 0 auto 18px; max-width: 720px; overflow-wrap: anywhere }
+.nv-ai-text { white-space: pre-wrap; line-height: 1.65 }
+.nv-health-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px }
+.nv-health-options .ant-btn { max-width: 100%; white-space: normal; height: auto; overflow-wrap: anywhere }
+.nv-ai-user .nv-ai-text {
+  width: fit-content; max-width: 86%; box-sizing: border-box; margin-left: auto; padding: 11px 16px;
+  border-radius: 17px 17px 4px; background: linear-gradient(135deg,#6450e4,#5240be); color: white;
+}
+.nv-ai-meta { color: var(--accent); font-size: 12px; margin-bottom: 4px }
+.nv-ai-meta .ant-btn { color: var(--muted) }
+.nv-ai-message > .ant-btn { max-width: 100%; white-space: normal; height: auto; padding-block: 7px; margin: 10px 6px 0 0 }
+.nv-ai-dots { display: flex; gap: 5px; padding-block: 10px }
+.nv-ai-dots i { background: var(--accent); width: 7px; height: 7px; border-radius: 50% }
+.nv-ai footer { padding: 12px 16px 14px }
+.nv-ai-compose {
+  padding: 8px; background: var(--raised); border: 1px solid var(--line); border-radius: 18px;
+  max-width: 720px; margin: auto; transition: border-color .2s, box-shadow .2s;
+}
+.nv-ai-compose:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #7666ff19 }
+.nv-ai-compose textarea.ant-input { padding: 6px 8px; resize: none; color: var(--ink) }
+.nv-ai-compose textarea::placeholder { color: var(--muted) }
+.nv-ai-actions { justify-content: space-between; margin-top: 8px }
+.nv-ai-actions .ant-btn-text { color: var(--accent); font-size: 13px }
+.nv-ai-actions .ant-btn-icon-only { width: 36px; height: 36px; border-radius: 12px }
+.nv-ai-actions .ant-btn-primary:enabled { background: #614ee1; color: white }
+.nv-ai-actions .ant-btn-primary:disabled { color: var(--muted); background: var(--panel); border-color: var(--line) }
+.nv-ai :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.nv-ai textarea:focus-visible { outline: none }
+.nv-ai footer small { display: block; text-align: center; margin-top: 9px; color: var(--muted); font-size: 11px }
+.nv-ai-settings { display: grid; gap: 6px; padding-block: 12px }
+.nv-ai-settings label { margin-top: 8px }
+body:has(.nv-ai) { overflow: hidden }
+@media (max-width: 640px) {
+  .nv-ai { inset: var(--ai-top, 0px) 0 auto; height: var(--ai-height, 100dvh); width: 100%; transition: none }
+  .nv-ai-frame { border: none; border-radius: 0 }
+  .nv-ai header { padding: max(12px,env(safe-area-inset-top)) 12px 12px }
+  .nv-ai header .nv-ai-expand { display: none }
+  .nv-ai header .ant-btn { width: 36px; height: 38px }
+  .nv-ai-scroll { padding: 14px }
+  .nv-ai footer { padding: 10px 12px max(12px,env(safe-area-inset-bottom)) }
+  .nv-ai-compose textarea.ant-input { font-size: 16px }
+  .nv-ai-shortcuts button { padding: 14px 9px; gap: 7px }
+}
+@media (max-height: 580px) {
+  .nv-ai-art { width: 80px }
+  .nv-ai footer small { display: none }
+  .nv-ai header { padding-block: 6px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-ai, .nv-ai-shortcuts button, .nv-ai-compose { transition: none }
+  .nv-ai-shortcuts button:hover { translate: none }
+}

@@ -121,6 +121,10 @@ type Tenant struct {
 }
 
 type TenantUser struct {
+	LastLoginAt string `json:"lastLoginAt,omitempty"`
+	LastLoginMethod string `json:"lastLoginMethod,omitempty"`
+	LoginCount int `json:"loginCount,omitempty"`
+	MarketingOptInAt string `json:"marketingOptInAt,omitempty"`
 	ID                   string `json:"id"`
 	Email                string `json:"email"`
 	PasswordHash         string `json:"passwordHash,omitempty"`
@@ -141,6 +145,8 @@ type DemoProject struct {
 }
 
 type Machine struct {
+	CPUPercent *float64 `json:"cpuPercent,omitempty"`
+	Uptime string `json:"uptime,omitempty"`
 	ID         string `json:"id"`
 	TenantID   string `json:"tenantId"`
 	Name       string `json:"name"`
@@ -150,6 +156,7 @@ type Machine struct {
 	IPOverride string `json:"ipOverride,omitempty"`
 	AgentVersion string `json:"agentVersion,omitempty"`
 	CaddyStatus string `json:"caddyStatus,omitempty"`
+	ServicesUpdated string `json:"servicesUpdated,omitempty"`
 	ServiceStatuses map[string]string `json:"serviceStatuses,omitempty"`
 	AgentToken string `json:"agentToken,omitempty"`
 	Status     string `json:"status"` // pending | connected
@@ -165,6 +172,7 @@ type Machine struct {
 }
 
 type State struct {
+	GitHubLinks map[string]githubLink `json:"githubLinks,omitempty"`
 	Projects      []Project          `json:"projects"`
 	Deployments   []DeploymentRecord `json:"deployments"`
 	Incidents     []IncidentRecord   `json:"incidents"`
@@ -183,6 +191,7 @@ type State struct {
 }
 
 type SystemMetrics struct {
+	CPUPercent *float64 `json:"cpuPercent,omitempty"`
 	Hostname    string  `json:"hostname"`
 	Uptime      string  `json:"uptime"`
 	LoadAvg     string  `json:"loadAvg"`

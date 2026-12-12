@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,7 +38,8 @@ var machineAgentWorkerScript []byte
 var (
 	stateFile     = envOr("NANOVERCEL_STATE", "/var/lib/nanovercel/state.json")
 	caddyFile     = envOr("NANOVERCEL_CADDYFILE", "/etc/caddy/Caddyfile")
-	adminPassword = envOr("NANOVERCEL_PASSWORD", "BuildemicsEC2@2026")
+	adminUsername = envOr("NANOVERCEL_USERNAME", "admin")
+	adminPassword = os.Getenv("NANOVERCEL_PASSWORD")
 	sessionSecret = envOr("NANOVERCEL_SECRET", randomHex(24))
 	listenAddr    = envOr("NANOVERCEL_ADDR", "127.0.0.1:9090")
 	publicIP      = envOr("NANOVERCEL_PUBLIC_IP", "3.107.163.227")
@@ -250,6 +252,10 @@ func verifySession(cookieVal string) bool {
 
 func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := getRequestClaims(r); !ok {
+			writeJSON(w, 401, map[string]string{"error": "Sign in required"})
+			return
+		}
 		next(w, r)
 	}
 }
@@ -362,6 +368,7 @@ func main() {
 	startGitHubBranchPoller()
 
 	mux := http.NewServeMux()
+	registerAnalytics(mux)
 
 	webDir, err := resolveWebDir()
 	if err != nil {
@@ -377,10 +384,7 @@ func main() {
 	}
 	distServer := http.FileServer(http.Dir(webDir))
 
-	mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		distServer.ServeHTTP(w, r)
-	})
+	mux.Handle("/assets/", frontendAssets(http.Dir(webDir)))
 
 	mux.HandleFunc("/favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		distServer.ServeHTTP(w, r)
@@ -429,69 +433,25 @@ func main() {
 		_, _ = w.Write(b)
 	})
 
-	mux.HandleFunc("/api/auth/login", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", 405)
-			return
-		}
-		mu.RLock()
-		secCfg := appState.Security
-		mu.RUnlock()
-		ip := extractClientIP(r, secCfg.TrustCloudflare)
-		if ok, retrySec := checkLoginAllowed(ip, secCfg); !ok {
-			w.Header().Set("Retry-After", fmt.Sprintf("%d", retrySec))
-			recordSecurityEvent(ip, "/api/auth/login", "login_lockout")
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Too many failed logins. Locked for %ds.", retrySec)})
-			return
-		}
-		var body struct {
-			Email    string `json:"email"`
-			Password string `json:"password"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
-			return
-		}
-		email := strings.ToLower(strings.TrimSpace(body.Email))
-		var matchedClaims *SessionClaims
-		if email != "" && email != "admin" {
-			mu.RLock()
-			for _, u := range appState.Users {
-				if u.Email == email {
-					expected := hashPassword(body.Password, u.Salt)
-					if subtle.ConstantTimeCompare([]byte(expected), []byte(u.PasswordHash)) == 1 {
-						matchedClaims = &SessionClaims{UserID: u.ID, Email: u.Email, TenantID: u.TenantID, Role: u.Role}
-					}
-					break
-				}
-			}
-			mu.RUnlock()
-		} else if subtle.ConstantTimeCompare([]byte(body.Password), []byte(adminPassword)) == 1 {
-			matchedClaims = &SessionClaims{UserID: "admin", Email: "admin", TenantID: "default", Role: "owner"}
-		}
-		if matchedClaims == nil {
-			fails := recordLoginFailure(ip, secCfg)
-			recordSecurityEvent(ip, "/api/auth/login", "failed_login")
-			if fails >= secCfg.LoginMaxAttempts {
-				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Too many failed logins. Locked for %ds.", secCfg.LoginLockoutSec)})
-				return
-			}
-			writeJSON(w, 401, map[string]string{"error": fmt.Sprintf("Invalid credentials (%d/%d attempts)", fails, secCfg.LoginMaxAttempts)})
-			return
-		}
-		clearLoginFailures(ip)
-		setSessionCookie(w, r, *matchedClaims)
-		writeJSON(w, 200, map[string]any{"ok": true, "user": matchedClaims})
-	})
-
-	mux.HandleFunc("/api/auth/register", handleRegister)
+	mux.HandleFunc("/api/auth/login", handlePasswordLogin)
+	registrationEnabled := os.Getenv("NANOVERCEL_ALLOW_REGISTRATION") == "true"
+	if registrationEnabled {
+		mux.HandleFunc("/api/auth/register", handleRegister)
+	}
+	if os.Getenv("NANOVERCEL_ALLOW_GOOGLE") == "true" {
+		mux.HandleFunc("/api/auth/google", handleGoogleOAuthStart)
+		mux.HandleFunc("/api/auth/google/callback", handleGoogleOAuthCallback)
+	}
 	mux.HandleFunc("/api/tenants/members", requireAuth(handleTenantMembers))
 	mux.HandleFunc("/api/machines", requireAuth(handleMachines))
+	mux.HandleFunc("GET /api/machines/services", requireAuth(handleMachineServices))
 	mux.HandleFunc("/api/machines/settings", handleMachineSettings)
 	mux.HandleFunc("/api/machines/heartbeat", handleMachineHeartbeat)
 	mux.HandleFunc("/api/machines/config", handleMachineConfig)
 	mux.HandleFunc("/api/machines/jobs/claim", handleMachineJobClaim)
 	mux.HandleFunc("/api/machines/jobs/report", handleMachineJobReport)
+	mux.HandleFunc("/api/admin/users", requireSuperAdmin(handleAdminUsers))
+	mux.HandleFunc("/api/account/marketing", requireAuth(handleMarketing))
 	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
 	mux.HandleFunc("/api/admin/secrets", requireSuperAdmin(handleAdminSecretCatalog))
 	mux.HandleFunc("/api/admin/secrets/unlock", requireSuperAdmin(handleAdminSecretsUnlock))
@@ -503,15 +463,18 @@ func main() {
 	mux.HandleFunc("/api/demo/chat", requireDemoAuth(handleDemoChat))
 
 	mux.HandleFunc("/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(405)
+			return
+		}
 		http.SetCookie(w, &http.Cookie{Name: "nv_session", Value: "", Path: "/", MaxAge: -1})
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("/api/auth/github", handleGitHubOAuthStart)
 	mux.HandleFunc("/api/auth/github/callback", handleGitHubOAuthCallback)
-	mux.HandleFunc("/api/auth/google", handleGoogleOAuthStart)
-	mux.HandleFunc("/api/auth/google/callback", handleGoogleOAuthCallback)
 
 	mux.HandleFunc("/api/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		claims, authed := getRequestClaims(r)
 		var wsName string
 		if authed {
@@ -525,11 +488,13 @@ func main() {
 			mu.RUnlock()
 		}
 		response := map[string]any{
-			"authenticated": authed,
-			"user":          claims,
-			"workspaceName": wsName,
+			"authenticated":       authed,
+			"githubEnabled":       githubLoginEnabled(),
+			"registrationEnabled": registrationEnabled,
+			"user":                claims,
+			"workspaceName":       wsName,
 		}
-		if claims.Role != "demo" {
+		if authed && claims.Role != "demo" {
 			response["publicIp"] = publicIP
 		}
 		writeJSON(w, 200, response)
@@ -551,7 +516,7 @@ func main() {
 		mainDomain, mainDomainSSL := getTenantMainDomainLocked(claims.TenantID)
 		dnsAutoSnap := appState.DNSAuto
 		groqSnap := appState.GroqAI
-		ghSnap := appState.GitHub
+		ghSnap := GitHubConfig{TokenSet: len(appState.GitHubLinks[githubKey(claims)].Encrypted) > 0}
 		mu.RUnlock()
 
 		healthSnaps := checkAllProjectsHealth(projsSnapshot)
@@ -778,6 +743,11 @@ func main() {
 				p.TenantID = "default"
 			}
 			p.OwnerUserID = claims.UserID
+			if p.MachineID == "" && p.TenantID != "default" {
+				mu.Unlock()
+				writeJSON(w, 400, map[string]string{"error": "Select a deployment machine in this workspace"})
+				return
+			}
 			if p.MachineID != "" {
 				machineFound := false
 				for _, machine := range appState.Machines {
@@ -975,6 +945,11 @@ func main() {
 				}
 			}
 			if body.RepoURL != nil {
+				if original.OwnerUserID != "" && original.OwnerUserID != claims.UserID && strings.TrimSpace(*body.RepoURL) != original.RepoURL {
+					mu.Unlock()
+					writeJSON(w, 403, map[string]string{"error": "Only the project owner can change its repository"})
+					return
+				}
 				candidate.RepoURL = strings.TrimSpace(*body.RepoURL)
 				if candidate.RepoURL == "" {
 					mu.Unlock()
@@ -1034,6 +1009,20 @@ func main() {
 			if body.MachineID != nil {
 				candidate.MachineID = strings.TrimSpace(*body.MachineID)
 			}
+			if candidate.MachineID != original.MachineID {
+				if candidate.MachineID == "" && candidate.TenantID != "default" {
+					mu.Unlock()
+					writeJSON(w, 403, map[string]string{"error": "Select a deployment machine in this workspace"})
+					return
+				}
+				for _, dep := range appState.Deployments {
+					if dep.ProjectID == candidate.ID && (dep.Status == "running" || dep.Status == "building") {
+						mu.Unlock()
+						writeJSON(w, 409, map[string]string{"error": "Wait for the running deployment before changing machines"})
+						return
+					}
+				}
+			}
 			if candidate.MachineID != "" {
 				machineFound := false
 				for _, machine := range appState.Machines {
@@ -1083,25 +1072,49 @@ func main() {
 				original.MachineID != candidate.MachineID ||
 				envChanged ||
 				autoDeployEnabled(original) != autoDeployEnabled(candidate)
+			cancelled := make(map[int]DeploymentRecord)
+			if original.MachineID != candidate.MachineID {
+				for i := range appState.Deployments {
+					dep := &appState.Deployments[i]
+					if dep.ProjectID == candidate.ID && dep.Status == "queued" && dep.MachineID != candidate.MachineID {
+						cancelled[i] = *dep
+						dep.Status, dep.Stage = "cancelled", "cancelled"
+						dep.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+						dep.Log += "Deployment cancelled because the target machine changed.\n"
+					}
+				}
+			}
 			appState.Projects[idx] = candidate
 			updatedProj := appState.Projects[idx]
 			projs := append([]Project(nil), appState.Projects...)
 			if err := saveStateLocked(); err != nil {
+				appState.Projects[idx] = original
+				for i, previous := range cancelled {
+					appState.Deployments[i] = previous
+				}
 				mu.Unlock()
 				writeJSON(w, 500, map[string]string{"error": "Failed to save state: " + err.Error()})
 				return
 			}
 			mu.Unlock()
 
+			for _, previous := range cancelled {
+				if stream := getDepStream(previous.ID); stream != nil {
+					stream.publish("Deployment cancelled because the target machine changed.")
+					stream.finish("cancelled")
+				}
+			}
 			if updatedProj.MachineID == "" {
 				if err := syncSystemdUnit(updatedProj); err != nil {
 					writeJSON(w, 500, map[string]string{"error": "Failed to sync systemd unit: " + err.Error()})
 					return
 				}
 			}
-			if err := syncCaddyfile(projs); err != nil {
-				writeJSON(w, 500, map[string]string{"error": "Failed to sync Caddyfile: " + err.Error()})
-				return
+			if runtime.GOOS == "linux" || updatedProj.MachineID == "" {
+				if err := syncCaddyfile(projs); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "Failed to sync Caddyfile: " + err.Error()})
+					return
+				}
 			}
 			if original.RepoURL != updatedProj.RepoURL {
 				go autoRegisterProjectWebhook(updatedProj)
@@ -1884,10 +1897,17 @@ func (g *gzipResponseWriter) Flush() {
 }
 
 func withGzip(next http.Handler) http.Handler {
+	return gzipHTTP(next, true)
+}
+
+func gzipHTTP(next http.Handler, skipAssets bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+		if (skipAssets && strings.HasPrefix(r.URL.Path, "/assets/")) ||
+			r.Method == http.MethodHead || r.Header.Get("Range") != "" ||
+			!acceptsGzip(r) ||
 			strings.Contains(r.URL.Path, "/stream") ||
 			r.URL.Path == "/api/terminal/exec" ||
+			r.URL.Path == "/api/ai/chat" ||
 			r.URL.Path == "/api/terminal/ws" ||
 			strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
 			r.URL.Path == "/api/backups/download" {
@@ -1904,4 +1924,65 @@ func withGzip(next http.Handler) http.Handler {
 		defer gz.Close()
 		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w, gw: gz}, r)
 	})
+}
+
+func handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+	mu.RLock()
+	secCfg := appState.Security
+	mu.RUnlock()
+	ip := extractClientIP(r, secCfg.TrustCloudflare)
+	if ok, retrySec := checkLoginAllowed(ip, secCfg); !ok {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", retrySec))
+		recordSecurityEvent(ip, "/api/auth/login", "login_lockout")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Too many failed logins. Locked for %ds.", retrySec)})
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	name := strings.TrimSpace(body.Username)
+	if name == "" {
+		name = strings.TrimSpace(body.Email)
+	}
+	email := strings.ToLower(name)
+	var matchedClaims *SessionClaims
+	if name != "" && name != adminUsername {
+		mu.RLock()
+		for _, u := range appState.Users {
+			if u.Email == email {
+				expected := hashPassword(body.Password, u.Salt)
+				if subtle.ConstantTimeCompare([]byte(expected), []byte(u.PasswordHash)) == 1 {
+					matchedClaims = &SessionClaims{UserID: u.ID, Email: u.Email, TenantID: u.TenantID, Role: u.Role}
+				}
+				break
+			}
+		}
+		mu.RUnlock()
+	} else if name == adminUsername && adminPassword != "" && subtle.ConstantTimeCompare([]byte(body.Password), []byte(adminPassword)) == 1 {
+		matchedClaims = &SessionClaims{UserID: "admin", Email: "admin", TenantID: "default", Role: "owner"}
+	}
+	if matchedClaims == nil {
+		fails := recordLoginFailure(ip, secCfg)
+		recordSecurityEvent(ip, "/api/auth/login", "failed_login")
+		if fails >= secCfg.LoginMaxAttempts {
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": fmt.Sprintf("Too many failed logins. Locked for %ds.", secCfg.LoginLockoutSec)})
+			return
+		}
+		writeJSON(w, 401, map[string]string{"error": fmt.Sprintf("Invalid credentials (%d/%d attempts)", fails, secCfg.LoginMaxAttempts)})
+		return
+	}
+	clearLoginFailures(ip)
+	recordLogin(*matchedClaims, "Password")
+	setSessionCookie(w, r, *matchedClaims)
+	writeJSON(w, 200, map[string]any{"ok": true, "user": matchedClaims})
 }
