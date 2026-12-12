@@ -38,6 +38,21 @@ a.nv-wordmark, a.nv-wordmark:hover {
   text-overflow: ellipsis;
 }
 .nv-tools { flex-shrink: 0; gap: 8px }
+.nv-profile {
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px;
+  border: 0; border-radius: 22px; background: transparent; cursor: pointer;
+  font: inherit; color: inherit;
+}
+.nv-profile:hover, .nv-profile.ant-dropdown-open { background: #887afa1c }
+.nv-profile:focus-visible { outline: 2px solid #958cff; outline-offset: 2px }
+.nv-profile .nv-avatar { background: linear-gradient(135deg,#7364fa,#4236ae); color: white; font-weight: 600 }
+.nv-profile-name { max-width: 128px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600 }
+.nv-profile .anticon-down { font-size: 10px; opacity: .7; margin-right: 5px }
+.nv-profile-info { display: grid; gap: 2px; min-width: 180px; max-width: min(260px, 70vw); overflow-wrap: anywhere; font-size: 12px }
+.nv-profile-info strong { font-size: 14px; color: var(--ant-color-text, inherit) }
+@media (max-width: 1200px) {
+  .nv-profile-name, .nv-profile .anticon-down { display: none }
+}
 .nv-rule { height: 21px; width: 1px; margin: 0 6px; background: #8792ac42 }
 .nv-appbar .ant-btn { height: 36px; border-radius: 9px; font-size: 13px; font-weight: 500 }
 .nv-appbar .ant-btn-text { box-shadow: none; width: 34px; color: #aab6ca }

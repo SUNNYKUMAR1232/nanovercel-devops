@@ -31,7 +31,7 @@ import {
   DashboardOutlined,
   ProjectOutlined,
   GlobalOutlined,
-  MoreOutlined,
+  DownOutlined,
   ReloadOutlined,
   GithubOutlined,
   DeleteOutlined,
@@ -47,7 +47,7 @@ import {
   SafetyCertificateOutlined,
   DatabaseOutlined,
 } from '@ant-design/icons';
-import { Card, Dropdown, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
+import { Avatar, Card, Dropdown, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
 import { ProjectsPage } from './components/ProjectsPage';
 import { DomainsPage } from './components/DomainsPage';
@@ -137,7 +137,11 @@ const getTabFromHash = (): string => {
   return VALID_TABS.has(raw) ? raw : 'overview';
 };
 
-const App: React.FC<{ account: string; admin: boolean; emailPreferences: boolean; isDark: boolean; toggleTheme: () => void }> = ({ isDark, toggleTheme, admin, emailPreferences, account }) => {
+type AppProps = {
+  account: string; email?: string; role?: string; workspace?: string;
+  admin: boolean; emailPreferences: boolean; isDark: boolean; toggleTheme: () => void;
+};
+const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences, account, email, role, workspace }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -575,6 +579,11 @@ const App: React.FC<{ account: string; admin: boolean; emailPreferences: boolean
     } catch { message.error('Sign out failed. Please retry.'); }
   };
   const themeLabel = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+  const profileName = githubLogin ? '@' + githubLogin : admin ? 'Administrator' : email || account;
+  const avatar = <Avatar size={32} className="nv-avatar" alt=""
+    src={githubLogin ? `https://github.com/${encodeURIComponent(githubLogin)}.png?size=80` : undefined}>
+    {(githubLogin || profileName).slice(0, 1).toUpperCase()}
+  </Avatar>;
   const brand = (
     <a href="#/overview" className="nv-wordmark" onClick={() => setMobileNavOpen(false)}>
       <img src="/favicon.svg" width="34" height="34" alt="" />
@@ -657,19 +666,29 @@ const App: React.FC<{ account: string; admin: boolean; emailPreferences: boolean
                 aria-label="Deploy Project" title="Deploy Project">
                 {isMobile ? 'Deploy' : 'Deploy project'}
               </Button>
-              {isMobile ? <Dropdown trigger={['click']} placement="bottomRight" menu={{
+              {!isMobile && <span className="nv-rule" />}
+              <Dropdown trigger={['click']} placement="bottomRight" menu={{
                 items: [
-                  { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh', onClick: fetchDashboardData },
-                  { key: 'theme', icon: isDark ? <SunOutlined /> : <MoonOutlined />, label: themeLabel, onClick: toggleTheme },
+                  { type: 'group', label: <div className="nv-profile-info">
+                    <strong>{profileName}</strong>
+                    {email?.includes('@') && email !== profileName && <span>{email}</span>}
+                    <span>{[admin ? 'Administrator' : role, workspace].filter(Boolean).join(' · ')}</span>
+                  </div>, children: [
+                    { key: 'settings', icon: <SettingOutlined />, label: 'Settings', onClick: () => setActiveKey('settings') },
+                  ] },
+                  ...(isMobile ? [
+                    { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh', onClick: fetchDashboardData },
+                    { key: 'theme', icon: isDark ? <SunOutlined /> : <MoonOutlined />, label: themeLabel, onClick: toggleTheme },
+                  ] : []),
                   { type: 'divider' },
                   { key: 'logout', icon: <LogoutOutlined />, label: 'Sign out', onClick: signOut },
                 ],
               }}>
-                <Button type="text" aria-label="More actions" icon={<MoreOutlined />} />
-              </Dropdown> : <>
-                <span className="nv-rule" />
-                <Button type="text" icon={<LogoutOutlined />} title="Sign out" aria-label="Sign out" onClick={signOut} />
-              </>}
+                <button type="button" className="nv-profile" aria-haspopup="menu" aria-label={'Profile for ' + profileName}>
+                  {avatar}
+                  {!isMobile && <><span className="nv-profile-name">{profileName}</span><DownOutlined /></>}
+                </button>
+              </Dropdown>
             </div>
           </Header>
           <Content style={{ margin: '24px', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
