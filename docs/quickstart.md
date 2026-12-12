@@ -7,7 +7,7 @@ Install Git, Go 1.26 or newer, Node.js 24 and npm. You can open the dashboard wi
 ## Download the source
 
 ```sh
-git clone --branch version/v1.1.0 https://github.com/SUNNYKUMAR1232/nanovercel-devops.git
+git clone https://github.com/SUNNYKUMAR1232/nanovercel-devops.git
 cd nanovercel-devops
 ```
 
