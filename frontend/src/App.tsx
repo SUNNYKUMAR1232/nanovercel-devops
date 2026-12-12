@@ -1,3 +1,4 @@
+import { applicationNames, createApplications, type Application } from './projectBatch';
 import { RepositoryPreview } from './components/RepositoryPreview';
 import { AssistantMark } from './components/AssistantMark';
 import { PageLoader } from './components/PageLoader'
@@ -198,6 +199,9 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
   const [domainChoice, setDomainChoice] = useState<boolean>();
   const repoInput = Form.useWatch('repo_url', createForm) as string | undefined;
   const nameInput = Form.useWatch('name', createForm) as string | undefined;
+  const applications = (Form.useWatch('applications', createForm) as Application[] | undefined) || [];
+  const batchNames = applicationNames(nameInput || 'my-app', applications);
+  const batch = applications.length > 1;
   const projectSlug = (nameInput || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
   const rootDomain = metricsPayload.mainDomain?.trim();
   const useSubdomain = !!rootDomain && (domainChoice ?? true);
@@ -519,34 +523,40 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; stack?: string; rootDir?: string; publishDir?: string }) => {
+  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; applications?: Application[]; stack?: string; rootDir?: string; publishDir?: string }) => {
     if (creating) return;
     setCreating(true);
     try {
-      const res = await fetch('/api/projects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: values.name,
-          repoUrl: values.repo_url,
-          stack: values.stack,
-          rootDir: values.rootDir,
-          publishDir: values.publishDir,
-          branch: values.branch,
-          host: useSubdomain ? '' : values.domain,
-          autoDeploy: deployOnCreate,
-          autoWebhook: installHook,
-          autoSubdomain: useSubdomain,
+      const apps = values.applications || [];
+      const names = applicationNames(values.name, apps);
+      const results = await createApplications(names.map((name, index) => {
+        const app = apps[index] || values;
+        return {
+          name, repoUrl: values.repo_url, branch: values.branch,
+          stack: app.stack, rootDir: app.rootDir, publishDir: app.publishDir,
+          host: useSubdomain || apps.length > 1 ? '' : values.domain,
+          autoDeploy: deployOnCreate, autoWebhook: installHook, autoSubdomain: useSubdomain,
           machineId: values.machineId === '__host__' ? '' : values.machineId,
-        }),
+        };
+      }));
+      const failures: number[] = [];
+      results.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          failures.push(index);
+          message.error(names[index] + ' — ' + (result.reason?.message || 'Check Projects before retrying.'), 10);
+        } else if (result.value.warning) message.warning(names[index] + ' — ' + result.value.warning, 10);
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null) as { error?: string } | null;
-        throw new Error(data?.error || `Failed to create project (HTTP ${res.status})`);
+      const count = results.length - failures.length;
+      if (count) message.success(count + (count === 1 ? ' project created' : ' projects created') +
+        (deployOnCreate ? ' and queued for deployment.' : '. Deploy manually from Projects.'));
+      if (failures.length) {
+        if (count) {
+          createForm.setFieldsValue({ applications: failures.map(i => apps[i]),
+            ...(failures.length === 1 ? { name: names[failures[0]], domain: '' } : {}) });
+          fetchDashboardData();
+        }
+        return;
       }
-      const result = await res.json();
-      if (result.warning) message.warning(result.warning, 10);
-      else message.success(result.deployment ? 'Project created and deployment queued' : 'Project created. Deploy manually from Projects.');
       setDeployOnCreate(true);
       setHookChoice(undefined);
       setDomainChoice(undefined);
@@ -1012,15 +1022,17 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         width={740}
         centered
         title={<div className="nv-create-heading"><span><CodeOutlined /></span><div>New project
-          <Text type="secondary">Import a Git repository and configure deployment.</Text>
+          <Text type="secondary">Choose a repository and deployment target.</Text>
         </div></div>}
         open={createOpen}
-        onCancel={() => setCreateOpen(false)}
+        onCancel={() => { if (!creating) setCreateOpen(false); }}
+        cancelButtonProps={{ disabled: creating }}
+        closable={!creating}
         onOk={() => createForm.submit()}
         confirmLoading={creating}
-        okText={deployOnCreate ? 'Create & deploy' : 'Create project'}
+        okText={batch ? (deployOnCreate ? 'Deploy ' : 'Create ') + applications.length + ' apps' : deployOnCreate ? 'Create & deploy' : 'Create project'}
       >
-        <Form form={createForm} layout="vertical" onFinish={handleCreateProject} disabled={creating}>
+        <Form form={createForm} layout="vertical" onFinish={handleCreateProject} disabled={creating} scrollToFirstError={{block:'nearest', focus:true}}>
           <section className="nv-create-source">
           {githubConnected === false && <div className="nv-git-connect">
             {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
@@ -1086,6 +1098,11 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             </Form.Item>
           </div>
           <RepositoryPreview deploy={deployOnCreate} />
+          {batch && <div className="nv-batch-targets" aria-live="polite">
+            <strong>Projects to create</strong>
+            {batchNames.map((name, index) => <div key={name}><code>{applications[index].rootDir}</code> → {name}{useSubdomain ? '.' + rootDomain : ''}</div>)}
+            {!useSubdomain && <Text type="secondary">Assign a custom domain to each project in Settings after creation.</Text>}
+          </div>}
           <DeploymentMachine source={fleet} />
           <fieldset className="nv-automation">
             <legend>Automation</legend>
@@ -1095,14 +1112,14 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             </Checkbox>
             <Checkbox checked={deployOnCreate} onChange={e => setDeployOnCreate(e.target.checked)}>
               <strong>Auto deploy</strong>
-              <Text type="secondary">{deployOnCreate ? 'Deploy now and when the selected branch changes.' : 'Create without deploying. Start deployments manually.'}</Text>
+              <Text type="secondary">{deployOnCreate ? 'Deploy now and on changes to this branch.' : 'Deploy manually from Projects.'}</Text>
             </Checkbox>
             <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
               <strong>Set up subdomain</strong>
-              <Text type="secondary">{rootDomain ? <>Use <code>{projectSlug || 'my-app'}.{rootDomain}</code> · Requires DNS pointing to the deployment machine.</> : 'Configure a main domain in Settings to enable subdomains.'}</Text>
+              <Text type="secondary">{!rootDomain ? 'Add a main domain in Settings first.' : useSubdomain ? batch ? 'Create one subdomain per selected app.' : <><code>{projectSlug || 'my-app'}.{rootDomain}</code> · Point DNS to the selected machine.</> : 'Use a custom domain below or leave it blank.'}</Text>
             </Checkbox>
           </fieldset>
-          {!useSubdomain && <Form.Item name="domain" label="Custom domain (optional)" style={{marginTop:14}}>
+          {!batch && !useSubdomain && <Form.Item name="domain" label="Custom domain (optional)" style={{marginTop:14}}>
             <Input placeholder="app.example.com" />
           </Form.Item>}
         </Form>

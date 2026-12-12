@@ -8,3 +8,8 @@
 .nv-repository code { display: block; padding: 8px; background: #8589bf18; border-radius: 6px; white-space: pre-wrap }
 .nv-repo-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px }
 .nv-repo-choices button { max-width: 100%; white-space: normal; height: auto }
+.nv-app-picker { display: grid; gap: 6px; width: 100% }
+.nv-app-picker > div, .nv-batch-targets { border: 1px solid #8589bf45; border-radius: 9px; padding: 9px 12px; overflow-wrap: anywhere }
+.nv-app-picker .ant-checkbox-wrapper { display: flex; width: 100%; padding-block: 5px }
+.nv-app-picker > div:has(:checked) { background: #7885ff14; border-color: #7885ff99 }
+.nv-batch-targets { margin-bottom: 14px; font-size: 13px; display: grid; gap: 6px }
