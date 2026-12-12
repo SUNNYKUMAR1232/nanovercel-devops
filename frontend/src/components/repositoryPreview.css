@@ -1,0 +1,10 @@
+.nv-repository { margin: 0 0 16px; padding: 14px; border: 1px solid #8589bf45; border-radius: 12px; background: #7885ff09; overflow-wrap: anywhere; font-size: 13px }
+.nv-repository > strong { display: block; font-size: 14px; margin-bottom: 4px }
+.nv-repository .ant-form-item { margin: 10px 0 0 }
+.nv-repository .ant-select { width: 100% }
+.nv-repository details { margin-top: 10px }
+.nv-repository summary { cursor: pointer; font-weight: 600 }
+.nv-repository details div { margin-top: 8px; opacity: .8 }
+.nv-repository code { display: block; padding: 8px; background: #8589bf18; border-radius: 6px; white-space: pre-wrap }
+.nv-repo-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px }
+.nv-repo-choices button { max-width: 100%; white-space: normal; height: auto }

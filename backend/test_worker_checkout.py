@@ -7,6 +7,24 @@ from unittest.mock import Mock, patch
 
 
 class CheckoutTest(unittest.TestCase):
+    def test_scan_tracks_only_manifest_features(self):
+        with patch.dict(os.environ, NANOVERCEL_AGENT_TOKEN="dummy",
+                        NANOVERCEL_AGENT_SERVER="https://example.invalid"):
+            scan = runpy.run_path(str(Path(__file__).with_name("machine-agent-worker.py")))["repository_files"]
+        tree = (b"100644 blob a\tfrontend/package.json\0"
+                b"100644 blob b\tbackend/requirements.txt\0"
+                b"100644 blob c\tbackend/app/main.py\0"
+                b"100644 blob d\tdocker-compose.yaml\0"
+                b"100644 blob e\tnode_modules/pkg/package.json\0"
+                b"120000 blob f\tlinked/package.json\0")
+        manifest = b'{"scripts":{"start":"next start -p 3000","build":"next build"},"dependencies":{"next":"14"}}'
+        with patch("subprocess.check_output", side_effect=[tree, b"130", manifest, b"20", b"fastapi\nuvicorn"]):
+            found = scan("/app")
+        self.assertEqual(set(found), {"frontend", "backend", "backend/app", "."})
+        self.assertIn("next-start", found["frontend"])
+        self.assertIn("dep:uvicorn", found["backend"])
+        self.assertNotIn("3000", str(found))
+
     def test_install_git_before_first_clone(self):
         with patch.dict(os.environ, NANOVERCEL_AGENT_TOKEN="dummy",
                         NANOVERCEL_AGENT_SERVER="https://example.invalid"):

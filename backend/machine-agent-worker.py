@@ -624,7 +624,9 @@ def write_service(project, app_dir, work_dir, deployment_id, prefix=""):
         static_dir = os.path.realpath(os.path.join(app_dir, root_dir, publish_dir))
         if not static_dir.startswith(os.path.realpath(app_dir) + os.sep) and static_dir != os.path.realpath(app_dir):
             raise ValueError("static publish directory escapes project directory")
-        start_command = "python3 -m http.server {} --bind 0.0.0.0 --directory {}".format(
+        if not os.path.isfile(os.path.join(static_dir, "index.html")):
+            raise ValueError("No index.html in the static publish directory. Check the build output and Publish directory.")
+        start_command = "python3 -m http.server {} --bind 127.0.0.1 --directory {}".format(
             int(project.get("port") or 0),
             shlex.quote(static_dir),
         )
@@ -653,12 +655,14 @@ def write_service(project, app_dir, work_dir, deployment_id, prefix=""):
         output.write(script)
     os.chown(wrapper, 0, 0)
     os.chmod(wrapper, 0o755)
+    home_policy = ("ProtectHome=tmpfs\nBindReadOnlyPaths=/home/nanovercel-agent/.cache/nanovercel-node\n"
+                   if prefix else "ProtectHome=true\n")
     unit = (
         "[Unit]\nDescription=NanoVercel project {}\nAfter=network.target\n\n"
         "[Service]\nType=simple\nUser={}\nGroup={}\nWorkingDirectory={}\n"
         "Environment=PORT={}\nEnvironment=HOST=0.0.0.0\nEnvironment=HOSTNAME=0.0.0.0\n"
         "ExecStart=/bin/bash {}\nRestart=always\nRestartSec=3\n"
-        "NoNewPrivileges=true\nProtectSystem=full\nProtectHome=true\nPrivateTmp=true\n"
+        "NoNewPrivileges=true\nProtectSystem=full\n{}PrivateTmp=true\n"
         "ReadWritePaths={}\n\n[Install]\nWantedBy=multi-user.target\n"
     ).format(
         project_id,
@@ -667,6 +671,7 @@ def write_service(project, app_dir, work_dir, deployment_id, prefix=""):
         systemd_escape(work_dir),
         int(project.get("port") or 0),
         wrapper,
+        home_policy,
         systemd_escape(app_dir),
     )
     unit_path = os.path.join(SYSTEMD_UNIT_ROOT, service_name + ".service")
@@ -750,6 +755,53 @@ def verify_project_health(project):
         time.monotonic() - started, last_error, hint))
 
 
+def repository_files(app_dir):
+    # Ignore old build output, untracked files and symlinks. Read tracked
+    # manifests as the deployment account, never with the worker's privileges.
+    git = ["runuser", "-u", AGENT_USER, "--", "git", "-C", app_dir]
+    tree = subprocess.check_output(git + ["ls-tree", "-rz", "HEAD"], timeout=30)
+    files = {}
+    markers = {"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb",
+               "requirements.txt", "pyproject.toml", "main.py", "app.py", "manage.py", "go.mod", "main.go",
+               "server.js", "index.js", "index.html", "Dockerfile", "compose.yml", "compose.yaml",
+               "docker-compose.yml", "docker-compose.yaml"}
+    ignored = {".git", "node_modules", "vendor", ".venv", "venv", ".next", "dist", "build", "coverage", "__pycache__"}
+    for entry in tree.split(b"\0"):
+        if not entry.startswith(b"100"):
+            continue
+        meta, name = entry.decode("utf8", "replace").split("\t", 1)
+        directory, _, file = name.rpartition("/")
+        if (file not in markers and not file.startswith("Dockerfile.")) or ignored.intersection(directory.split("/")):
+            continue
+        features = files.setdefault(directory or ".", [])
+        features.append(file)
+        if file not in ("package.json", "requirements.txt", "pyproject.toml"):
+            continue
+        blob = meta.split()[-1]
+        if int(subprocess.check_output(git + ["cat-file", "-s", blob], timeout=10)) > 1024**2:
+            raise ValueError("Manifest exceeds 1 MiB: " + name)
+        data = subprocess.check_output(git + ["cat-file", "blob", blob], timeout=10).decode("utf8", "replace")
+        if file == "package.json":
+            try:
+                pkg = json.loads(data)
+                scripts = pkg.get("scripts") or {}
+                for key in ("build", "start"):
+                    if scripts.get(key, "").strip():
+                        features.append("script:" + key)
+                if re.match(r"^next\s+start(?:\s|$)", scripts.get("start", "").strip()):
+                    features.append("next-start")
+                if "workspaces" in pkg:
+                    features.append("workspaces")
+                for dep in ("next", "vite", "react-scripts", "express", "nuxt", "astro", "@nestjs/core", "fastify", "react", "vue"):
+                    if dep in (pkg.get("dependencies") or {}) or dep in (pkg.get("devDependencies") or {}):
+                        features.append("dep:" + dep)
+            except (ValueError, AttributeError, TypeError):
+                features.append("invalid-json")
+        else:
+            features.extend("dep:" + dep for dep in ("fastapi", "uvicorn", "flask", "django", "gunicorn") if dep in data.lower())
+    return files
+
+
 def run_job(job):
     deployment_id = job.get("deploymentId", "")
     project = job.get("project") or {}
@@ -768,24 +820,40 @@ def run_job(job):
         # Git must be available on a fresh worker before the first checkout.
         stack = project.get("stack") or "node"
         with package_lock:
-            ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
+            if job.get("inspectRepository"):
+                ensure_runtime("checkout", deployment_id, "")
+            else:
+                ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
         if not shutil.which("git"):
             raise RuntimeError("Git is missing from the worker PATH after dependency setup")
         commit = git_checkout(project, app_dir, deployment_id, job.get("targetCommit") or "")
-        report(deployment_id, "env", "Syncing project environment variables.\n", commit=commit)
-        write_environment(project, app_dir)
+        if job.get("inspectRepository"):
+            plan = api_post("/api/machines/jobs/inspect", {
+                "deploymentId": deployment_id, "files": repository_files(app_dir)})
+            report(deployment_id, "git", plan["note"] + "\n", commit=commit)
+            if plan.get("error"):
+                raise ValueError(plan["error"])
+            choice = plan["choice"]
+            if choice.get("stack"):
+                project.update({key: choice.get(key, "") for key in ("rootDir", "stack", "buildCmd", "startCmd", "publishDir")})
+            stack = project.get("stack") or "node"
+            with package_lock:
+                ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
         root_dir = safe_relative_path(project.get("rootDir"), ".")
         work_dir = os.path.realpath(os.path.join(app_dir, root_dir))
         if not work_dir.startswith(os.path.realpath(app_dir) + os.sep) and work_dir != os.path.realpath(app_dir):
             raise ValueError("repository root escapes project directory")
         if not os.path.isdir(work_dir):
-            raise ValueError("repository root directory does not exist")
+            raise ValueError("Repository folder '{}' does not exist. Check the branch and root directory in Settings.".format(root_dir))
+        report(deployment_id, "env", "Syncing project environment variables.\n", commit=commit)
+        write_environment(project, app_dir)
         os.chown(work_dir, pwd_uid(), pwd_gid())
         prefix = ""
         if stack in NODE_STACKS:
             with package_lock:
                 prefix = node_prefix(work_dir, app_dir, deployment_id)
         env = os.environ.copy()
+        env.pop("NANOVERCEL_AGENT_TOKEN", None)
         env.update({str(key): str(value) for key, value in (project.get("envVars") or {}).items()})
         build_command = (project.get("buildCmd") or "").strip()
         build_command = build_command.replace(
@@ -804,7 +872,8 @@ def run_job(job):
                 report(deployment_id, "build", message)
             stream_command(prefix + build_command, work_dir, env, deployment_id, "build", display=build_command)
         report(deployment_id, "systemd", "=== Starting project ===\n", commit=commit)
-        allow_project_port(int(project.get("port") or 0))
+        if stack not in ("static", "frontend-static"):
+            allow_project_port(int(project.get("port") or 0))
         write_service(project, app_dir, work_dir, deployment_id, prefix)
         verify_project_health(project)
         try:

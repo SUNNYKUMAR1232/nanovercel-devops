@@ -1,40 +1,42 @@
 package main
 
 type Project struct {
-	ID              string            `json:"id"`
-	TenantID        string            `json:"tenantId,omitempty"`
-	OwnerUserID     string            `json:"ownerUserId,omitempty"`
-	Name            string            `json:"name"`
-	Stack           string            `json:"stack"` // frontend-static | nextjs-standalone | node | python | go | static
-	Role            string            `json:"role"`  // fullstack | frontend | backend
-	RepoURL         string            `json:"repoUrl"`
-	Branch          string            `json:"branch"`
-	AppDir          string            `json:"appDir"`
-	RootDir         string            `json:"rootDir"`      // optional monorepo subdir (e.g. "frontend", "backend")
-	PublishDir      string            `json:"publishDir"`   // static output subdir (e.g. "dist", "build", "out", ".")
-	ApiBackendID    string            `json:"apiBackendId"` // optional backend project ID for Caddy /api/* proxy
-	Port            int               `json:"port"`
-	BuildCmd        string            `json:"buildCmd"`
-	StartCmd        string            `json:"startCmd"`
-	Host            string            `json:"host"`
-	DomainSSL       bool              `json:"domainSsl"`
-	ServiceName     string            `json:"serviceName"`
-	HealthPath      string            `json:"healthPath"`
-	EnvVars         map[string]string `json:"envVars"`
-	LastCommit      string            `json:"lastCommit"`
-	LastStatus      string            `json:"lastStatus"`
-	LastDeploy      string            `json:"lastDeploy"`
-	WebhookKey      string            `json:"webhookKey"`
-	AutoDeploy      *bool             `json:"autoDeploy,omitempty"`
-	AutoWebhook     *bool             `json:"autoWebhook,omitempty"`
-	AutoSubdomain   *bool             `json:"autoSubdomain,omitempty"`
-	AutoHeal        bool              `json:"autoHeal"`
-	MachineID       string            `json:"machineId,omitempty"`
-	ActiveMachineID string            `json:"activeMachineId,omitempty"`
-	DeletedAt       string            `json:"deletedAt,omitempty"`
+	DetectedCommands string            `json:"detectedCommands,omitempty"`
+	ID               string            `json:"id"`
+	TenantID         string            `json:"tenantId,omitempty"`
+	OwnerUserID      string            `json:"ownerUserId,omitempty"`
+	Name             string            `json:"name"`
+	Stack            string            `json:"stack"` // frontend-static | nextjs-standalone | node | python | go | static
+	Role             string            `json:"role"`  // fullstack | frontend | backend
+	RepoURL          string            `json:"repoUrl"`
+	Branch           string            `json:"branch"`
+	AppDir           string            `json:"appDir"`
+	RootDir          string            `json:"rootDir"`      // optional monorepo subdir (e.g. "frontend", "backend")
+	PublishDir       string            `json:"publishDir"`   // static output subdir (e.g. "dist", "build", "out", ".")
+	ApiBackendID     string            `json:"apiBackendId"` // optional backend project ID for Caddy /api/* proxy
+	Port             int               `json:"port"`
+	BuildCmd         string            `json:"buildCmd"`
+	StartCmd         string            `json:"startCmd"`
+	Host             string            `json:"host"`
+	DomainSSL        bool              `json:"domainSsl"`
+	ServiceName      string            `json:"serviceName"`
+	HealthPath       string            `json:"healthPath"`
+	EnvVars          map[string]string `json:"envVars"`
+	LastCommit       string            `json:"lastCommit"`
+	LastStatus       string            `json:"lastStatus"`
+	LastDeploy       string            `json:"lastDeploy"`
+	WebhookKey       string            `json:"webhookKey"`
+	AutoDeploy       *bool             `json:"autoDeploy,omitempty"`
+	AutoWebhook      *bool             `json:"autoWebhook,omitempty"`
+	AutoSubdomain    *bool             `json:"autoSubdomain,omitempty"`
+	AutoHeal         bool              `json:"autoHeal"`
+	MachineID        string            `json:"machineId,omitempty"`
+	ActiveMachineID  string            `json:"activeMachineId,omitempty"`
+	DeletedAt        string            `json:"deletedAt,omitempty"`
 }
 
 type DeploymentRecord struct {
+	detection         *runtimeDetection
 	ID                string `json:"id"`
 	ProjectID         string `json:"projectId"`
 	Status            string `json:"status"`
@@ -52,10 +54,11 @@ type DeploymentRecord struct {
 }
 
 type MachineDeploymentJob struct {
-	DeploymentID string  `json:"deploymentId"`
-	TargetCommit string  `json:"targetCommit,omitempty"`
-	Action       string  `json:"action,omitempty"`
-	Project      Project `json:"project"`
+	InspectRepository bool    `json:"inspectRepository,omitempty"`
+	DeploymentID      string  `json:"deploymentId"`
+	TargetCommit      string  `json:"targetCommit,omitempty"`
+	Action            string  `json:"action,omitempty"`
+	Project           Project `json:"project"`
 }
 
 type MachineRuntimeConfig struct {

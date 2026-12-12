@@ -1,3 +1,4 @@
+import { RepositoryPreview } from './components/RepositoryPreview';
 import { AssistantMark } from './components/AssistantMark';
 import { PageLoader } from './components/PageLoader'
 import { openRouterModel } from './assistantStream'
@@ -518,7 +519,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string }) => {
+  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; stack?: string; rootDir?: string; publishDir?: string }) => {
     if (creating) return;
     setCreating(true);
     try {
@@ -528,6 +529,9 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         body: JSON.stringify({
           name: values.name,
           repoUrl: values.repo_url,
+          stack: values.stack,
+          rootDir: values.rootDir,
+          publishDir: values.publishDir,
           branch: values.branch,
           host: useSubdomain ? '' : values.domain,
           autoDeploy: deployOnCreate,
@@ -1081,6 +1085,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               <Input placeholder="main" />
             </Form.Item>
           </div>
+          <RepositoryPreview deploy={deployOnCreate} />
           <DeploymentMachine source={fleet} />
           <fieldset className="nv-automation">
             <legend>Automation</legend>

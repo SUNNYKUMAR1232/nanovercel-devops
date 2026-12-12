@@ -450,6 +450,8 @@ func main() {
 	mux.HandleFunc("POST /api/machines/terminal", handleAgentTerminal)
 	mux.HandleFunc("/api/machines/config", handleMachineConfig)
 	mux.HandleFunc("/api/machines/jobs/claim", handleMachineJobClaim)
+	mux.HandleFunc("/api/machines/jobs/inspect", handleWorkerInspection)
+	mux.HandleFunc("/api/projects/inspect", requireAuth(handleRepositoryPreview))
 	mux.HandleFunc("/api/machines/jobs/report", handleMachineJobReport)
 	mux.HandleFunc("/api/admin/users", requireSuperAdmin(handleAdminUsers))
 	mux.HandleFunc("/api/account/marketing", requireAuth(handleMarketing))

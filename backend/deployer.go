@@ -926,19 +926,6 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 	return rec, nil
 }
 
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
-}
-
-func hasAnyManifest(dir string) bool {
-	return fileExists(filepath.Join(dir, "go.mod")) ||
-		fileExists(filepath.Join(dir, "package.json")) ||
-		fileExists(filepath.Join(dir, "requirements.txt")) ||
-		fileExists(filepath.Join(dir, "pyproject.toml")) ||
-		fileExists(filepath.Join(dir, "index.html"))
-}
-
 func normalizeFrameworkStartPort(script string, port int) (string, bool) {
 	lowerScript := strings.ToLower(script)
 	supported := false
@@ -1021,69 +1008,6 @@ func adaptNodePackageStartPort(proj Project, workDir string, appendLog func(stri
 	appendLog(fmt.Sprintf("Adjusted package start script to assigned port %d", proj.Port))
 }
 
-func autoDetectAndRepairRuntime(proj *Project, workDir *string, appendLog func(string)) {
-	if proj.RootDir == "" && !hasAnyManifest(*workDir) {
-		for _, sub := range []string{"backend", "frontend", "apps/web", "app", "server"} {
-			cand := filepath.Join(*workDir, sub)
-			if hasAnyManifest(cand) {
-				proj.RootDir = sub
-				*workDir = cand
-				appendLog("Auto-detected monorepo rootDir: " + sub)
-				break
-			}
-		}
-	}
-
-	dir := *workDir
-	changed := false
-
-	if fileExists(filepath.Join(dir, "go.mod")) {
-		if proj.BuildCmd == "" || strings.Contains(proj.BuildCmd, "npm ") {
-			proj.Stack = "custom"
-			proj.BuildCmd = "if ! command -v go >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq golang-go; fi && go build -o nv-app ."
-			proj.StartCmd = fmt.Sprintf("/usr/bin/env PORT=%d NANOVERCEL_ADDR=127.0.0.1:%d NANOVERCEL_STATE=/tmp/%s-state.json %s/nv-app", proj.Port, proj.Port, proj.ID, dir)
-			changed = true
-			appendLog("Auto-detected Go (go.mod) project")
-		}
-	} else if (fileExists(filepath.Join(dir, "requirements.txt")) || fileExists(filepath.Join(dir, "pyproject.toml"))) && !fileExists(filepath.Join(dir, "package.json")) {
-		if proj.BuildCmd == "" || strings.Contains(proj.BuildCmd, "npm ") {
-			proj.Stack = "python"
-			proj.BuildCmd = "python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt"
-			proj.StartCmd = fmt.Sprintf(".venv/bin/uvicorn app.main:app --host 127.0.0.1 --port %d", proj.Port)
-			changed = true
-			appendLog("Auto-detected Python project")
-		}
-	} else if fileExists(filepath.Join(dir, "index.html")) && !fileExists(filepath.Join(dir, "package.json")) {
-		if proj.Stack != "frontend-static" {
-			proj.Stack = "frontend-static"
-			proj.PublishDir = "."
-			proj.BuildCmd = ""
-			proj.StartCmd = ""
-			changed = true
-			appendLog("Auto-detected static HTML site")
-		}
-	}
-
-	if changed {
-		mu.Lock()
-		for i := range appState.Projects {
-			if appState.Projects[i].ID == proj.ID {
-				appState.Projects[i].RootDir = proj.RootDir
-				appState.Projects[i].Stack = proj.Stack
-				appState.Projects[i].PublishDir = proj.PublishDir
-				appState.Projects[i].BuildCmd = proj.BuildCmd
-				appState.Projects[i].StartCmd = proj.StartCmd
-				break
-			}
-		}
-		_ = saveStateLocked()
-		mu.Unlock()
-	}
-	if !isStaticStack(proj.Stack) {
-		adaptNodePackageStartPort(*proj, dir, appendLog)
-	}
-}
-
 func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream) {
 	pl := getProjectLock(projectID)
 	pl.Lock()
@@ -1114,6 +1038,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		mu.Unlock()
 	}
 
+	var detection *runtimeDetection
 	updateRecord := func(stage, status, commit, finishedAt string, save bool) {
 		logMu.Lock()
 		fullLog := logBuf.String()
@@ -1157,6 +1082,9 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 						syncDNS = true
 					}
 					appState.Projects[i].LastStatus = status
+					if status == "ready" {
+						detection.commit(&appState.Projects[i])
+					}
 					appState.Projects[i].LastDeploy = finishedAt
 					break
 				}
@@ -1293,6 +1221,15 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		}
 	}
 
+	if status != "failed" {
+		before := projectSignature(*proj)
+		if err := inspectCheckout(proj, appendLog); err != nil {
+			status = "failed"
+			appendLog("ERROR: " + err.Error())
+		} else if automaticBuild(*proj) {
+			detection = &runtimeDetection{before, appChoice{Root: proj.RootDir, Stack: proj.Stack, Build: proj.BuildCmd, Start: proj.StartCmd, Publish: proj.PublishDir}}
+		}
+	}
 	var workDir string
 	if status != "failed" {
 		var err error
@@ -1304,7 +1241,9 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 			status = "failed"
 			appendLog(fmt.Sprintf("ERROR: working directory %q does not exist in repository", workDir))
 		} else {
-			autoDetectAndRepairRuntime(proj, &workDir, appendLog)
+			if !isStaticStack(proj.Stack) {
+				adaptNodePackageStartPort(*proj, workDir, appendLog)
+			}
 		}
 	}
 
@@ -1338,7 +1277,7 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		}
 		_ = exec.Command("chown", "-R", "ubuntu:ubuntu", proj.AppDir).Run()
 		if isStaticStack(proj.Stack) {
-			appendLog("Static SPA mode — zero-RAM Caddy file_server (no systemd process)")
+			appendLog("Static SPA mode â€” zero-RAM Caddy file_server (no systemd process)")
 			if err := syncSystemdUnit(*proj); err != nil {
 				appendLog("WARN: systemd cleanup issue: " + err.Error())
 			}
@@ -1364,6 +1303,11 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 		mu.RLock()
 		projs := append([]Project(nil), appState.Projects...)
 		mu.RUnlock()
+		for i := range projs {
+			if projs[i].ID == proj.ID {
+				projs[i] = *proj
+			}
+		}
 		if err := syncCaddyfile(projs); err != nil {
 			status = "failed"
 			appendLog("ERROR: caddy sync failed: " + err.Error())
