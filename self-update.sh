@@ -23,6 +23,7 @@ else
 fi
 
 cd "$REPO_DIR/frontend"
+npm ci --include=dev --no-audit --no-fund
 npm run build:compact
 
 cd "$REPO_DIR/backend"
