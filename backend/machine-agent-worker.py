@@ -340,7 +340,8 @@ def pwd_gid():
 def ensure_runtime(stack, deployment_id, build_command):
     packages = {"git", "curl", "caddy"}
     if stack in ("nextjs-standalone", "frontend-static", "node", "custom"):
-        packages.update(("nodejs", "npm"))
+        if not shutil.which("node") or not shutil.which("npm"):
+            packages.update(("nodejs", "npm"))
     if stack == "python":
         packages.update(("python3", "python3-venv", "python3-pip"))
     if stack == "go" or "go build" in build_command or "golang-go" in build_command:

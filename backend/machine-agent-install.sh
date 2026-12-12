@@ -84,7 +84,12 @@ if ! getent group nanovercel-agent >/dev/null 2>&1; then
 fi
 
 if ! getent passwd nanovercel-agent >/dev/null 2>&1; then
-  useradd --system --gid nanovercel-agent --no-create-home --shell /usr/sbin/nologin nanovercel-agent
+  useradd --system --gid nanovercel-agent --create-home --home-dir /home/nanovercel-agent --shell /usr/sbin/nologin nanovercel-agent
+fi
+
+# Repair accounts created by older installers without a home for npm's cache.
+if [[ "$(getent passwd nanovercel-agent | cut -d: -f6)" == /home/nanovercel-agent && ! -e /home/nanovercel-agent ]]; then
+  install -d -o nanovercel-agent -g nanovercel-agent -m 750 /home/nanovercel-agent
 fi
 
 install -d -o root -g root -m 700 /etc/nanovercel
