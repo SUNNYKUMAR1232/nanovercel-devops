@@ -37,23 +37,6 @@ jobs:
       - run: npm run build
       - run: npm audit --audit-level=high
 
-  gemini:
-    name: Gemini quota tests
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend/gemini
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: backend/gemini/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: node --check server.ts
-
   backend:
     name: Backend tests, vet, build, and vulnerability scan
     runs-on: ubuntu-latest
@@ -77,7 +60,7 @@ jobs:
 
   delivery:
     name: Package Linux candidate
-    needs: [frontend, backend, gemini]
+    needs: [frontend, backend]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/version/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15

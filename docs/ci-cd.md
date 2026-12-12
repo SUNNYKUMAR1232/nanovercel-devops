@@ -8,11 +8,11 @@ NanoVercel has two delivery paths. The [GitHub Actions workflow](../.github/work
 
 | Event | Checks | Delivery |
 | --- | --- | --- |
-| Pull request targeting `main` or `version/**` | Frontend, Go and Gemini | Review results on the pull request |
+| Pull request targeting `main` or `version/**` | Frontend and Go | Review results on the pull request |
 | Push to another branch | Same checks | No archive |
 | Push or manual run on `main` or `version/**` | Same checks | Build and smoke-test a Linux amd64 archive after all checks pass |
 
-Newer runs supersede older runs for the same event and ref. The frontend job runs lint, tests, a production build and the existing dependency audit. The Go job runs tests, vet, compilation and the existing module check. The Gemini job checks server syntax and tests request limits without contacting Google.
+Newer runs supersede older runs for the same event and ref. The frontend job runs lint, tests, a production build and the existing dependency audit. The Go job runs tests, vet, compilation and the existing module check.
 
 ### Verify a release candidate
 
