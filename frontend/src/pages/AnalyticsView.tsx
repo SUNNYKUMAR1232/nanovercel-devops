@@ -4,7 +4,7 @@ import './analytics.css'
 import { controlPlane } from '../projectList'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Col, Empty, Progress, Row, Select, Tooltip, Typography, theme } from 'antd'
-import { CalendarOutlined, DownOutlined, GlobalOutlined, ReloadOutlined } from '@ant-design/icons'
+import { CalendarOutlined, CheckOutlined, CodeOutlined, CopyOutlined, DownOutlined, GlobalOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
 import { MetricKpiCard } from '../components/MetricKpiCard'
 import { ChartCard } from '../components/ChartCard'
@@ -47,7 +47,6 @@ function Report({ data }: { data: Traffic }) {
   const peak = Math.max(1, ...data.Heat.flat())
   return <>
     {data.Limited && <Alert type="warning" title="Daily storage limit reached. Some visits may be missing." />}
-    {!Pageviews && <Alert type="info" title="Waiting for the first pageview" description="This report updates every 10 seconds as visitors arrive." />}
     <Row gutter={[12, 12]}>
       {kpis.map(([title, value]) => <Col key={title} xs={12} md={8} xxl={4}>
         <MetricKpiCard title={title} value={value} />
@@ -103,6 +102,60 @@ export function AnalyticsView({ projects, selected, onSelect }: AnalyticsProps) 
   return <LiveReport key={project.id} project={project} projects={projects} onSelect={onSelect} />
 }
 
+function TrackingSetup({ project, views }: { project: Project; views?: number }) {
+  const { token } = theme.useToken()
+  const [expanded, setExpanded] = useState<boolean>()
+  const [copy, setCopy] = useState<'idle' | 'done' | 'manual'>('idle')
+  const open = expanded ?? (views === 0)
+  const snippet = '<script defer src="/_deploy/analytics.js" data-project="' + project.id + '"></script>'
+  useEffect(() => {
+    if (copy !== 'done') return
+    const timer = window.setTimeout(() => setCopy('idle'), 2200)
+    return () => window.clearTimeout(timer)
+  }, [copy])
+  async function copyTag() {
+    try {
+      await navigator.clipboard.writeText(snippet)
+      setCopy('done')
+    } catch { setCopy('manual') }
+  }
+  return <section className="tracking-setup" aria-label="Analytics setup"
+    style={{ background: token.colorBgContainer, borderColor: token.colorBorderSecondary, color: token.colorText }}>
+    <button className="tracking-toggle" aria-expanded={open} aria-controls="tracking-instructions"
+      onClick={() => setExpanded(!open)}>
+      <span className="tracking-symbol" style={{color: token.colorPrimaryText}}><CodeOutlined /></span>
+      <span className="tracking-heading">
+        <strong>Analytics tracking</strong>
+        <span title={project.name || project.id} style={{color: token.colorTextSecondary}}>{project.name || project.id}</span>
+      </span>
+      {views !== undefined && <span className="tracking-state" role="status" style={{
+        color: views ? token.colorSuccessText : token.colorWarningText,
+        background: views ? token.colorSuccessBg : token.colorWarningBg,
+      }}>{views ? 'Pageviews recorded' : 'Waiting for first visit'}</span>}
+      <DownOutlined className="tracking-chevron" />
+    </button>
+    <div id="tracking-instructions" hidden={!open}>
+      <div className="tracking-body" style={{borderColor: token.colorBorderSecondary}}>
+        <div className="tracking-code">
+          <div className="tracking-codebar">
+            <span><i /> HTML</span>
+            <Button size="small" icon={copy === 'done' ? <CheckOutlined /> : <CopyOutlined />} onClick={copyTag}>
+              {copy === 'done' ? 'Copied' : 'Copy script'}
+            </Button>
+          </div>
+          <pre><code>{'<script defer\n  src='}<span>"/_deploy/analytics.js"</span>{'\n  data-project='}<span>"{project.id}"</span>{'>\n</script>'}</code></pre>
+          <span role="status">{copy === 'manual' ? 'Select the script and copy it manually.' : copy === 'done' ? 'Script copied' : ''}</span>
+        </div>
+        <ol className="tracking-steps" style={{color: token.colorTextSecondary}}>
+          <li><strong style={{color: token.colorText}}>Add the script</strong>Paste it before <code>&lt;/head&gt;</code> in your site’s HTML.</li>
+          <li><strong style={{color: token.colorText}}>Redeploy and visit</strong>Open the project’s dedicated NanoVercel domain.</li>
+          <li><strong style={{color: token.colorText}}>Check this report</strong>Pageviews refresh automatically every 10 seconds.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+}
+
 function LiveReport({ project, projects, onSelect }: Omit<AnalyticsProps, 'selected'> & { project: Project }) {
   const { token } = theme.useToken()
   const [today, setToday] = useState(() => new Date())
@@ -143,7 +196,6 @@ function LiveReport({ project, projects, onSelect }: Omit<AnalyticsProps, 'selec
   start.setUTCDate(start.getUTCDate() - 6)
   const dates = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
   const status = error ? 'Offline' : data ? 'Live' : 'Loading'
-  const snippet = '<script defer src="/_deploy/analytics.js" data-project="' + project.id + '"></script>'
   return <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0, 1fr)' }}>
     <header className="traffic-toolbar" style={{ background: token.colorBgContainer, borderColor: token.colorBorderSecondary, color: token.colorText }}>
       <div className="traffic-identity">
@@ -177,13 +229,9 @@ function LiveReport({ project, projects, onSelect }: Omit<AnalyticsProps, 'selec
         </Tooltip>
       </div>
     </header>
-    {project.id !== controlPlane.id && <details key={project.id}>
-      <summary style={{ cursor: 'pointer' }}>Set up tracking for {project.name}</summary>
-      <Typography.Paragraph style={{ marginTop: 12 }}>
-        Add this tag to the HTML on the project's dedicated NanoVercel domain and redeploy.
-      </Typography.Paragraph>
-      <Typography.Text code copyable={{ text: snippet }} style={{ overflowWrap: 'anywhere' }}>{snippet}</Typography.Text>
-    </details>}
+    {project.id !== controlPlane.id
+      ? <TrackingSetup project={project} views={error ? undefined : data?.Pageviews} />
+      : !error && data?.Pageviews === 0 && <Alert type="info" title="Waiting for the first pageview" description="This report updates every 10 seconds." />}
     {error && <Alert type="error" title="Could not update analytics. Use Refresh to try again." />}
     {!data && !error && <PageLoader size="panel" label="Loading analytics" />}
     {data && <div ref={animatePage} data-page="report" style={{ display: 'contents' }}><Report data={data} /></div>}

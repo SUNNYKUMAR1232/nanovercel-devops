@@ -195,20 +195,51 @@ func checkAllProjectsHealth(projects []Project) []projectHealthSnapshot {
 	return results
 }
 
+// Only operators can opt a machine into private routing. Never use private
+// addresses supplied by a remote agent or fall back to public on bad config.
+func machineHealthIP(id, publicIP string) (string, bool) {
+	for entry := range strings.SplitSeq(os.Getenv("NANOVERCEL_HEALTH_IPS"), ",") {
+		key, value, _ := strings.Cut(entry, "=")
+		if strings.TrimSpace(key) == id {
+			ip := net.ParseIP(strings.TrimSpace(value))
+			if ip == nil || !ip.IsPrivate() {
+				return "", true
+			}
+			return ip.String(), true
+		}
+	}
+	if !validMachinePublicIP(publicIP) {
+		return "", false
+	}
+	return strings.TrimSpace(publicIP), false
+}
+
+var privateHealthTransport = &http.Transport{
+	DialContext:     (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+	IdleConnTimeout: 30 * time.Second,
+}
+
 func checkServiceHealth(p Project) (string, int, int64) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	if machineID := projectPlacementMachineID(p); machineID != "" {
 		mu.RLock()
 		machineIP := ""
+		found := false
 		for _, machine := range appState.Machines {
 			if machine.ID == machineID && machine.TenantID == p.TenantID {
 				machineIP = machine.PublicIP
+				found = true
 				break
 			}
 		}
 		mu.RUnlock()
-		if !validMachinePublicIP(machineIP) || p.Port < 1 {
+		machineIP, private := machineHealthIP(machineID, machineIP)
+		if !found || machineIP == "" || p.Port < 1 {
 			return "machine-offline", 0, 0
+		}
+		if private {
+			client.Transport = privateHealthTransport
+			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		}
 		healthPath := strings.TrimSpace(p.HealthPath)
 		if healthPath == "" {
