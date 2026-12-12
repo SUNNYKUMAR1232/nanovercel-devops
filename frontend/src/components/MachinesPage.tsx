@@ -2,8 +2,9 @@ import { PageLoader } from './PageLoader'
 import { MachineServices } from './MachineServices'
 import { controlPlane } from '../projectList'
 import type { useFleet } from '../useFleet'
-import { useState } from 'react'
-import { Alert, Button, Card, Descriptions, Drawer, Empty, Input, Popconfirm, Progress, Select, Space, Tabs, Tag, Typography, message, theme } from 'antd'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { gsap } from 'gsap'
+import { Alert, Button, Card, Descriptions, Drawer, Empty, Input, Popconfirm, Select, Space, Tabs, Tag, Typography, message, theme } from 'antd'
 import { CloudServerOutlined, DeleteOutlined, DesktopOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import type { MachineRecord, SystemMetrics } from '../types'
 import { Installation } from './ConnectMachineModal'
@@ -18,10 +19,22 @@ const disk = (m: Node) => m.diskTotal ? [m.diskUsed, m.diskTotal].join(' / ') : 
 
 function Gauge({ label, value, detail, color }: { label: string; value?: number; detail?: string; color: string }) {
   const pct = typeof value === 'number' ? Math.min(100, Math.max(0, value)) : undefined
+  const bar = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    if (!bar.current || pct === undefined) return
+    const tween = gsap.to(bar.current, {
+      scaleX: pct / 100,
+      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.65,
+      ease: 'power3.out',
+    })
+    return () => { tween.kill() }
+  }, [pct])
   return <div className="machine-gauge">
     <Typography.Text type="secondary">{label}</Typography.Text>
     <strong>{pct === undefined ? detail || '-' : pct.toFixed(1) + '%'}</strong>
-    {pct !== undefined && <Progress percent={pct} showInfo={false} strokeColor={pct >= 90 ? '#f97316' : color} size="small" />}
+    {pct !== undefined && <div className="machine-track" aria-hidden="true">
+      <span ref={bar} style={{ background: pct >= 90 ? '#f97316' : color }} />
+    </div>}
     {pct !== undefined && detail && <small>{detail}</small>}
   </div>
 }
@@ -107,10 +120,12 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
           <Gauge label="Disk" value={m.diskTotal ? m.diskPctNum : undefined} color="#14b8a6" detail={disk(m)} />
           <div className="machine-gauge"><Typography.Text type="secondary">Uptime</Typography.Text><strong>{m.uptime || '-'}</strong></div>
         </> : <Typography.Text className="machine-waiting" type="secondary">{m.lastSeen ? 'Last seen ' + seen(m.lastSeen) : 'Waiting for the first heartbeat'}</Typography.Text>}
-        {m.provider !== 'primary' && <Popconfirm title={'Remove ' + m.name + '?'} description="All deployed projects, systemd services, and project files on this machine will be removed." onConfirm={() => removeMachine(m.id)} okText="Remove machine" okButtonProps={{ danger: true }}>
-          <Button type="text" danger aria-label={'Remove ' + m.name} icon={<DeleteOutlined />} onClick={event => event.stopPropagation()} />
-        </Popconfirm>}
-        <Button className="machine-open" type="text" aria-label={'View resources for ' + m.name} icon={<RightOutlined />} onClick={() => setSelected(m.id)} />
+        <div className="machine-actions" onClick={event => event.stopPropagation()}>
+          {m.provider !== 'primary' && <Popconfirm title={'Remove ' + m.name + '?'} description="All deployed projects, systemd services, and project files on this machine will be removed." onConfirm={() => removeMachine(m.id)} okText="Remove machine" okButtonProps={{ danger: true }}>
+            <Button type="text" danger aria-label={'Remove ' + m.name} icon={<DeleteOutlined />} />
+          </Popconfirm>}
+          <Button className="machine-open" type="text" aria-label={'View resources for ' + m.name} icon={<RightOutlined />} onClick={() => setSelected(m.id)} />
+        </div>
       </article>
     })}
     <Drawer size={620} open={!!current} title={current?.name} onClose={() => setSelected('')} destroyOnHidden>

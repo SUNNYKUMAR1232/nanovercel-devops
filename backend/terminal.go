@@ -57,8 +57,8 @@ func terminalTarget(c SessionClaims, id string) (string, int, string) {
 			return "", 409, "Machine is offline"
 		}
 		alias := terminalAlias(id)
-		if alias == "" {
-			return "", 409, "SSH is not configured for this machine"
+		if alias == "" && !terminalAvailable(id) {
+			return "", 409, "Terminal unavailable. Update the machine agent from Resources."
 		}
 		return alias, 200, ""
 	}
@@ -118,7 +118,7 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[TERMINAL AUDIT] user=%q machine=%q", claims.UserID, body.MachineID)
 	cwd := body.Cwd
-	if alias == "" && (cwd == "" || cwd == "~") {
+	if body.MachineID == "__host__" && (cwd == "" || cwd == "~") {
 		cwd = terminalHome()
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -139,7 +139,7 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 
 	// Handle pure `cd` or `cd <dir>` directly so cwd persists seamlessly
 	changeDir := (cmdStr == "cd" || strings.HasPrefix(cmdStr, "cd ")) && !strings.ContainsAny(cmdStr, ";&|\n")
-	if changeDir && alias == "" {
+	if changeDir && body.MachineID == "__host__" {
 		target := strings.Trim(strings.TrimSpace(strings.TrimPrefix(cmdStr, "cd")), "'\"")
 		if target == "" || target == "~" {
 			target = terminalHome()
@@ -169,7 +169,7 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var cmd *exec.Cmd
-	if alias != "" {
+	if body.MachineID != "__host__" {
 		prefix := ""
 		if cwd != "" && cwd != "~" {
 			prefix = "cd " + shellQuote(cwd) + " || exit 1; "
@@ -184,6 +184,10 @@ func handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 			default:
 				cmdStr = "cd " + shellQuote(target) + " && pwd"
 			}
+		}
+		if alias == "" {
+			runAgentTerminal(ctx, body.MachineID, prefix+cmdStr, cwd, changeDir, sendChunk)
+			return
 		}
 		cmd = exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10", alias, prefix+cmdStr)
 		if changeDir {

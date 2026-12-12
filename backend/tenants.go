@@ -374,7 +374,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 				}
 				item := map[string]any{
 					"id": m.ID, "tenantId": m.TenantID, "name": m.Name, "provider": m.Provider,
-					"publicIp": m.PublicIP, "ipOverride": m.IPOverride, "terminalConfigured": terminalAlias(m.ID)!="",
+					"publicIp": m.PublicIP, "ipOverride": m.IPOverride, "terminalConfigured": terminalAvailable(m.ID),
 					"status": status, "lastSeen": m.LastSeen, "createdAt": m.CreatedAt, "cpuPercent": m.CPUPercent,
 					"uptime": m.Uptime, "load1m": m.Load1m, "memUsedMB": m.MemUsedMB, "memTotalMB": m.MemTotalMB,
 					"memPercent": m.MemPercent, "diskUsed": m.DiskUsed, "diskTotal": m.DiskTotal, "diskPctNum": m.DiskPctNum,

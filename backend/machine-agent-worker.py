@@ -589,9 +589,39 @@ def run_job(job):
         print("Deployment {} failed: {}".format(deployment_id, error), file=sys.stderr, flush=True)
 
 
+def terminal_loop():
+    endpoint = "/api/machines/terminal"
+    while not stop_event.is_set():
+        try:
+            job = api_post(endpoint, {})
+            if not job.get("id"):
+                stop_event.wait(1)
+                continue
+
+            def send(chunk):
+                api_post(endpoint, {"id": job["id"], "chunk": chunk})
+
+            # Never pass the root worker environment or its token to a shell.
+            with subprocess.Popen(
+                ["/usr/sbin/runuser", "-u", AGENT_USER, "--", "timeout", "-k", "3", "145",
+                 "/bin/bash", "-c", 'cd "$HOME" || exit 1; exec /bin/bash -c "$1"',
+                 "terminal", job["command"]],
+                cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"},
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, errors="replace",
+            ) as process:
+                for line in iter(lambda: process.stdout.readline(8192), ""):
+                    send({"type": "out", "text": line})
+                send({"type": "exit", "code": process.wait()})
+        except Exception as error:
+            print("Terminal connection failed: {}".format(error), file=sys.stderr, flush=True)
+            stop_event.wait(10)
+
+
 def main():
     global active_job
     threading.Thread(target=heartbeat_loop, daemon=True).start()
+    threading.Thread(target=terminal_loop, daemon=True).start()
     print("NanoVercel machine deployment agent started.", flush=True)
     while not stop_event.is_set():
         try:

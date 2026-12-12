@@ -134,7 +134,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
   const [restored, setRestored] = useState(messages.length)
   const choosingHealth = messages.at(-1)?.healthStep === 'choose'
   const choices = (fleet?.machines || []).map(m => ({
-    name: m.name, value: m.id, reason: m.status !== 'connected' ? m.status : !m.terminalConfigured ? 'SSH required' : '',
+    name: m.name, value: m.id, reason: m.status !== 'connected' ? m.status : !m.terminalConfigured ? 'Terminal unavailable' : '',
   }))
   if (fleet?.includeHost) choices.unshift({ name: 'Control plane', value: '__host__', reason: fleet.hostDeployable ? '' : 'Linux required' })
   useEffect(() => {
