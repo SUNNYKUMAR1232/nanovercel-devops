@@ -75,6 +75,29 @@
 .nv-ai-shortcuts button:hover { border-color: var(--accent); translate: 0 -2px }
 .nv-ai-message, .nv-ai-dots { margin: 0 auto 18px; max-width: 720px; overflow-wrap: anywhere }
 .nv-ai-text { white-space: pre-wrap; line-height: 1.65 }
+.nv-md { min-width: 0; line-height: 1.65; overflow-wrap: anywhere }
+.nv-md :is(h1,h2,h3,h4,h5,h6) { margin: 1.1em 0 .4em; font-size: 1.08em; line-height: 1.4; color: var(--ink) }
+.nv-md :is(h1,h2) { font-size: 1.18em }
+.nv-md :is(p,ul,ol,blockquote,.nv-md-table,.nv-md-code) { margin: .7em 0 }
+.nv-md p { white-space: pre-line }
+.nv-md :is(ul,ol) { padding-inline-start: 1.5em }
+.nv-md li + li { margin-top: .3em }
+.nv-md li::marker, .nv-md a { color: var(--accent) }
+.nv-md a { text-decoration: underline; text-underline-offset: 3px }
+.nv-md blockquote { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--muted) }
+.nv-md hr { border: 0; border-top: 1px solid var(--line) }
+.nv-md code { font: .92em/1.6 ui-monospace, Consolas, monospace }
+.nv-md :not(pre) > code { color: var(--accent); background: var(--raised); padding: .12em .32em; border-radius: 4px }
+.nv-md-code, .nv-md-table { max-width: 100%; border-radius: 10px; border: 1px solid var(--line); overflow-x: auto }
+.nv-md-code { background: var(--raised); padding: 6px }
+.nv-md-code > .ant-btn { display: flex; margin-left: auto; color: var(--muted); font-size: 12px }
+.nv-md pre { margin: 0; padding: 6px; overflow-x: auto; white-space: pre }
+.nv-md table { border-collapse: collapse; width: 100%; font-size: 13px; text-align: left }
+.nv-md :is(th,td) { min-width: 7em; padding: 7px 10px; vertical-align: top }
+.nv-md th { background: var(--raised) }
+.nv-md td { border-top: 1px solid var(--line) }
+.nv-md > :first-child { margin-top: 0 }
+.nv-md > :last-child { margin-bottom: 0 }
 .nv-health-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px }
 .nv-health-options .ant-btn { max-width: 100%; white-space: normal; height: auto; overflow-wrap: anywhere }
 .nv-ai-user .nv-ai-text {

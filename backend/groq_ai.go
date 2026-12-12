@@ -317,6 +317,7 @@ Always respond in valid JSON with this exact schema:
 }
 If the user asks to deploy a GitHub repo URL that is not yet in Projects, include a "create_and_deploy_project" action.`
 
+	sysPrompt += markdownGuidance + " Apply Markdown only inside the JSON answer string. Escape newlines and quotes for JSON. Do not fence the JSON object."
 	ctxSummary := summary
 	if body.MachineID == "" && claims.UserID == "admin" && claims.TenantID == "default" {
 		ctxSummary = buildNanoVercelContextSummary()
@@ -849,7 +850,7 @@ func chatGemini(w http.ResponseWriter, r *http.Request, prompt, summary string, 
 		}
 	}
 	add("user", "Machine data:\n"+summary+"\nUser request:\n"+prompt)
-	payload, _ := json.Marshal(map[string]any{"model": geminiModel(), "system": routerInstructions, "contents": contents})
+	payload, _ := json.Marshal(map[string]any{"model": geminiModel(), "system": routerInstructions + markdownGuidance, "contents": contents})
 	req, err := http.NewRequestWithContext(r.Context(), "POST", "http://127.0.0.1:8796/chat", bytes.NewReader(payload))
 	if err != nil {
 		w.WriteHeader(500)

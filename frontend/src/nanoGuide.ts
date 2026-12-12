@@ -7,10 +7,10 @@ const topics: [RegExp, string][] = [
   [/\b(terminal|shell)\b/, 'Open Terminal, choose a connected machine, then select Set as default. This preference is saved in this browser for the current account and workspace. It does not change your deployment target.'],
   [/\b(analytics|tracking|pageviews?)\b/, 'In Web Analytics, select the project and expand Analytics tracking. Copy the script into the HTML before </head>, redeploy and visit the dedicated domain. The report refreshes every 10 seconds.'],
   [/\b(machine|server|agent|resources)\b/, 'Open Resources and add a machine. Run its setup command on the deployment server and wait for Connected. Choose that machine in Deploy project. Keep the setup command private because it contains the agent credential.'],
-  [/\b(deploy(?:ment|ing)?|import|create a project)\b/, 'Open Deploy project. Select a GitHub repository or enter a public Git URL. Confirm the project name, branch and deployment machine. Review Automation, then choose Create & deploy. Follow the build in History.'],
+  [/\b(deploy(?:ment|ing)?|import|create a project)\b/, '### Deploy a project\n\n1. Open **Deploy project**.\n2. Select a GitHub repository or enter a public Git URL.\n3. Confirm the project name, branch and deployment machine.\n4. Review **Automation**, then choose **Create & deploy**.\n5. Follow the build in **History**.'],
 ]
 
-const overview = 'NanoVercel is a self-hosted dashboard for deploying Git projects to your own servers. The control plane manages projects, settings and deployment history. Machine agents build and run projects on the selected servers. Caddy handles domains and HTTPS.\n\nStart with Resources to connect a machine, then use Deploy project to import a repository.'
+const overview = '**NanoVercel** is a self-hosted dashboard for deploying Git projects to your own servers.\n\n- The **control plane** manages projects, settings and deployment history.\n- **Machine agents** build and run projects on the selected servers.\n- **Caddy** handles domains and HTTPS.\n\nStart with **Resources** to connect a machine, then use **Deploy project** to import a repository.'
 
 export function nanoGuide(text: string, data: MetricsPayload, machines?: MachineRecord[], target?: string) {
   const q = text.toLowerCase().trim().replace(/nano[ -]vercel/g, 'nanovercel').replace(/[?!.]+$/, '')
@@ -25,7 +25,7 @@ export function nanoGuide(text: string, data: MetricsPayload, machines?: Machine
     if (target === '__host__') return 'The control plane is selected. Clear the machine selection to list remote agents.'
     if (!fleet) return 'Machine data is unavailable. Check Resources and try again.'
     const rows = fleet.filter(m => q.endsWith('offline') ? m.status === 'offline' : / (online|connected)$/.test(q) ? m.status === 'connected' : true)
-    return [`${rows.length} matching machines · Resources`, ...rows.slice(0, 10).map(m => `${m.name} — ${m.status}`)].join('\n')
+    return [`### ${rows.length} matching machines · Resources\n`, ...rows.slice(0, 10).map(m => `- ${m.name} — **${m.status}**`)].join('\n')
   }
   const failures = /^(?:what failed|which (?:deployments|projects) failed|(?:show |list )?(?:my )?failed (?:deployments|projects))$/.test(q)
   const summary = /^(?:summari[sz]e |list |show |how many )?(?:my |the )?(?:workspace|projects|deployments|workspace status)(?: do i have)?$/.test(q)
@@ -41,7 +41,7 @@ export function nanoGuide(text: string, data: MetricsPayload, machines?: Machine
     }).filter(row => !failures || row.failed)
     if (!rows.length) return failures ? 'No visible projects have a failed latest deployment. Check History for earlier attempts.' : 'No active projects in this view. Use Deploy project to import a repository.'
     const failed = rows.filter(row => row.failed).length
-    return [`Latest deployment per project · ${rows.length} total · ${failed} failed`, ...rows.sort((a,b) => Number(b.failed)-Number(a.failed)).slice(0, 8).map(r => r.line),
+    return [`### Latest deployment per project\n\n**${rows.length} total · ${failed} failed**\n`, ...rows.sort((a,b) => Number(b.failed)-Number(a.failed)).slice(0, 8).map(r => '- ' + r.line), '',
       ...(rows.length > 8 ? ['See Projects for the full list.'] : []),
       ...(failed ? ['Open History → Logs for the failed run. The status alone cannot establish the cause.'] : [])].join('\n')
   }

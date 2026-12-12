@@ -1,6 +1,6 @@
 import { AssistantMark } from './AssistantMark'
 import { nanoGuide } from '../nanoGuide'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button, Dropdown, Input, Modal, Select, message } from 'antd'
 import { ArrowUpOutlined, CloseOutlined, CloudServerOutlined, CopyOutlined, DeleteOutlined, ExpandOutlined, CompressOutlined, GithubOutlined, HeartOutlined, SettingOutlined, StopFilled, ThunderboltOutlined, ToolOutlined } from '@ant-design/icons'
 import { gsap } from 'gsap'
@@ -10,6 +10,27 @@ import type { AIAction, ChatMessage, MetricsPayload } from '../types'
 import './assistant.css'
 import { useFleet } from '../useFleet'
 import { diagnose, openRouterModel, readAssistantStream, scrubLog } from '../assistantStream'
+
+const Markdown = lazy(() => import('./AssistantMarkdown'))
+
+// Local and JSON answers arrive in one piece. Keep playback short even for long replies.
+async function reveal(text: string, signal: AbortSignal, update: (value: string) => void) {
+  signal.throwIfAborted()
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const chars = Array.from(text)
+  const step = Math.max(12, Math.ceil(chars.length / 28))
+  for (let i = step; i < chars.length; i += step) {
+    update(chars.slice(0, i).join(''))
+    await new Promise(resolve => setTimeout(resolve, 28))
+    signal.throwIfAborted()
+  }
+}
+
+function Answer({ text }: { text: string }) {
+  return <Suspense fallback={<div className="nv-ai-text">{text}</div>}>
+    <Markdown text={text} />
+  </Suspense>
+}
 
 type Props = {
   metricsPayload: MetricsPayload
@@ -238,31 +259,25 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
       return checkHealth(matchMachine(text, choices), text)
     }
     const guidance = nanoGuide(text, metricsPayload, fleetError ? undefined : fleet?.machines, target)
-    if (guidance) {
-      setPrompt('')
-      setMessages(prev => [...prev, { role: 'user', text, machineId: target, local: true },
-        { role: 'assistant', text: guidance, machineId: target, machineName: machine?.label, model: 'NanoVercel · Built-in', local: true }])
-      return
-    }
-    if (parsed.tasks.length === 1 && parsed.tasks[0] === 'health' && !diagnose(text)) {
+    if (!guidance && parsed.tasks.length === 1 && parsed.tasks[0] === 'health' && !diagnose(text)) {
       setPrompt('')
       setMessages(prev => [...prev, { role: 'user', text }])
       return askHealth()
     }
-    if (target && !machine) return message.warning('Select an available machine.')
-    setMessages(prev => [...prev, { role: 'user', text, machineId: target }])
+    if (!guidance && target && !machine) return message.warning('Select an available machine.')
+    setMessages(prev => [...prev, { role: 'user', text, machineId: target, local: !!guidance }])
     setPrompt('')
     const issue = diagnose(text)
-    if (issue && !config.keySet) {
+    if (!guidance && issue && !config.keySet) {
       reply(issue.text, [{ action: issue.task, label: taskLabel(issue.task as Task) }])
       return
     }
-    if (!issue && parsed.tasks.length) {
+    if (!guidance && !issue && parsed.tasks.length) {
       reply('Choose a task to review its target and changes before running it.',
         parsed.tasks.map(task => ({ action: task, repoUrl: parsed.repo, label: taskLabel(task) })))
       return
     }
-    if (!config.keySet) {
+    if (!guidance && !config.keySet) {
       reply('I don’t have a built-in answer for that yet. Try “What is NanoVercel?”, “Show my projects” or “How do I deploy?”. For open-ended questions, connect a provider in AI settings.')
       return
     }
@@ -270,6 +285,12 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
     request.current = controller
     setLoading(true)
     try {
+      if (guidance) {
+        await reveal(guidance, controller.signal, setPartial)
+        setMessages(prev => [...prev, { role: 'assistant', text: guidance, machineId: target,
+          machineName: machine?.label, model: 'NanoVercel · Built-in', local: true }])
+        return
+      }
       const res = await fetch('/api/ai/chat', { method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: text, machineId: target,
           history: messages.filter(m => !m.local && !m.healthStep && m.machineId === target).slice(-6).map(m => ({ role: m.role, content: scrubLog(m.text.slice(0, 3000)) })),
@@ -281,6 +302,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
       }
       const data = await res.json()
       if (!res.ok) throw Error(data.error || 'AI request failed')
+      await reveal(data.answer || '', controller.signal, setPartial)
       reply(data.answer || '', data.actions, data.model)
     } catch (e) {
       if (!controller.signal.aborted) reply(e instanceof Error ? e.message : 'Could not reach the AI provider.')
@@ -357,7 +379,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
               }} />
             </div>}
             {m.machineName && <small>{m.machineName}</small>}
-            <div className="nv-ai-text">{m.text}</div>
+            {m.role === 'assistant' && !m.healthStep ? <Answer text={m.text} /> : <div className="nv-ai-text">{m.text}</div>}
             {m.reasoningTokens != null && <small>Reasoning tokens: {m.reasoningTokens}</small>}
             {choosingHealth && i === messages.length - 1 && <div className="nv-health-options">
               {fleetError ? <Button onClick={reload}>Retry loading machines</Button> :
@@ -373,7 +395,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
               {a.label || a.action}
             </Button>)}
           </article>)}
-          {partial ? <article className="nv-ai-message nv-ai-text">{partial}</article> :
+          {partial ? <article className="nv-ai-message nv-ai-assistant" aria-busy="true"><Answer text={partial} /></article> :
             loading && <div className="nv-ai-dots" role="status" aria-label="Thinking" ref={thinking}><i/><i/><i/></div>}
         </div>
         <footer>

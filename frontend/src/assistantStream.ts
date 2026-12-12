@@ -32,7 +32,9 @@ export async function readAssistantStream(response: Response, update: (s: string
       if (event.error) throw Error(event.error)
       if (event.delta) {
         text += event.delta
-        update(text.replace(/(?:^|\n)NV_TASK:.*$/, ''))
+        const tail = text.slice(text.lastIndexOf('\n') + 1)
+        update(('NV_TASK:'.startsWith(tail) || tail.startsWith('NV_TASK:'))
+          ? text.slice(0, text.length - tail.length) : text)
       }
       if (event.done) {
         const task = text.match(/(?:^|\n)NV_TASK:\s*(\w+)\s*$/)?.[1]

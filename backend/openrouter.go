@@ -129,8 +129,10 @@ func relayRouter(in io.Reader, send func(any) error) error {
 	return io.ErrUnexpectedEOF
 }
 
+const markdownGuidance = " Format the answer in Markdown. Lead with the result. For complex questions use short headings, numbered steps, and compact comparison tables where helpful. Put commands in fenced code blocks with a language tag and use inline code for paths or identifiers. Keep simple answers brief. Avoid raw HTML."
+
 func streamOpenRouter(w http.ResponseWriter, r *http.Request, key, model, prompt, summary string, hist []ChatMessage) {
-	msgs := []ChatMessage{{Role: "system", Content: routerInstructions}}
+	msgs := []ChatMessage{{Role: "system", Content: routerInstructions + markdownGuidance}}
 	for _, m := range hist {
 		if (m.Role == "user" || m.Role == "assistant") && m.Content != "" {
 			msgs = append(msgs, m)
