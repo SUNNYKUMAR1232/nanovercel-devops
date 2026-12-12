@@ -210,12 +210,17 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 				link = githubLink{}
 			}
 			link.AutoWebhook = false
+			link.RepositoryID = 0
+			link.RepositoryOnly = false
+			link.Login = ""
 			err = saveGithubLinkLocked(c, link, "")
 		} else if body.Token != "" {
 			if body.AutoWebhook != nil {
 				link.AutoWebhook = *body.AutoWebhook
 			}
 			link.Login = ""
+			link.RepositoryID = 0
+			link.RepositoryOnly = true
 			err = saveGithubLinkLocked(c, link, body.Token)
 		} else if body.AutoWebhook != nil && len(link.Encrypted) > 0 {
 			old := link
@@ -240,7 +245,11 @@ func handleGitHubConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link, tok := githubConnection(c)
-	writeJSON(w, 200, map[string]any{"github": GitHubConfig{TokenSet: tok != "", AutoWebhook: link.AutoWebhook}, "oauthEnabled": githubLoginEnabled(), "login": link.Login, "ok": true})
+	profileLogin := link.Login
+	if link.RepositoryOnly && link.RepositoryID != link.Subject {
+		profileLogin = ""
+	}
+	writeJSON(w, 200, map[string]any{"github": GitHubConfig{TokenSet: tok != "", AutoWebhook: link.AutoWebhook}, "oauthEnabled": githubLoginEnabled(), "login": link.Login, "profileLogin": profileLogin, "ok": true})
 }
 
 func handleGitHubRepos(w http.ResponseWriter, r *http.Request) {

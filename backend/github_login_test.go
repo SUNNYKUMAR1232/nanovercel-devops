@@ -111,6 +111,86 @@ func TestGitHubLogin(t *testing.T) {
 	}
 }
 
+func TestGitHubDeployReconnect(t *testing.T) {
+	old, file, client := appState, stateFile, githubLoginClient
+	defer func() { appState, stateFile, githubLoginClient = old, file, client }()
+	stateFile = t.TempDir() + "/state.json"
+	appState = State{}
+	t.Setenv("GITHUB_CLIENT_ID", "test")
+	t.Setenv("GITHUB_CLIENT_SECRET", "test")
+	t.Setenv("NANOVERCEL_GITHUB_USER_ID", "42")
+	admin, err := githubAccount(42, "demo", "test-old", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ response, dest string }{
+		{`{"error":"bad_verification_code"}`, "/?login=failed&reason=expired"},
+		{`{"error":"incorrect_client_credentials"}`, "/?login=failed&reason=configuration"},
+		{`{"access_token":"test-new","scope":"read:user"}`, "/?login=failed&reason=scope"},
+		{`{"access_token":"test-new","scope":"repo"}`, "/?deploy=1#/projects"},
+	} {
+		githubLoginClient = &http.Client{Transport: loginTransport(func(r *http.Request) (*http.Response, error) {
+			body := tc.response
+			if r.Method == "GET" {
+				body = `{"id":42,"login":"demo"}`
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		session := &http.Cookie{Name: "nv_session", Value: signTenantSession(admin)}
+		start := httptest.NewRequest("GET", "/api/auth/github?link=1&return=deploy", nil)
+		start.AddCookie(session)
+		w := httptest.NewRecorder()
+		handleGitHubOAuthStart(w, start)
+		redirect, err := w.Result().Location()
+		if err != nil {
+			t.Fatal(err)
+		}
+		callback := httptest.NewRequest("GET", "/api/auth/github/callback?code=test&state="+redirect.Query().Get("state"), nil)
+		callback.AddCookie(session)
+		callback.AddCookie(w.Result().Cookies()[0])
+		w = httptest.NewRecorder()
+		handleGitHubOAuthCallback(w, callback)
+		if got := w.Header().Get("Location"); got != tc.dest {
+			t.Fatalf("expected %s, got %s", tc.dest, got)
+		}
+	}
+}
+
+func TestRepositoryAccessSeparateFromAdminSignIn(t *testing.T) {
+	old, file := appState, stateFile
+	defer func() { appState, stateFile = old, file }()
+	stateFile = t.TempDir() + "/state.json"
+	appState = State{}
+	t.Setenv("NANOVERCEL_ALLOW_REGISTRATION", "false")
+	t.Setenv("NANOVERCEL_GITHUB_USER_ID", "42")
+	admin, err := githubAccount(42, "owner", "original", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := SessionClaims{TenantID: "primary", UserID: "member", Role: "member"}
+	if got, err := githubAccount(42, "owner", "personal-grant", &user); err != nil || githubKey(got) != githubKey(user) || got.Role != user.Role {
+		t.Fatal("connecting the pinned ID changed the workspace or role", err)
+	}
+	if appState.GitHubLinks[githubKey(user)].Subject != 0 {
+		t.Fatal("repository link created a sign-in identity")
+	}
+	if _, err := githubAccount(99, "repositories", "admin-grant", &admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := githubAccount(99, "repositories", "other", nil); err == nil {
+		t.Fatal("repository authorization granted dashboard sign-in")
+	}
+	if got, err := githubAccount(42, "owner", "login", nil); err != nil || githubKey(got) != githubKey(admin) {
+		t.Fatal("administrator sign-in changed", err)
+	}
+	if _, tok := githubConnection(admin); tok != "admin-grant" {
+		t.Fatal("admin sign-in replaced the selected repository account")
+	}
+	if _, tok := githubConnection(user); tok != "personal-grant" {
+		t.Fatal("workspace connection changed")
+	}
+}
+
 func TestGithubWorkspaceIsolation(t *testing.T) {
 	oldState, oldFile := appState, stateFile
 	defer func() { appState, stateFile = oldState, oldFile }()
@@ -126,15 +206,21 @@ func TestGithubWorkspaceIsolation(t *testing.T) {
 	if err != nil || a.TenantID == b.TenantID {
 		t.Fatal("expected separate workspaces", err)
 	}
-	if _, err := githubAccount(101, "alice", "overwrite", &b); err == nil {
-		t.Fatal("duplicate account link accepted")
+	if _, err := githubAccount(101, "alice", "separate-grant", &b); err != nil {
+		t.Fatal(err)
+	}
+	if appState.GitHubLinks[githubKey(b)].Subject != 102 {
+		t.Fatal("repository connection changed the dashboard identity")
+	}
+	if _, token := githubConnection(a); token != "first" {
+		t.Fatal("connecting in another workspace overwrote the original connection")
 	}
 	t.Setenv("NANOVERCEL_ALLOW_REGISTRATION", "false")
 	again, err := githubAccount(101, "renamed", "new", nil)
 	if err != nil || githubKey(a) != githubKey(again) {
 		t.Fatal("returning user lost workspace", err)
 	}
-	for _, tc := range []struct{ user, tenant, want string }{{a.UserID, a.TenantID, "new"}, {b.UserID, b.TenantID, "second"}, {a.UserID, b.TenantID, ""}} {
+	for _, tc := range []struct{ user, tenant, want string }{{a.UserID, a.TenantID, "new"}, {b.UserID, b.TenantID, "separate-grant"}, {a.UserID, b.TenantID, ""}} {
 		if _, got := projectGithub(Project{OwnerUserID: tc.user, TenantID: tc.tenant}); got != tc.want {
 			t.Fatal("incorrect project credential")
 		}

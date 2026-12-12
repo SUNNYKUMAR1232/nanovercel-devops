@@ -26,6 +26,22 @@ sudo env NANOVERCEL_REPO="$PWD" bash ./install.sh
 
 The internal clone uses committed files only. The installer prints an administrator password and, if available, an HTTPS tunnel URL ending in `/_deploy/`. Store the password privately. Avoid sharing installer output or the systemd unit, which contains the password.
 
+## Find the administrator password
+
+On the control plane, open a private SSH terminal as the server administrator.
+For a standard installation, run this command to display only the password
+written by the installer. The default username is `admin`.
+
+```bash
+sudo sed -n 's/^Environment=NANOVERCEL_PASSWORD=//p' /etc/systemd/system/nanovercel.service
+```
+
+Keep the output private. Avoid screen sharing, screenshots and chat while it
+is visible. A systemd override can replace the installer's password. If the
+command shows nothing or the password no longer works, check the deployment's
+password manager or have the server administrator reset it. This command does
+not recover workspace user passwords or GitHub credentials.
+
 ## Verify the installation
 
 ```bash

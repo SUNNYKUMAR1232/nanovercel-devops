@@ -6,6 +6,22 @@ Keep registration closed while you configure the administrator account. Use a se
 
 ## Dashboard sign-in
 
+For the built-in administrator, see [Find the administrator password](server.md#find-the-administrator-password).
+
+### Connect repositories to your primary workspace
+
+1. Sign in to NanoVercel and check the workspace in the profile menu.
+2. Open **Deploy project → Connect GitHub** or **Settings → GitHub**.
+3. Authorize the GitHub account that owns the repositories. Return to the same browser tab.
+
+The repository connection belongs to the current NanoVercel user in this workspace.
+It can use a different GitHub account from the one used for dashboard sign-in.
+Connecting a repository account does not grant administrator access, move
+projects, or change who can sign in. Reconnecting replaces this user's
+repository connection for the workspace, including for existing projects.
+
+### Configure sign-in
+
 Set the environment variables on the Go server and restart it. Existing tenant users can enter their email and password. Sign out from the dashboard toolbar. Sessions expire after seven days. Use HTTPS outside localhost.
 
 For GitHub sign-in, create a dedicated GitHub OAuth app. Set the homepage to the dashboard origin and the callback to that origin followed by `/api/auth/github/callback`. For local development use `http://localhost:9090/api/auth/github/callback` and open the dashboard using the same hostname.

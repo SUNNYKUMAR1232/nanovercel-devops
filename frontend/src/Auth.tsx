@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import { Alert, Button, Checkbox, ConfigProvider, Divider, Form, Input, theme } from 'antd'
 import { ArrowRightOutlined, GithubOutlined, LockOutlined, MailOutlined, MoonOutlined, SunOutlined, UserOutlined } from '@ant-design/icons'
 import App from './App'
+import { githubAuthError } from './githubAuthError'
 import './auth.css'
 
 type Session = { user?: { userId: string; tenantId: string; role: string; email: string }; workspaceName?: string; authenticated: boolean; githubEnabled: boolean; registrationEnabled: boolean }
@@ -28,8 +29,7 @@ export default function Auth() {
   const [signup, setSignup] = useState(false)
   const [githubHelp, setGithubHelp] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(new URLSearchParams(location.search).get('login') === 'failed'
-    ? 'GitHub sign-in failed. Check your account and try again.' : '')
+  const [error, setError] = useState(() => githubAuthError(new URLSearchParams(location.search)))
 
   useEffect(() => {
     const controller = new AbortController()
