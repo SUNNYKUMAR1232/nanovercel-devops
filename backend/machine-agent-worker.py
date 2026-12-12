@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import shlex
 import shutil
@@ -11,6 +13,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -24,7 +27,11 @@ SYSTEMD_UNIT_ROOT = "/etc/systemd/system"
 AGENT_USER = "nanovercel-agent"
 TLS_CONTEXT = ssl.create_default_context()
 TLS_CONTEXT.minimum_version = ssl.TLSVersion.TLSv1_2
-active_job = ""
+NODE_STACKS = ('node', 'nextjs-standalone', 'frontend-static', 'custom')
+active_jobs = {}
+package_lock = threading.Lock()
+proxy_lock = threading.Lock()
+slot_available = threading.Event()
 active_job_lock = threading.Lock()
 stop_event = threading.Event()
 
@@ -128,8 +135,10 @@ def heartbeat_loop():
         try:
             ip = public_ip()
             with active_job_lock:
-                job_id = active_job
-            payload = {"publicIp": ip, "jobId": job_id}
+                job_ids = list(active_jobs)
+            payload = {"publicIp": ip, "jobIds": job_ids}
+            if len(job_ids) == 1:
+                payload["jobId"] = job_ids[0]
             payload.update(collect_host_metrics())
             try:
                 services = collect_services()
@@ -201,6 +210,11 @@ def render_caddy_config(config):
 
 
 def sync_machine_config():
+    with proxy_lock:
+        apply_machine_config()
+
+
+def apply_machine_config():
     config = api_post("/api/machines/config", {})
     text = render_caddy_config(config)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -276,6 +290,94 @@ def report(deployment_id, stage, log="", status="", commit=""):
         print("Could not report deployment progress: {}".format(error), file=sys.stderr, flush=True)
 
 
+def counters(path):
+    try:
+        return {p[0].rstrip(":"): int(p[1]) for line in Path(path).read_text().splitlines()
+                if len(p := line.split()) >= 2 and p[1].isdigit()}
+    except OSError:
+        return {}
+
+
+def build_memory():
+    """Available MiB, respecting systemd and parent cgroup v2 memory limits."""
+    info = counters("/proc/meminfo")
+    available = info.get("MemAvailable", info.get("MemFree"))
+    if available is None:
+        return None
+    available //= 1024
+    try:
+        group = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                     if line.startswith("0::/"))
+        root = Path("/sys/fs/cgroup")
+        current = root / group.lstrip("/")
+        while current != root and ".." not in current.parts:
+            maximum = (current / "memory.max").read_text().strip()
+            if maximum != "max":
+                used = int((current / "memory.current").read_text())
+                available = min(available, max(0, int(maximum) - used) // 1024**2)
+            current = current.parent
+    except (OSError, ValueError, StopIteration):
+        pass
+    return available
+
+
+def memory_slots(limit):
+    available = build_memory()
+    if available is None:
+        return limit
+    # Reserve 512 MiB for services and allow 1.5 GiB per build. Never count swap as RAM.
+    return max(1, min(limit, (available - 512) // 1536))
+
+
+def tune_build(stack, env, available):
+    if available is None or available >= 3584:
+        return []
+    defaults = {"MALLOC_ARENA_MAX": "2"}
+    if stack in NODE_STACKS:
+        defaults.update(CIRCLE_NODE_TOTAL="1", RAYON_NUM_THREADS="1",
+                        npm_config_maxsockets="4", npm_config_jobs="1")
+    elif stack == "go":
+        defaults["GOMAXPROCS"] = "1"
+    applied = []
+    for key, value in defaults.items():
+        if key not in env and key.upper() not in env:
+            env[key] = value
+            applied.append(key)
+    return applied
+
+
+def prepare_swap():
+    info = counters("/proc/meminfo")
+    if (not 0 < info.get("MemTotal", 0) <= 2 * 1024**2 or info.get("SwapTotal")
+            or os.getenv("NANOVERCEL_AUTO_SWAP", "1") == "0"):
+        return
+    # Reactivate on worker startup instead of modifying the host's fstab.
+    path = Path("/nanovercel.swap")
+    created = False
+    try:
+        if not path.exists():
+            if shutil.disk_usage("/").free < 4 * 1024**3:
+                raise RuntimeError("need 4 GiB free to reserve 2 GiB swap")
+            with tempfile.NamedTemporaryFile(dir="/", delete=False) as tmp:
+                temp = Path(tmp.name)
+                try:
+                    subprocess.run(["dd", "if=/dev/zero", "bs=1M", "count=2048", "status=none"],
+                                   stdout=tmp, check=True, timeout=300)
+                    subprocess.run(["mkswap", str(temp)], check=True)
+                    os.link(temp, path)
+                    created = True
+                finally:
+                    temp.unlink()
+        if path.is_symlink() or not path.is_file() or path.stat().st_uid or path.stat().st_mode & 0o077:
+            raise RuntimeError("unexpected swap file owner, type or permissions")
+        subprocess.run(["swapon", str(path)], check=True)
+        print("Activated NanoVercel swap at {}".format(path), flush=True)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        if created:
+            path.unlink(missing_ok=True)
+        print("Automatic swap unavailable: {}".format(exc), file=sys.stderr, flush=True)
+
+
 def run_as_agent(command, cwd, env=None, capture=True):
     return subprocess.Popen(
         ["runuser", "-u", AGENT_USER, "--", "/bin/bash", "-lc", command],
@@ -292,10 +394,14 @@ def stream_command(command, cwd, env, deployment_id, stage, display=None, secret
     shown_command = display or command
     print("$ " + shown_command, flush=True)
     report(deployment_id, stage, "$ " + shown_command + "\n")
+    before = counters("/proc/vmstat").get("oom_kill")
+    killed = heap = False
     process = run_as_agent(command, cwd, env)
     output = []
     for line in process.stdout:
         clean = line.rstrip("\r\n")
+        killed |= bool(re.search(r"\b(Killed|SIGKILL)\b", clean))
+        heap |= "heap out of memory" in clean.lower()
         if secret:
             clean = clean.replace(secret, "<repository>")
         print(clean, flush=True)
@@ -307,6 +413,13 @@ def stream_command(command, cwd, env, deployment_id, stage, display=None, secret
     if output:
         report(deployment_id, stage, "\n".join(output) + "\n")
     if result != 0:
+        if stage == "build":
+            if heap:
+                raise RuntimeError("Node.js heap exhausted. Check available RAM and NODE_OPTIONS heap limits.")
+            if killed or result in (137, -9):
+                oom = before is not None and counters("/proc/vmstat").get("oom_kill", 0) > before
+                reason = "Linux recorded an OOM kill on this host during the build" if oom else "cause unconfirmed"
+                raise RuntimeError("Build killed (exit {}, {}). Check kernel logs, RAM, swap and service memory limits.".format(result, reason))
         raise RuntimeError("command failed with exit code {}".format(result))
 
 
@@ -341,7 +454,8 @@ def pwd_gid():
 
 def ensure_runtime(stack, deployment_id, build_command):
     packages = {"curl", "caddy"}
-    if stack in ("nextjs-standalone", "frontend-static", "node", "custom"):
+    if stack in NODE_STACKS:
+        packages.update(("node-semver", "xz-utils"))
         if not shutil.which("node") or not shutil.which("npm"):
             packages.update(("nodejs", "npm"))
     if stack == "python":
@@ -417,7 +531,89 @@ def git_checkout(project, app_dir, deployment_id, target_commit):
     return result.stdout.strip()
 
 
-def write_service(project, app_dir, work_dir, deployment_id):
+# Resolve npm ranges with Debian's node-semver, under the unprivileged agent account.
+NODE_SETUP = r"""
+const fs = require('fs'), semver = require('semver')
+const run = (cmd, args, cwd) => require('child_process').execFileSync(cmd, args,
+  {cwd, encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024})
+const cache = '/home/nanovercel-agent/.cache/nanovercel-node'
+const dirs = [...new Set(process.argv.slice(1))]
+let range = '', pin = '', found = false
+for (const dir of dirs) {
+  if (!range && fs.existsSync(dir+'/package.json')) {
+    found = true
+    range = JSON.parse(fs.readFileSync(dir+'/package.json','utf8')).engines?.node || ''
+  }
+  for (const file of ['.nvmrc','.node-version']) {
+    if (pin) break
+    if (!fs.existsSync(dir+'/'+file)) continue
+    const value = fs.readFileSync(dir+'/'+file,'utf8').trim()
+    if (value && semver.validRange(value)) {
+      pin = value
+      break
+    }
+  }
+  if (range && pin) break
+}
+if (!found && !pin) process.exit(0)
+range ||= pin || '>=22'
+if (!semver.validRange(range)) throw Error('Invalid engines.node range')
+const matches = v => semver.satisfies(v,range) && (!pin || semver.satisfies(v,pin))
+fs.mkdirSync(cache, {recursive:true})
+let version = semver.maxSatisfying(fs.readdirSync(cache).filter(v =>
+  semver.valid(v) && matches(v) && fs.existsSync(cache+'/'+v+'/bin/npm')), range)
+if (!version && matches(process.version)) {
+  console.log(process.versions.node+' system')
+  process.exit(0)
+}
+if (!version) {
+  const arch = 'linux-'+process.arch
+  const curl = ['-4fsS','--proto','=https','--retry','2','--max-time','60']
+  const base = 'https://nodejs.org/dist/'
+  const releases = JSON.parse(run('curl',[...curl,base+'index.json']))
+    .filter(r=>r.files.includes(arch) && matches(r.version))
+  const selected = releases.find(r=>r.lts) || releases[0]
+  if (!selected) throw Error('No Linux Node.js release matches '+range+' '+pin)
+  version = semver.clean(selected.version)
+  const tmp = fs.mkdtempSync(cache+'/download-')
+  try {
+    const url = base+'v'+version+'/'
+    const file = 'node-v'+version+'-'+arch+'.tar.xz'
+    const line = run('curl',[...curl,url+'SHASUMS256.txt']).split('\n').find(s=>s.endsWith('  '+file))
+    if (!line) throw Error('Missing Node.js release checksum')
+    fs.writeFileSync(tmp+'/checksum',line+'\n')
+    run('curl',[...curl,url+file,'-o',file],tmp)
+    run('sha256sum',['-c','checksum'],tmp)
+    fs.mkdirSync(tmp+'/runtime')
+    run('tar',['-xJf',file,'--strip-components=1','-C','runtime'],tmp)
+    fs.renameSync(tmp+'/runtime',cache+'/'+version)
+  } finally { fs.rmSync(tmp,{recursive:true,force:true}) }
+}
+console.log(version+' cached')
+"""
+
+
+def node_prefix(work_dir, app_dir, deployment_id):
+    result = subprocess.run(
+        ["runuser", "-u", AGENT_USER, "--", "node", "-e", NODE_SETUP, work_dir, app_dir],
+        cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "NODE_PATH": "/usr/share/nodejs"}, capture_output=True,
+        text=True, timeout=320)
+    if result.returncode:
+        error = next((line for line in result.stderr.splitlines() if line.startswith("Error:")), "check Node.js, semver and connectivity to nodejs.org")
+        raise RuntimeError("Node.js setup failed: " + error[:240])
+    if not result.stdout.strip():
+        return ""
+    match = re.fullmatch(r"(\d+\.\d+\.\d+) (system|cached)", result.stdout.strip())
+    if not match:
+        raise RuntimeError("Invalid Node.js resolver response")
+    version, source = match.groups()
+    report(deployment_id, "build", "Using Node.js {} ({}).\n".format(version, source))
+    if source == "system":
+        return ""
+    return 'export PATH="/home/nanovercel-agent/.cache/nanovercel-node/{}/bin:$PATH"; '.format(version)
+
+
+def write_service(project, app_dir, work_dir, deployment_id, prefix=""):
     project_id = project["id"]
     service_name = "nv-" + project_id
     stack = project.get("stack") or ""
@@ -451,7 +647,7 @@ def write_service(project, app_dir, work_dir, deployment_id):
         "exec /bin/bash -lc {command}\n"
     ).format(
         envfile=shlex.quote(os.path.join(app_dir, ".env.sh")),
-        command=shlex.quote(start_command),
+        command=shlex.quote(prefix + start_command),
     )
     with open(wrapper, "w", encoding="utf-8") as output:
         output.write(script)
@@ -571,7 +767,8 @@ def run_job(job):
         report(deployment_id, "git", "=== Preparing deployment on selected machine ===\n")
         # Git must be available on a fresh worker before the first checkout.
         stack = project.get("stack") or "node"
-        ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
+        with package_lock:
+            ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
         if not shutil.which("git"):
             raise RuntimeError("Git is missing from the worker PATH after dependency setup")
         commit = git_checkout(project, app_dir, deployment_id, job.get("targetCommit") or "")
@@ -584,6 +781,10 @@ def run_job(job):
         if not os.path.isdir(work_dir):
             raise ValueError("repository root directory does not exist")
         os.chown(work_dir, pwd_uid(), pwd_gid())
+        prefix = ""
+        if stack in NODE_STACKS:
+            with package_lock:
+                prefix = node_prefix(work_dir, app_dir, deployment_id)
         env = os.environ.copy()
         env.update({str(key): str(value) for key, value in (project.get("envVars") or {}).items()})
         build_command = (project.get("buildCmd") or "").strip()
@@ -593,10 +794,18 @@ def run_job(job):
         )
         if build_command:
             report(deployment_id, "build", "=== Building project ===\n", commit=commit)
-            stream_command(build_command, work_dir, env, deployment_id, "build")
+            available = build_memory()
+            applied = tune_build(stack, env, available)
+            if available is not None:
+                swap = counters("/proc/meminfo").get("SwapFree", 0) // 1024
+                message = "Available build memory: {} MiB; free swap: {} MiB.\n".format(available, swap)
+                if applied:
+                    message += "Low-memory build defaults: {}.\n".format(", ".join(applied))
+                report(deployment_id, "build", message)
+            stream_command(prefix + build_command, work_dir, env, deployment_id, "build", display=build_command)
         report(deployment_id, "systemd", "=== Starting project ===\n", commit=commit)
         allow_project_port(int(project.get("port") or 0))
-        write_service(project, app_dir, work_dir, deployment_id)
+        write_service(project, app_dir, work_dir, deployment_id, prefix)
         verify_project_health(project)
         try:
             sync_machine_config()
@@ -687,32 +896,63 @@ def terminal_loop():
             stop_event.wait(2 if isinstance(error, ConnectionError) else 10)
 
 
+def execute_claim(job):
+    try:
+        run_job(job)
+    finally:
+        with active_job_lock:
+            active_jobs.pop(job["deploymentId"], None)
+        slot_available.set()
+
+
+def fill_slots(pool, limit):
+    while not stop_event.is_set():
+        with active_job_lock:
+            busy = [project for project, _ in active_jobs.values()]
+            serial = any(not parallel for _, parallel in active_jobs.values())
+        if serial or len(busy) >= memory_slots(limit):
+            return
+        response = api_post("/api/machines/jobs/claim", {"busyProjects": busy})
+        job = response.get("job")
+        if not job:
+            return
+        project_id = job["project"]["id"]
+        with active_job_lock:
+            if project_id in busy:
+                raise RuntimeError("Duplicate project lease")
+            active_jobs[job["deploymentId"]] = (project_id, response.get("parallel"))
+        pool.submit(execute_claim, job)
+        if not response.get("parallel"):
+            return
+
+
 def main():
-    global active_job
+    prepare_swap()
+    try:
+        limit = max(1, min(8, int(os.getenv("NANOVERCEL_AGENT_CONCURRENCY", "2"))))
+    except ValueError:
+        print("Invalid NANOVERCEL_AGENT_CONCURRENCY, using one slot", file=sys.stderr, flush=True)
+        limit = 1
     threading.Thread(target=heartbeat_loop, daemon=True).start()
     threading.Thread(target=terminal_loop, daemon=True).start()
-    print("NanoVercel machine deployment agent started.", flush=True)
-    while not stop_event.is_set():
-        try:
-            sync_machine_config()
-        except Exception as error:
-            print("Could not synchronize machine domains: {}".format(error), file=sys.stderr, flush=True)
-        try:
-            response = api_post("/api/machines/jobs/claim", {})
-            job = response.get("job")
-            if job:
-                with active_job_lock:
-                    active_job = job.get("deploymentId", "")
-                run_job(job)
-                with active_job_lock:
-                    active_job = ""
-        except Exception as error:
-            print("Machine job poll failed: {}".format(error), file=sys.stderr, flush=True)
-        stop_event.wait(10)
+    print("NanoVercel agent started with {} deployment slots".format(limit), flush=True)
+    with ThreadPoolExecutor(max_workers=limit) as pool:
+        while not stop_event.is_set():
+            slot_available.clear()
+            try:
+                fill_slots(pool, limit)
+            except Exception as error:
+                print("Machine job poll failed: {}".format(error), file=sys.stderr, flush=True)
+            try:
+                sync_machine_config()
+            except Exception as error:
+                print("Could not synchronize machine domains: {}".format(error), file=sys.stderr, flush=True)
+            slot_available.wait(10)
 
 
 def stop_agent(_signum, _frame):
     stop_event.set()
+    slot_available.set()
 
 
 if __name__ == "__main__":
