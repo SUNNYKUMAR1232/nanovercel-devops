@@ -595,7 +595,7 @@ console.log(version+' cached')
 
 def node_prefix(work_dir, app_dir, deployment_id):
     result = subprocess.run(
-        ["runuser", "-u", AGENT_USER, "--", "node", "-e", NODE_SETUP, work_dir, app_dir],
+        [shutil.which("runuser") or "/usr/sbin/runuser", "-u", AGENT_USER, "--", "node", "-e", NODE_SETUP, work_dir, app_dir],
         cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "NODE_PATH": "/usr/share/nodejs"}, capture_output=True,
         text=True, timeout=320)
     if result.returncode:

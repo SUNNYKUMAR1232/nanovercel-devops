@@ -39,6 +39,12 @@ class WorkerResources(unittest.TestCase):
         self.assertEqual(tune("node", {}, 4096), [])
         self.assertIn("GOMAXPROCS", tune("go", {}, 768))
 
+    def test_node_setup_resolves_runuser_before_restricting_path(self):
+        with patch("shutil.which", return_value="/usr/sbin/runuser"), \
+                patch("subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
+            self.worker["node_prefix"]("/app", "/app", "test")
+            self.assertEqual(run.call_args.args[0][0], "/usr/sbin/runuser")
+
     def test_swap_guards(self):
         with patch("subprocess.run") as run, patch("shutil.disk_usage") as disk, patch.object(Path, "exists", return_value=False):
             disk.return_value.free = 1024**3
