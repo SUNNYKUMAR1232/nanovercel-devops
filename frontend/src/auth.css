@@ -79,6 +79,47 @@
 .access .ant-form-item-label > label { height: auto !important; font-weight: 500 }
 .access .ant-input::placeholder { color: var(--muted); opacity: .9 }
 .access .ant-alert { margin-bottom: 16px }
+.access-notice {
+  --signal: #ff969e;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 14px 8px 14px 14px;
+  border: 1px solid color-mix(in srgb, var(--signal) 30%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--signal) 7%, var(--panel));
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.access-notice[data-waiting=true] { --signal: #ffce80; grid-template-columns: 32px 1fr }
+[data-theme=light] .access-notice { --signal: #b72340 }
+[data-theme=light] .access-notice[data-waiting=true] { --signal: #905009 }
+.access-notice-icon, .access-notice button { display: grid; place-items: center; border-radius: 9px }
+.access-notice-icon { height: 32px; color: var(--signal); background: color-mix(in srgb, var(--signal) 13%, transparent); font-size: 17px }
+.access-notice strong { display: block; font-size: 15px; color: var(--signal); margin-bottom: 3px }
+.access-notice button { width: 28px; height: 28px; background: none; border: none; color: inherit; cursor: pointer }
+.access-notice button:hover { background: #9296ab22 }
+.access-notice button:focus-visible { outline: 2px solid var(--accent) }
+.access-count {
+  display: inline-block;
+  margin-top: 9px;
+  padding: 3px 9px;
+  background: color-mix(in srgb, var(--signal) 11%, transparent);
+  border-radius: 12px;
+  color: var(--signal);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.access .access-submit.ant-btn:disabled { background: var(--line); color: var(--muted); box-shadow: none }
+@media (max-width: 380px) {
+  .access-notice { padding: 12px 6px 12px 12px; gap: 6px; grid-template-columns: minmax(0, 1fr) 28px }
+  .access-notice:not([data-waiting=true]) .access-notice-icon { display: none }
+}
 .access .ant-btn { font-weight: 600 }
 .access .access-submit.ant-btn { background: #604de4; color: white; box-shadow: none }
 .access .access-submit.ant-btn:hover { background: #5140cc }
