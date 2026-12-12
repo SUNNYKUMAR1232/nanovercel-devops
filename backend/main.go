@@ -447,6 +447,7 @@ func main() {
 	mux.HandleFunc("GET /api/machines/services", requireAuth(handleMachineServices))
 	mux.HandleFunc("/api/machines/settings", handleMachineSettings)
 	mux.HandleFunc("/api/machines/heartbeat", handleMachineHeartbeat)
+	mux.HandleFunc("POST /api/machines/terminal", handleAgentTerminal)
 	mux.HandleFunc("/api/machines/config", handleMachineConfig)
 	mux.HandleFunc("/api/machines/jobs/claim", handleMachineJobClaim)
 	mux.HandleFunc("/api/machines/jobs/report", handleMachineJobReport)

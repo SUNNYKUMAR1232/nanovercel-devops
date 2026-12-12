@@ -36,7 +36,7 @@ export function TerminalConsole({source}: {source: ReturnType<typeof useFleet>})
     : !fleet ? '' : !machines.length ? 'Add a machine in Resources to use the terminal.'
     : !target ? 'Select a machine to start a session.'
     : target.status !== 'connected' ? 'This machine is ' + target.status + '. Waiting for an agent heartbeat.'
-    : !target.configured ? 'SSH is not configured. Ask the administrator to map this machine ID in NANOVERCEL_TERMINAL_SSH: ' + target.value : '';
+    : !target.configured ? 'Waiting for the terminal. If this persists, update the agent from Resources → Agent setup.' : '';
   return <section aria-label="Machine terminal" style={{background:token.colorBgContainer, color:token.colorText, border:'1px solid '+token.colorBorderSecondary,borderRadius:14,overflow:'hidden'}}>
     <div style={{display:'flex',alignItems:'center',gap:10,padding:12,background:token.colorFillQuaternary,borderBottom:'1px solid '+token.colorBorderSecondary}}>
       <CodeOutlined style={{fontSize:18,color:token.colorPrimary}}/>
@@ -241,7 +241,7 @@ function Session({machineId}:{machineId:string}) {
   </div>;
   return <>
     <div style={{display:'flex',alignItems:'center',gap:4,padding:'6px 12px'}}>
-      <span style={{marginRight:'auto',color:token.colorTextSecondary,fontSize:12}}>{status==='disconnected'?'Closed':running?'Running...':machineId==='__host__'?'Local shell':'SSH'}</span>
+      <span style={{marginRight:'auto',color:token.colorTextSecondary,fontSize:12}}>{status==='disconnected'?'Closed':running?'Running...':machineId==='__host__'?'Local shell':'Remote shell'}</span>
       <Button type="text" title="Search history (Ctrl+R)" aria-label="Search history" disabled={running || status==='disconnected'} icon={<SearchOutlined/>} onClick={()=>{setIsReverseSearch(!isReverseSearch);setSearchQuery('');setSelectedIdx(0)}}/>
       <Button type="text" title="Clear output" aria-label="Clear output" disabled={running} icon={<ClearOutlined/>} onClick={()=>setOutputLines([])}/>
       <Button type="text" title="Close session" aria-label="Close session" disabled={status==='disconnected'} icon={<DisconnectOutlined/>} onClick={()=>{request.current?.abort();setStatus('disconnected');setIsReverseSearch(false);setCommandInput('');setCwd('~');setHistoryList([]);setOutputLines([])}}/>

@@ -35,7 +35,7 @@ export function MachineReview({ plan, projects, close, report, troubleshoot }: {
   const machines = (fleet?.machines || []).filter(m => !deploy || !tenant || m.tenantId === tenant)
     .map(m => ({
       value: m.id, name: m.name, disabled: !deploy && (m.status !== 'connected' || !m.terminalConfigured),
-      label: m.name + ' · ' + (m.publicIp || m.id) + ' · ' + (!deploy && !m.terminalConfigured ? 'SSH required' : m.status),
+      label: m.name + ' · ' + (m.publicIp || m.id) + ' · ' + (!deploy && !m.terminalConfigured ? 'Terminal unavailable' : m.status),
     }))
   if (fleet?.includeHost && (!deploy || tenant === 'default')) machines.unshift({
     value: '__host__', name: 'control plane', disabled: !fleet.hostDeployable,
