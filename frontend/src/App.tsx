@@ -8,6 +8,7 @@ import { ProjectAlerts } from './components/ProjectAlerts';
 import { useFleet } from './useFleet';
 import { MachinesPage } from './components/MachinesPage';
 import { ConnectMachineModal } from './components/ConnectMachineModal';
+import { DeleteProject } from './components/DeleteProject';
 import './components/machines.css';
 import { controlPlane, projectList } from './projectList';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -466,14 +467,16 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         body: JSON.stringify({ projectId: id, action }),
       });
       if (res.ok) {
-        message.success(`Action "${action}" triggered`);
+        message.success(action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
         fetchDashboardData();
+        return true;
       } else {
         message.error(`Failed to ${action} project`);
       }
     } catch {
       message.error('Action request failed');
     }
+    return false;
   };
 
   const handleUpdateProject = async (id: string, settings: Record<string, unknown>): Promise<boolean> => {
@@ -782,17 +785,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                         <Button size="small" icon={<UndoOutlined />} onClick={() => handleProjectAction(record.id, 'restore')}>
                           Restore
                         </Button>
-                        <Popconfirm
-                          title={`Permanently delete ${record.name}?`}
-                          description="This will remove all project files, systemd service, and Caddy config from the VM."
-                          onConfirm={() => handleProjectAction(record.id, 'purge')}
-                          okText="Delete Permanently"
-                          okButtonProps={{ danger: true }}
-                        >
-                          <Button size="small" danger icon={<DeleteOutlined />}>
-                            Delete Permanently
-                          </Button>
-                        </Popconfirm>
+                        <DeleteProject project={record} onDelete={() => handleProjectAction(record.id, 'purge')} />
                       </Space>
                     ),
                   },
