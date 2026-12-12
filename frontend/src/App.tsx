@@ -30,6 +30,7 @@ import {
   LogoutOutlined,
   BarChartOutlined,
   DashboardOutlined,
+  ApartmentOutlined,
   ProjectOutlined,
   GlobalOutlined,
   DownOutlined,
@@ -583,7 +584,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
   };
   const themeLabel = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
   const profileName = githubLogin ? '@' + githubLogin : admin ? 'Administrator' : email || account;
-  const avatar = <Avatar size={32} className="nv-avatar" alt=""
+  const avatar = (size: number) => <Avatar size={size} className="nv-avatar" alt=""
     src={githubLogin ? `https://github.com/${encodeURIComponent(githubLogin)}.png?size=80` : undefined}>
     {(githubLogin || profileName).slice(0, 1).toUpperCase()}
   </Avatar>;
@@ -670,12 +671,23 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                 {isMobile ? 'Deploy' : 'Deploy project'}
               </Button>
               {!isMobile && <span className="nv-rule" />}
-              <Dropdown trigger={['click']} placement="bottomRight" menu={{
+              <Dropdown trigger={['click']} placement="bottomRight" classNames={{ root: 'nv-account-menu' }} menu={{
                 items: [
                   { type: 'group', label: <div className="nv-profile-info">
-                    <strong>{profileName}</strong>
-                    {email?.includes('@') && email !== profileName && <span>{email}</span>}
-                    <span>{[admin ? 'Administrator' : role, workspace].filter(Boolean).join(' · ')}</span>
+                    <div className="nv-account-identity">
+                      {avatar(44)}
+                      <div>
+                        <strong>{profileName}</strong>
+                        {email?.includes('@') && email !== profileName && <span>{email}</span>}
+                        {(admin || role) && <span className="nv-account-role">
+                          <SafetyCertificateOutlined />{admin ? 'Administrator' : role}
+                        </span>}
+                      </div>
+                    </div>
+                    {workspace && <div className="nv-account-workspace">
+                      <ApartmentOutlined />
+                      <div><span>Workspace</span><strong>{workspace}</strong></div>
+                    </div>}
                   </div>, children: [
                     { key: 'settings', icon: <SettingOutlined />, label: 'Settings', onClick: () => setActiveKey('settings') },
                   ] },
@@ -684,11 +696,11 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                     { key: 'theme', icon: isDark ? <SunOutlined /> : <MoonOutlined />, label: themeLabel, onClick: toggleTheme },
                   ] : []),
                   { type: 'divider' },
-                  { key: 'logout', icon: <LogoutOutlined />, label: 'Sign out', onClick: signOut },
+                  { key: 'logout', danger: true, icon: <LogoutOutlined />, label: 'Sign out', onClick: signOut },
                 ],
               }}>
-                <button type="button" className="nv-profile" aria-haspopup="menu" aria-label={'Profile for ' + profileName}>
-                  {avatar}
+                <button type="button" className="nv-profile" title={profileName} aria-haspopup="menu" aria-label={'Profile for ' + profileName}>
+                  {avatar(32)}
                   {!isMobile && <><span className="nv-profile-name">{profileName}</span><DownOutlined /></>}
                 </button>
               </Dropdown>
