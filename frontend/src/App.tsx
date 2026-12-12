@@ -58,6 +58,7 @@ import { DomainsPage } from './components/DomainsPage';
 import { AiAssistantPage } from './components/AiAssistantPage';
 import { DataTable } from './components/DataTable';
 import { TerminalConsole } from './components/TerminalConsole';
+import { githubAuthError } from './githubAuthError';
 import { SecretManagerPage } from './components/SecretManagerPage';
 import './index.css';
 import './shell.css';
@@ -174,6 +175,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
   const fleet = useFleet(createOpen || ['projects', 'history', 'terminal', 'resources', 'overview'].includes(activeKey));
   const [githubOAuth, setGithubOAuth] = useState(false);
   const [githubLogin, setGithubLogin] = useState('');
+  const [profileLogin, setProfileLogin] = useState('');
   const [autoWebhook, setAutoWebhook] = useState(false);
   const [githubTab] = useState(() => new URLSearchParams(location.search).has('github'));
   const repoVersion = React.useRef(0);
@@ -274,6 +276,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
       error?: string;
       github?: { tokenSet?: boolean; autoWebhook?: boolean };
       login?: string;
+      profileLogin?: string;
       oauthEnabled?: boolean;
     };
     if (!response.ok) {
@@ -286,6 +289,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     setGithubConnected(connected);
     setGithubOAuth(!!data.oauthEnabled);
     setGithubLogin(data.login || '');
+    setProfileLogin(data.profileLogin ?? data.login ?? '');
     setAutoWebhook(!!data.github.autoWebhook);
     setGithubStatusError(null);
     return connected;
@@ -329,7 +333,8 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.get('login') === 'failed') message.error('GitHub authorization failed. Check the account and repository permissions.');
+    const authError = githubAuthError(params);
+    if (authError) message.error(authError, 10);
     if (params.has('login') || params.has('github') || params.has('deploy')) {
       history.replaceState(null, '', location.pathname + location.hash);
     }
@@ -603,10 +608,10 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     } catch { message.error('Sign out failed. Please retry.'); }
   };
   const themeLabel = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
-  const profileName = githubLogin ? '@' + githubLogin : admin ? 'Administrator' : email || account;
+  const profileName = profileLogin ? '@' + profileLogin : admin ? 'Administrator' : email || account;
   const avatar = (size: number) => <Avatar size={size} className="nv-avatar" alt=""
-    src={githubLogin ? `https://github.com/${encodeURIComponent(githubLogin)}.png?size=80` : undefined}>
-    {(githubLogin || profileName).slice(0, 1).toUpperCase()}
+    src={profileLogin ? `https://github.com/${encodeURIComponent(profileLogin)}.png?size=80` : undefined}>
+    {(profileLogin || profileName).slice(0, 1).toUpperCase()}
   </Avatar>;
   const brand = (
     <a href="#/overview" className="nv-wordmark" onClick={() => setMobileNavOpen(false)}>

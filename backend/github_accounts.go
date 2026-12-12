@@ -17,10 +17,13 @@ import (
 
 // Links are indexed by the authenticated workspace and user, never by email.
 type githubLink struct {
-	Subject     int64
-	Login       string
-	Encrypted   []byte
-	AutoWebhook bool
+	Subject int64
+	// RepositoryID is independent of the dashboard sign-in Subject.
+	RepositoryID   int64 `json:",omitempty"`
+	RepositoryOnly bool  `json:",omitempty"`
+	Login          string
+	Encrypted      []byte
+	AutoWebhook    bool
 }
 
 func githubKey(c SessionClaims) string { return c.TenantID + "/" + c.UserID }
@@ -106,13 +109,30 @@ func saveGithubLinkLocked(c SessionClaims, link githubLink, token string) error 
 	return nil
 }
 
+var errGitHubAccountUnavailable = errors.New("GitHub account unavailable")
+
 func githubAccount(id int64, login, token string, linkTo *SessionClaims) (SessionClaims, error) {
-	denied := errors.New("GitHub account unavailable")
+	denied := errGitHubAccountUnavailable
 	if id <= 0 || login == "" || token == "" {
 		return SessionClaims{}, denied
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	// The callback already verified the initiating session and fresh GitHub
+	// authorization. Repository access must never select a dashboard identity.
+	if linkTo != nil {
+		if linkTo.UserID == "" || linkTo.TenantID == "" {
+			return SessionClaims{}, denied
+		}
+		link := appState.GitHubLinks[githubKey(*linkTo)]
+		link.RepositoryID = id
+		link.RepositoryOnly = true
+		link.Login = login
+		if err := saveGithubLinkLocked(*linkTo, link, token); err != nil {
+			return SessionClaims{}, err
+		}
+		return *linkTo, nil
+	}
 	var c SessionClaims
 	pinned := strconv.FormatInt(id, 10) == os.Getenv("NANOVERCEL_GITHUB_USER_ID")
 	if pinned {
@@ -141,17 +161,6 @@ func githubAccount(id int64, login, token string, linkTo *SessionClaims) (Sessio
 			}
 		}
 	}
-	if linkTo != nil {
-		if c.UserID != "" && githubKey(c) != githubKey(*linkTo) {
-			return SessionClaims{}, denied
-		}
-		// Linking from password-authenticated admin settings grants repository access
-		// only. Admin sign-in still requires an explicitly pinned GitHub ID.
-		if linkTo.UserID == "admin" && !pinned {
-			id = 0
-		}
-		c = *linkTo
-	}
 	oldUsers, oldTenants := appState.Users, appState.Tenants
 	if c.UserID == "" {
 		if os.Getenv("NANOVERCEL_ALLOW_REGISTRATION") != "true" {
@@ -165,6 +174,9 @@ func githubAccount(id int64, login, token string, linkTo *SessionClaims) (Sessio
 	previous := appState.GitHubLinks[githubKey(c)]
 	if previous.Subject != 0 && previous.Subject != id {
 		return SessionClaims{}, denied
+	}
+	if previous.RepositoryOnly && previous.RepositoryID != id {
+		return c, nil
 	}
 	link := githubLink{Subject: id, Login: login, AutoWebhook: previous.AutoWebhook}
 	if err := saveGithubLinkLocked(c, link, token); err != nil {

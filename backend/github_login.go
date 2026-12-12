@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -82,9 +83,11 @@ func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
 	http.SetCookie(w, oauthCookie(-1))
-	c, intent, ok := githubIdentity(r)
-	if !ok {
-		http.Redirect(w, r, "/?login=failed", 303)
+	c, intent, reason := githubIdentity(r)
+	if reason != "" {
+		// Log only a fixed stage code, never the request or provider response.
+		log.Printf("GitHub authorization failed (%s)", reason)
+		http.Redirect(w, r, "/?login=failed&reason="+url.QueryEscape(reason), 303)
 		return
 	}
 	dest := "/"
@@ -99,48 +102,70 @@ func handleGitHubOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, dest, 303)
 }
 
-func githubIdentity(r *http.Request) (SessionClaims, string, bool) {
+func githubIdentity(r *http.Request) (SessionClaims, string, string) {
 	var empty SessionClaims
 	cookie, err := r.Cookie("nv_oauth")
-	if err != nil || !githubLoginEnabled() {
-		return empty, "", false
+	if !githubLoginEnabled() {
+		return empty, "", "configuration"
+	}
+	if err != nil {
+		return empty, "", "cookie"
 	}
 	parts := strings.Split(cookie.Value, ".")
 	if len(parts) != 3 {
-		return empty, "", false
+		return empty, "", "expired"
 	}
 	intent, issued, verifier := parts[0], parts[1], parts[2]
 	stamp, err := strconv.ParseInt(issued, 10, 64)
 	age := time.Now().Unix() - stamp
 	q := r.URL.Query()
 	state := oauthBinding(r, intent, verifier, issued)
-	if err != nil || age < 0 || age > 600 || len(verifier) != 64 || state == "" || !hmac.Equal([]byte(q.Get("state")), []byte(state)) || q.Get("code") == "" {
-		return empty, "", false
+	if err != nil || age < 0 || age > 600 || len(verifier) != 64 || state == "" || !hmac.Equal([]byte(q.Get("state")), []byte(state)) {
+		return empty, "", "expired"
+	}
+	if q.Get("error") == "access_denied" {
+		return empty, "", "cancelled"
+	}
+	if q.Get("code") == "" {
+		return empty, "", "exchange"
 	}
 	var target *SessionClaims
 	if intent != "login" {
 		claims, ok := getRequestClaims(r)
 		if !ok {
-			return empty, "", false
+			return empty, "", "expired"
 		}
 		target = &claims
 	}
 	form := url.Values{"client_id": {os.Getenv("GITHUB_CLIENT_ID")}, "client_secret": {os.Getenv("GITHUB_CLIENT_SECRET")}, "code": {q.Get("code")}, "code_verifier": {verifier}, "redirect_uri": {githubCallbackURL()}}
 	req, err := http.NewRequestWithContext(r.Context(), "POST", "https://github.com/login/oauth/access_token", strings.NewReader(form.Encode()))
 	if err != nil {
-		return empty, "", false
+		return empty, "", "configuration"
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	var token struct {
+		Error       string
 		Scope       string
 		AccessToken string `json:"access_token"`
 	}
-	if !githubLoginJSON(req, &token) || token.AccessToken == "" || !hasRepoScope(token.Scope) {
-		return empty, "", false
+	if !githubLoginJSON(req, &token) {
+		return empty, "", "exchange"
+	}
+	switch token.Error {
+	case "incorrect_client_credentials", "redirect_uri_mismatch":
+		return empty, "", "configuration"
+	case "bad_verification_code":
+		return empty, "", "expired"
+	}
+	if token.AccessToken == "" {
+		return empty, "", "exchange"
+	}
+	if !hasRepoScope(token.Scope) {
+		return empty, "", "scope"
 	}
 	req, err = http.NewRequestWithContext(r.Context(), "GET", githubAPIBaseURL+"/user", nil)
 	if err != nil {
-		return empty, "", false
+		return empty, "", "configuration"
 	}
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	var user struct {
@@ -148,10 +173,16 @@ func githubIdentity(r *http.Request) (SessionClaims, string, bool) {
 		Login string
 	}
 	if !githubLoginJSON(req, &user) {
-		return empty, "", false
+		return empty, "", "profile"
 	}
 	c, err := githubAccount(user.ID, user.Login, token.AccessToken, target)
-	return c, intent, err == nil
+	if err == errGitHubAccountUnavailable {
+		return empty, "", "account"
+	}
+	if err != nil {
+		return empty, "", "storage"
+	}
+	return c, intent, ""
 }
 
 func hasRepoScope(value string) bool {
