@@ -32,9 +32,21 @@ func TestMachineInstallCommandUsesDedicatedAgentInstaller(t *testing.T) {
 }
 
 func TestMachineInstallRequiresConfiguredDomain(t *testing.T) {
-	for _, host := range []string{"", "localhost"} {
+	for _, host := range []string{"", "localhost", "127.0.0.1:9090", "bad.example/path", "bad.example@other.example"} {
 		if machineInstallCommand(Machine{}, host) != "" {
 			t.Fatal("unexpected fallback installer")
+		}
+	}
+}
+
+func TestAgentUsesDashboardOriginForDownloadAndHeartbeat(t *testing.T) {
+	t.Setenv("NANOVERCEL_PUBLIC_URL", "https://different.example")
+	for _, host := range []string{"dashboard.example.org", "other.example.org:8443"} {
+		cmd := machineInstallCommand(Machine{Name: "projects-server", Provider: "oracle"}, host)
+		if !strings.Contains(cmd, "'https://"+host+"/machine-agent.sh'") ||
+			!strings.Contains(cmd, "'--server=https://"+host+"'") ||
+			strings.ContainsAny(cmd, "\r\n") {
+			t.Fatal("expected a single-line command using the dashboard for both URLs")
 		}
 	}
 }

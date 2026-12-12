@@ -1,7 +1,6 @@
 package main
 
 import (
-	"runtime"
 	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/sha256"
@@ -13,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"net/url"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -318,11 +319,14 @@ func handleTenantMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func machineInstallCommand(m Machine, host string) string {
-	domain := sanitizeDomain(host)
-	if !isValidDomain(domain) {
+	// Use the dashboard request host for both URLs, independent of project DNS.
+	host = strings.ToLower(host)
+	u, err := url.Parse("https://" + host)
+	if err != nil || u.Host != host || u.User != nil || !isValidDomain(u.Hostname()) ||
+		net.ParseIP(u.Hostname()) != nil || strings.HasSuffix(host, ":") {
 		return ""
 	}
-	base := "https://" + domain
+	base := "https://" + host
 	mode := "cloud"
 	if m.Provider == "local" {
 		mode = "local"
@@ -389,7 +393,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 					"diskPctNum": m.DiskPctNum,
 				}
 				if r.URL.Query().Get("installFor") == m.ID && m.TenantID == claims.TenantID {
-					item["installCmd"] = machineInstallCommand(m, appState.MainDomain)
+					item["installCmd"] = machineInstallCommand(m, r.Host)
 				}
 				list = append(list, item)
 			}
@@ -431,7 +435,6 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		}
 		mu.Lock()
 		appState.Machines = append(appState.Machines, m)
-		md := appState.MainDomain
 		if err := saveStateLocked(); err != nil {
 			appState.Machines = appState.Machines[:len(appState.Machines)-1]
 			mu.Unlock()
@@ -449,7 +452,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 				"status":    m.Status,
 				"createdAt": m.CreatedAt,
 			},
-			"installCmd": machineInstallCommand(m, md),
+			"installCmd": machineInstallCommand(m, r.Host),
 		})
 
 	case http.MethodDelete:
