@@ -141,10 +141,6 @@ export default function Auth() {
                   onClick={session.githubEnabled ? undefined : () => setGithubHelp(true)}>
                   {signup ? 'Sign up with GitHub' : 'Sign in with GitHub'}
                 </Button>
-                {session.githubEnabled && <div className="access-help">
-                  GitHub will request read and write access to public and private repositories, including webhooks.
-                  Already use a password? Sign in first and link GitHub in Settings.
-                </div>}
                 {githubHelp && <div className="access-help" role="status">
                   GitHub sign-in needs OAuth setup by the server administrator.
                   {signup ? ' Use email to create your workspace.' : ' Use your password to sign in.'}
