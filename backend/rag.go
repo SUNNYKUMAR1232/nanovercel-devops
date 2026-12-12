@@ -120,6 +120,22 @@ func parseMarkdownChunks(prefix, md string) []DocChunk {
 func builtinProductFeatureDocs() []DocChunk {
 	return []DocChunk{
 		{
+			ID: "guide:overview", Title: "What is NanoVercel? Control plane, projects and machine agents",
+			Content: "NanoVercel is a self-hosted dashboard for deploying Git projects. The control plane queues work and tracks history. Machine agents report heartbeats, claim deployments and configure routes. Resources shows connected machines. Projects shows runtime status. History shows build stages and logs. A successful build does not guarantee a healthy application.",
+		},
+		{
+			ID: "guide:automation", Title: "Deploy project automation, GitHub webhooks and automatic subdomains",
+			Content: "Deploy project accepts a Git URL or a connected GitHub repository. Choose the branch and deployment machine. Auto deploy queues the initial deployment and permits updates for new commits. With it off, deploy manually. GitHub webhook registration is independent and requires permission to manage hooks. Subdomain setup needs a workspace main domain and DNS pointing to the target. Turn it off to enter a custom domain.",
+		},
+		{
+			ID: "guide:terminal", Title: "Terminal machine picker and default machine",
+			Content: "Choose a connected machine in Terminal. Set as default stores its ID in the browser per account and workspace. This setting does not move projects. For an unavailable shell check the machine heartbeat and agent setup in Resources.",
+		},
+		{
+			ID: "guide:analytics", Title: "Web Analytics tracking script and pageviews",
+			Content: "Select the project in Web Analytics, expand Analytics tracking and copy its script into the project HTML before the closing head tag. Redeploy and visit the dedicated project domain. The report refreshes every ten seconds.",
+		},
+		{
 			ID:    "feature:stacks",
 			Title: "Supported Stacks & Build Presets",
 			Content: "NanoVercel supports 5 stacks: nextjs-standalone (Next.js SSR), frontend-static (React/Vite/Vue/Svelte SPA served by Caddy at 0 MB RAM using publishDir like dist/build/out), node (Express/Node.js), python (FastAPI/Uvicorn), and go (compiled binary). Each project runs via systemd (except frontend-static) and is reverse-proxied by Caddy.",
@@ -132,7 +148,7 @@ func builtinProductFeatureDocs() []DocChunk {
 		{
 			ID:    "feature:domains-ssl",
 			Title: "Domains, Caddy Reverse Proxy & Auto-HTTPS SSL",
-			Content: "NanoVercel uses Caddy for automatic Let's Encrypt HTTPS. Set MainDomain and MainDomainSSL in settings, or per-project Host. Use sync_caddy if routes or SSL certificates are out of sync. AutoDNS (Cloudflare/Route53) can automatically create/update A records pointing to the EC2 public IP.",
+			Content: "NanoVercel uses Caddy for automatic HTTPS. Configure a main domain in Settings or a custom project domain. If DNS automation is enabled and configured, it can update managed DNS records. Verify DNS points to the deployment machine before diagnosing certificate errors.",
 		},
 		{
 			ID:    "feature:security",

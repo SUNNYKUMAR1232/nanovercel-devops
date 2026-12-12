@@ -53,6 +53,7 @@ export interface MetricSample {
 }
 
 export interface DeploymentRecord {
+  machineId?: string;
   id: string;
   projectId: string;
   status: string;
@@ -186,6 +187,7 @@ export interface AIAction {
 }
 
 export interface ChatMessage {
+  local?: boolean;
   healthStep?: 'choose' | 'result';
   machineId?: string;
   machineName?: string;

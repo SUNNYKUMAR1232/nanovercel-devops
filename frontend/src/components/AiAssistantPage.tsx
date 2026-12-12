@@ -1,4 +1,5 @@
 import { AssistantMark } from './AssistantMark'
+import { nanoGuide } from '../nanoGuide'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Dropdown, Input, Modal, Select, message } from 'antd'
 import { ArrowUpOutlined, CloseOutlined, CloudServerOutlined, CopyOutlined, DeleteOutlined, ExpandOutlined, CompressOutlined, GithubOutlined, HeartOutlined, SettingOutlined, StopFilled, ThunderboltOutlined, ToolOutlined } from '@ant-design/icons'
@@ -224,8 +225,8 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
     })
   }
 
-  async function send() {
-    const text = scrubLog(prompt.trim())
+  async function send(question = prompt) {
+    const text = scrubLog(question.trim())
     if (!text || loading) return
     const parsed = parseTasks(text)
     if (choosingHealth) {
@@ -235,6 +236,13 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
         return reply('Health check cancelled.')
       }
       return checkHealth(matchMachine(text, choices), text)
+    }
+    const guidance = nanoGuide(text, metricsPayload, fleetError ? undefined : fleet?.machines, target)
+    if (guidance) {
+      setPrompt('')
+      setMessages(prev => [...prev, { role: 'user', text, machineId: target, local: true },
+        { role: 'assistant', text: guidance, machineId: target, machineName: machine?.label, model: 'NanoVercel · Built-in', local: true }])
+      return
     }
     if (parsed.tasks.length === 1 && parsed.tasks[0] === 'health' && !diagnose(text)) {
       setPrompt('')
@@ -255,7 +263,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
       return
     }
     if (!config.keySet) {
-      reply('Connect a provider in AI settings for open-ended questions. Machine tasks work without a key.')
+      reply('I don’t have a built-in answer for that yet. Try “What is NanoVercel?”, “Show my projects” or “How do I deploy?”. For open-ended questions, connect a provider in AI settings.')
       return
     }
     const controller = new AbortController()
@@ -264,7 +272,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
     try {
       const res = await fetch('/api/ai/chat', { method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: text, machineId: target,
-          history: messages.filter(m => !m.healthStep && m.machineId === target).slice(-6).map(m => ({ role: m.role, content: scrubLog(m.text.slice(0, 3000)) })),
+          history: messages.filter(m => !m.local && !m.healthStep && m.machineId === target).slice(-6).map(m => ({ role: m.role, content: scrubLog(m.text.slice(0, 3000)) })),
         }) })
       if (res.ok && res.headers.get('content-type')?.includes('application/x-ndjson')) {
         const data = await readAssistantStream(res, setPartial)
@@ -330,8 +338,12 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
               </g>)}
               <image className="nv-ai-star" href="/favicon.svg" x="59" y="37" width="42" height="42" />
             </svg>
-            <h2>What’s next?</h2>
-            <p>Deploy a project, check a server or pick a task to get started.</p>
+            <h2>Ask NanoVercel</h2>
+            <p>Explore your workspace or learn how to deploy. Built-in answers work without an API key.</p>
+            <div className="nv-guide-questions">
+              {['What is NanoVercel?', 'Show my projects', 'What failed?', 'Show my machines'].map(q =>
+                <button type="button" key={q} onClick={() => void send(q)}>{q}</button>)}
+            </div>
             <div className="nv-ai-shortcuts">{shortcuts.map(({ task, title, icon: Icon }) =>
               <button type="button" key={task} onClick={() => openTask(task)}><Icon />{title}</button>)}</div>
           </div>}
@@ -387,7 +399,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
                 <Button type="text" disabled={loading || choosingHealth} icon={<ThunderboltOutlined />}>Machine tasks</Button>
               </Dropdown>
               {loading ? <Button aria-label="Stop response" icon={<StopFilled />} onClick={() => request.current?.abort()} /> :
-                <Button type="primary" aria-label="Send message" disabled={!prompt.trim()} icon={<ArrowUpOutlined />} onClick={send} />}
+                <Button type="primary" aria-label="Send message" disabled={!prompt.trim()} icon={<ArrowUpOutlined />} onClick={() => void send()} />}
             </div>
           </div>
           <small>Review changes before running. Keep secrets out of chat.</small>

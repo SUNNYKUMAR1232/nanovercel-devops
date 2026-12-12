@@ -51,6 +51,17 @@
 .nv-ai-art { display: block; width: 155px; margin: 0 auto 10px; filter: drop-shadow(0 0 12px #7966ff70) }
 .nv-ai h2 { margin: 0; font-size: 30px; letter-spacing: -.05em; line-height: 1.15; color: var(--ink) }
 .nv-ai-welcome p { color: var(--muted); max-width: 285px; margin: 10px auto 24px }
+.nv-guide-questions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 20px }
+.nv-guide-questions button {
+  padding: 8px 12px;
+  color: var(--ink);
+  background: #8876ff0d;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  font: 500 13px/1.4 system-ui;
+  cursor: pointer;
+}
+.nv-guide-questions button:is(:hover,:focus-visible) { border-color: var(--accent); background: #8876ff20 }
 .nv-ai-shortcuts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
 .nv-ai-shortcuts button {
   display: flex; gap: 10px; align-items: center; text-align: left; background: var(--raised);
