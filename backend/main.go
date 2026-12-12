@@ -729,6 +729,9 @@ func main() {
 				return
 			}
 			for _, existing := range appState.Projects {
+				if existing.DeletedAt != "" {
+					continue
+				}
 				if existing.ID == p.ID {
 					mu.Unlock()
 					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID already exists"})
@@ -761,6 +764,9 @@ func main() {
 				}
 				if projectUsesPort(p) {
 					for _, existing := range appState.Projects {
+						if existing.DeletedAt != "" {
+							continue
+						}
 						if projectUsesPort(existing) && existing.Port == p.Port {
 							mu.Unlock()
 							writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("Port %d is already in use by %s", p.Port, existing.ID)})
