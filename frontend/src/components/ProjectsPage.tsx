@@ -1,3 +1,4 @@
+import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
 import { projectList } from '../projectList';
@@ -901,6 +902,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               <InputNumber min={1024} max={65535} style={{ width: 150 }} />
             </Form.Item>
           </Space>
+          <RepositoryPreview settings />
           <Space style={{ display: 'flex' }} align="start" wrap>
             <Form.Item name="rootDir" label="Repository root directory">
               <Input placeholder="." />

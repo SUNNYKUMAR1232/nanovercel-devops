@@ -793,6 +793,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dep.Status = "running"
+		dep.detection = nil
 		dep.Stage = "git"
 		dep.ClaimedAt = now.Format(time.RFC3339)
 		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
@@ -804,7 +805,8 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		job := MachineDeploymentJob{
-			DeploymentID: dep.ID, Action: dep.MachineAction,
+			InspectRepository: automaticBuild(*project),
+			DeploymentID:      dep.ID, Action: dep.MachineAction,
 			TargetCommit: dep.Commit,
 			Project:      *project,
 		}
@@ -852,6 +854,11 @@ func handleMachineConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		project.MachineID = targetMachineID
+		for _, dep := range appState.Deployments {
+			if dep.ProjectID == project.ID && dep.MachineID == machine.ID && dep.Status == "running" && dep.Stage == "systemd" {
+				dep.detection.commit(&project)
+			}
+		}
 		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
 		project.EnvVars = nil
 		project.WebhookKey = ""
@@ -945,6 +952,10 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 				for j := range appState.Projects {
 					proj := &appState.Projects[j]
 					if proj.ID == dep.ProjectID {
+						if body.Status == "ready" {
+							dep.detection.commit(proj)
+						}
+						dep.detection = nil
 						if body.Status == "failed" && projectPlacementMachineID(*proj) == dep.MachineID {
 							proj.ActiveMachineID = dep.PreviousMachineID
 							syncDNS = true
