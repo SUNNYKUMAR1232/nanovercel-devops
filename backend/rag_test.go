@@ -26,6 +26,23 @@ func TestRetrieveRelevantDocs(t *testing.T) {
 	}
 }
 
+func TestNanoVercelGuides(t *testing.T) {
+	for query, want := range map[string]string{
+		"web analytics tracking script pageviews": "guide:analytics",
+		"default terminal machine picker": "guide:terminal",
+		"automation github webhooks subdomains": "guide:automation",
+		"what is NanoVercel control plane": "guide:overview",
+	} {
+		found := false
+		for _, doc := range RetrieveRelevantDocs(query, 3) {
+			found = found || doc.ID == want
+		}
+		if !found {
+			t.Errorf("missing %s for %q", want, query)
+		}
+	}
+}
+
 func TestSanitizeAIActions(t *testing.T) {
 	in := []AIAction{
 		{Action: "restart_project", ProjectID: "app1"},

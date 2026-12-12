@@ -991,6 +991,12 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             )}
 
             </div>
+            {metricsLoaded && !aiOpen && (
+              <button type="button" className="nv-assistant-launcher" aria-haspopup="dialog"
+                aria-label="Open AI assistant" title="NanoVercel AI" onClick={() => setAiOpen(true)}>
+                <AssistantMark />
+              </button>
+            )}
             </React.Suspense>
             )}
           </Content>
@@ -1106,13 +1112,9 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         {logsLoading ? <PageLoader size="panel" label="Loading logs" /> : <div className="nv-log-viewer">{logsContent}</div>}
       </Drawer>
 
-      {aiOpen && <AiAssistantPage account={account} metricsPayload={metricsPayload}
+      {aiOpen && <AiAssistantPage key={JSON.stringify([account, workspace])} account={JSON.stringify([account, workspace])} metricsPayload={metricsPayload}
         onRefresh={fetchDashboardData} onClose={() => setAiOpen(false)} />}
 
-      {!aiOpen && <button type="button" className="nv-assistant-launcher" aria-haspopup="dialog"
-        aria-label="Open AI assistant" title="NanoVercel AI" onClick={() => setAiOpen(true)}>
-        <AssistantMark />
-      </button>}
     </ConfigProvider>
   );
 };

@@ -294,13 +294,14 @@ func handleAIChat(w http.ResponseWriter, r *http.Request) {
 	if len(body.History) > 6 {
 		body.History = body.History[len(body.History)-6:]
 	}
+	ragContext, ragSources := formatRAGContext(RetrieveRelevantDocs(body.Prompt, 3))
 	if provider == "gemini" {
-		chatGemini(w, r, body.Prompt, summary, body.History)
+		chatGemini(w, r, body.Prompt, summary+"\n"+ragContext, body.History)
 		return
 	}
 	apiKey := providerKey(provider)
 	if provider == "openrouter" {
-		streamOpenRouter(w, r, apiKey, model, body.Prompt, summary, body.History)
+		streamOpenRouter(w, r, apiKey, model, body.Prompt, summary+"\n"+ragContext, body.History)
 		return
 	}
 
@@ -320,8 +321,6 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 	if body.MachineID == "" && claims.UserID == "admin" && claims.TenantID == "default" {
 		ctxSummary = buildNanoVercelContextSummary()
 	}
-	ragDocs := RetrieveRelevantDocs(body.Prompt, 3)
-	ragContext, ragSources := formatRAGContext(ragDocs)
 	userContent := "LIVE SERVER STATE:\n" + ctxSummary
 	if ragContext != "" {
 		userContent += "\n" + ragContext
