@@ -340,7 +340,7 @@ def pwd_gid():
 
 
 def ensure_runtime(stack, deployment_id, build_command):
-    packages = {"git", "curl", "caddy"}
+    packages = {"curl", "caddy"}
     if stack in ("nextjs-standalone", "frontend-static", "node", "custom"):
         if not shutil.which("node") or not shutil.which("npm"):
             packages.update(("nodejs", "npm"))
@@ -348,7 +348,7 @@ def ensure_runtime(stack, deployment_id, build_command):
         packages.update(("python3", "python3-venv", "python3-pip"))
     if stack == "go" or "go build" in build_command or "golang-go" in build_command:
         packages.update(("golang-go", "build-essential"))
-    missing = []
+    missing = [] if shutil.which("git") else ["git"]
     for package in sorted(packages):
         installed = subprocess.run(
             ["dpkg-query", "-W", "-f=${Status}", package],
@@ -362,7 +362,7 @@ def ensure_runtime(stack, deployment_id, build_command):
         return
     report(deployment_id, "build", "Installing required system packages: {}\n".format(", ".join(missing)))
     subprocess.run(["apt-get", "update", "-qq"], check=True, timeout=600)
-    subprocess.run(["apt-get", "install", "-y", "-qq"] + missing, check=True, timeout=1200)
+    subprocess.run(["apt-get", "-o", "DPkg::Lock::Timeout=60", "install", "-y", "-qq"] + missing, check=True, timeout=1200)
 
 
 def git_checkout(project, app_dir, deployment_id, target_commit):
@@ -554,11 +554,14 @@ def run_job(job):
         os.makedirs(app_dir, mode=0o755, exist_ok=True)
         os.chown(app_dir, pwd_uid(), pwd_gid())
         report(deployment_id, "git", "=== Preparing deployment on selected machine ===\n")
+        # Git must be available on a fresh worker before the first checkout.
+        stack = project.get("stack") or "node"
+        ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
+        if not shutil.which("git"):
+            raise RuntimeError("Git is missing from the worker PATH after dependency setup")
         commit = git_checkout(project, app_dir, deployment_id, job.get("targetCommit") or "")
         report(deployment_id, "env", "Syncing project environment variables.\n", commit=commit)
         write_environment(project, app_dir)
-        stack = project.get("stack") or "node"
-        ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
         root_dir = safe_relative_path(project.get("rootDir"), ".")
         work_dir = os.path.realpath(os.path.join(app_dir, root_dir))
         if not work_dir.startswith(os.path.realpath(app_dir) + os.sep) and work_dir != os.path.realpath(app_dir):
