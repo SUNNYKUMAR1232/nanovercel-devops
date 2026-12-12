@@ -490,6 +490,24 @@ def allow_project_port(port):
         subprocess.run(["ufw", "allow", "{}/tcp".format(port)], check=True, timeout=30)
 
 
+def remove_project(project, deployment_id):
+    project_id = project.get("id", "")
+    if not valid_project_id(project_id):
+        raise ValueError("invalid project ID")
+    service_name = project.get("serviceName") or "nv-" + project_id
+    unit_path = os.path.join(SYSTEMD_UNIT_ROOT, service_name + ".service")
+    report(deployment_id, "systemd", "Stopping and removing {}.service\n".format(service_name))
+    subprocess.run(["systemctl", "disable", "--now", service_name], check=False, timeout=60)
+    if os.path.exists(unit_path):
+        os.remove(unit_path)
+    subprocess.run(["systemctl", "daemon-reload"], check=False, timeout=30)
+    app_dir = os.path.join(APP_ROOT, project_id)
+    if os.path.isdir(app_dir):
+        shutil.rmtree(app_dir)
+    sync_machine_config()
+    report(deployment_id, "done", "Removed project files, service, and proxy route.\n", status="ready")
+
+
 def verify_project_health(project):
     port = int(project.get("port") or 0)
     if port < 1024 or port > 65535:
@@ -524,6 +542,9 @@ def run_job(job):
     project_id = project.get("id", "")
     commit = ""
     try:
+        if job.get("action") == "remove":
+            remove_project(project, deployment_id)
+            return
         if not valid_project_id(project_id):
             raise ValueError("invalid project ID")
         app_dir = os.path.join(APP_ROOT, project_id)
