@@ -3,8 +3,8 @@ import { MachineServices } from './MachineServices'
 import { controlPlane } from '../projectList'
 import type { useFleet } from '../useFleet'
 import { useState } from 'react'
-import { Alert, Button, Card, Descriptions, Drawer, Empty, Input, Progress, Select, Space, Tabs, Tag, Typography, theme } from 'antd'
-import { CloudServerOutlined, DesktopOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Descriptions, Drawer, Empty, Input, Popconfirm, Progress, Select, Space, Tabs, Tag, Typography, message, theme } from 'antd'
+import { CloudServerOutlined, DeleteOutlined, DesktopOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import type { MachineRecord, SystemMetrics } from '../types'
 import { Installation } from './ConnectMachineModal'
 import './machines.css'
@@ -63,6 +63,16 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
   const matching = nodes.filter(m => [m.name, m.hostname, m.provider, providers[m.provider], m.publicIp].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const visible = matching.filter(m => filter === 'all' || m.status === filter)
   const current = nodes.find(m => m.id === selected)
+  async function removeMachine(id: string) {
+    try {
+      const response = await fetch('/api/machines?id=' + encodeURIComponent(id), { method: 'DELETE' })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.error || 'Could not remove machine')
+      message.success(payload.status === 'removing' ? 'Machine cleanup started' : 'Machine removed')
+      setSelected('')
+      onRefresh()
+    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not remove machine') }
+  }
   return <Card className="machine-panel" styles={{ body: { padding: 18 } }}>
     <div className="machine-heading">
       <Space><CloudServerOutlined style={{ fontSize: 21, color: '#8273ed' }} /><Typography.Text strong style={{ fontSize: 18 }}>Machines</Typography.Text>
@@ -97,6 +107,9 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
           <Gauge label="Disk" value={m.diskTotal ? m.diskPctNum : undefined} color="#14b8a6" detail={disk(m)} />
           <div className="machine-gauge"><Typography.Text type="secondary">Uptime</Typography.Text><strong>{m.uptime || '-'}</strong></div>
         </> : <Typography.Text className="machine-waiting" type="secondary">{m.lastSeen ? 'Last seen ' + seen(m.lastSeen) : 'Waiting for the first heartbeat'}</Typography.Text>}
+        {m.provider !== 'primary' && <Popconfirm title={'Remove ' + m.name + '?'} description="All deployed projects, systemd services, and project files on this machine will be removed." onConfirm={() => removeMachine(m.id)} okText="Remove machine" okButtonProps={{ danger: true }}>
+          <Button type="text" danger aria-label={'Remove ' + m.name} icon={<DeleteOutlined />} onClick={event => event.stopPropagation()} />
+        </Popconfirm>}
         <Button className="machine-open" type="text" aria-label={'View resources for ' + m.name} icon={<RightOutlined />} onClick={() => setSelected(m.id)} />
       </article>
     })}

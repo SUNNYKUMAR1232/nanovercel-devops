@@ -373,25 +373,11 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 					status = "connected"
 				}
 				item := map[string]any{
-					"id":         m.ID,
-					"tenantId":   m.TenantID,
-					"name":       m.Name,
-					"provider":   m.Provider,
-					"publicIp":   m.PublicIP,
-					"ipOverride": m.IPOverride,
-					"terminalConfigured": terminalAlias(m.ID)!="",
-					"status":     status,
-					"lastSeen":   m.LastSeen,
-					"createdAt":  m.CreatedAt,
-					"cpuPercent": m.CPUPercent,
-					"uptime":     m.Uptime,
-					"load1m":     m.Load1m,
-					"memUsedMB":  m.MemUsedMB,
-					"memTotalMB": m.MemTotalMB,
-					"memPercent": m.MemPercent,
-					"diskUsed":   m.DiskUsed,
-					"diskTotal":  m.DiskTotal,
-					"diskPctNum": m.DiskPctNum,
+					"id": m.ID, "tenantId": m.TenantID, "name": m.Name, "provider": m.Provider,
+					"publicIp": m.PublicIP, "ipOverride": m.IPOverride, "terminalConfigured": terminalAlias(m.ID)!="",
+					"status": status, "lastSeen": m.LastSeen, "createdAt": m.CreatedAt, "cpuPercent": m.CPUPercent,
+					"uptime": m.Uptime, "load1m": m.Load1m, "memUsedMB": m.MemUsedMB, "memTotalMB": m.MemTotalMB,
+					"memPercent": m.MemPercent, "diskUsed": m.DiskUsed, "diskTotal": m.DiskTotal, "diskPctNum": m.DiskPctNum,
 				}
 				if r.URL.Query().Get("installFor") == m.ID && m.TenantID == claims.TenantID {
 					item["installCmd"] = machineInstallCommand(m, r.Host)
@@ -459,23 +445,58 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		id := strings.TrimSpace(r.URL.Query().Get("id"))
 		mu.Lock()
-		filtered := make([]Machine, 0, len(appState.Machines))
-		found := false
-		for _, m := range appState.Machines {
-			if m.ID == id && (claims.TenantID == "default" || m.TenantID == claims.TenantID) {
-				found = true
-				continue
+		machineIndex := -1
+		for i := range appState.Machines {
+			if appState.Machines[i].ID == id && (claims.TenantID == "default" || appState.Machines[i].TenantID == claims.TenantID) {
+				machineIndex = i
+				break
 			}
-			filtered = append(filtered, m)
 		}
-		if found {
-			appState.Machines = filtered
+		if machineIndex >= 0 {
+			machine := appState.Machines[machineIndex]
+			cleanup := 0
+			now := time.Now().UTC().Format(time.RFC3339)
+			for i := range appState.Projects {
+				project := &appState.Projects[i]
+				if project.TenantID != machine.TenantID || projectPlacementMachineID(*project) != machine.ID || project.DeletedAt != "" {
+					continue
+				}
+				project.DeletedAt = now
+				cleanup++
+				appState.Deployments = append([]DeploymentRecord{{
+					ID: "dep_" + randomHex(6), ProjectID: project.ID, Status: "queued", Stage: "queued",
+					StartedAt: now, Trigger: "machine-remove", MachineID: machine.ID, MachineAction: "remove",
+					Log: "Cleanup queued before removing machine.\n",
+				}}, appState.Deployments...)
+			}
+			if cleanup == 0 {
+				filtered := append([]Machine(nil), appState.Machines[:machineIndex]...)
+				filtered = append(filtered, appState.Machines[machineIndex+1:]...)
+				appState.Machines = filtered
+			} else {
+				appState.Machines[machineIndex].Status = "removing"
+			}
 			_ = saveStateLocked()
 		}
 		mu.Unlock()
-		if !found {
+		if machineIndex < 0 {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Machine not found"})
 			return
+		}
+		if machineIndex >= 0 {
+			mu.RLock()
+			removing := false
+			for _, m := range appState.Machines {
+				if m.ID == id && m.Status == "removing" {
+					removing = true
+					break
+				}
+			}
+			mu.RUnlock()
+			if removing {
+				writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "removing"})
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 
@@ -743,7 +764,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if project == nil || project.MachineID != dep.MachineID || project.DeletedAt != "" {
+		if project == nil || project.MachineID != dep.MachineID || (project.DeletedAt != "" && dep.MachineAction != "remove") {
 			dep.Status = "failed"
 			dep.Stage = "failed"
 			dep.FinishedAt = now.Format(time.RFC3339)
@@ -761,7 +782,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		job := MachineDeploymentJob{
-			DeploymentID: dep.ID,
+			DeploymentID: dep.ID, Action: dep.MachineAction,
 			TargetCommit: dep.Commit,
 			Project:      *project,
 		}
@@ -855,6 +876,7 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	syncDNS := false
 	projectID := ""
+	cleanupMachineID := ""
 	found := false
 	for i := range appState.Deployments {
 		dep := &appState.Deployments[i]
@@ -887,6 +909,9 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 				dep.ClaimedAt = ""
 				if body.Status == "ready" {
 					dep.Stage = "done"
+					if dep.MachineAction == "remove" {
+						cleanupMachineID = dep.MachineID
+					}
 				}
 				for j := range appState.Projects {
 					proj := &appState.Projects[j]
@@ -930,6 +955,35 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 		if body.Status == "ready" || body.Status == "failed" {
 			stream.finish(body.Status)
 		}
+	}
+	if cleanupMachineID != "" {
+		mu.Lock()
+		pending := false
+		for _, dep := range appState.Deployments {
+			if dep.MachineID == cleanupMachineID && dep.MachineAction == "remove" && dep.Status != "ready" && dep.Status != "failed" {
+				pending = true
+				break
+			}
+		}
+		if !pending {
+			remainingProjects := make([]Project, 0, len(appState.Projects))
+			for _, project := range appState.Projects {
+				if projectPlacementMachineID(project) != cleanupMachineID {
+					remainingProjects = append(remainingProjects, project)
+				}
+			}
+			appState.Projects = remainingProjects
+			remainingMachines := make([]Machine, 0, len(appState.Machines))
+			for _, machine := range appState.Machines {
+				if machine.ID != cleanupMachineID {
+					remainingMachines = append(remainingMachines, machine)
+				}
+			}
+			appState.Machines = remainingMachines
+			_ = saveStateLocked()
+			syncDNS = true
+		}
+		mu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
