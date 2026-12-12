@@ -1,4 +1,7 @@
 import { PageLoader } from './PageLoader'
+import { StarFilled, StarOutlined } from '@ant-design/icons';
+import { message } from 'antd';
+import './terminalConsole.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Select, theme } from 'antd';
 import { ClearOutlined, CodeOutlined, ReloadOutlined, SearchOutlined, DisconnectOutlined } from '@ant-design/icons';
@@ -13,35 +16,73 @@ interface HistoryItem {
 interface PromptSnapshot {
   cwd: string;
   timestamp: string;
-  lastExitOk: boolean;
 }
 
 interface OutputEntry {
+  failed?: boolean;
   prompt: PromptSnapshot;
   command: string;
   output: string;
 }
 
-export function TerminalConsole({source}: {source: ReturnType<typeof useFleet>}) {
+type ConsoleProps = {source: ReturnType<typeof useFleet>; scope: string};
+
+export function TerminalConsole(props: ConsoleProps) {
+  if (!props.source.fleet && !props.source.error) return <PageLoader size="panel" label="Loading terminal" />;
+  return <MachinePicker {...props} key={props.source.fleet ? 'loaded' : 'error'} />;
+}
+
+function MachinePicker({source, scope}: ConsoleProps) {
   const {fleet, error, reload} = source;
-  const [selection, select] = useState<string>();
   const {token} = theme.useToken();
   const machines = fleet?.machines.map(m => ({
     value: m.id, label: m.name, status: m.status, configured: m.terminalConfigured
   })) ?? [];
   if (fleet?.includeHost) machines.unshift({value:'__host__', label:controlPlane.name, status:'connected', configured:true});
-  const id = selection ?? (fleet?.includeHost ? '__host__' : undefined);
+  const storageKey = 'nv-terminal-default:' + scope;
+  const [preferred, setPreferred] = useState(() => {
+    const ready = machines.filter(m => m.status === 'connected' && m.configured);
+    const initial = ready.find(m => m.label === 'aws-server2') ?? ready[0];
+    try { return localStorage.getItem(storageKey) ?? initial?.value ?? ''; }
+    catch { return initial?.value ?? ''; }
+  });
+  // Never switch the active shell on a fleet refresh.
+  const [id, select] = useState(preferred);
   const target = machines.find(m => m.value === id);
+  const isDefault = !!target && preferred === id;
+  function toggleDefault() {
+    if (!target) return;
+    const next = isDefault ? '' : id;
+    try {
+      localStorage.setItem(storageKey, next);
+      setPreferred(next);
+      message.success(next ? 'Default terminal saved for this browser' : 'Default cleared. Choose a machine on your next visit.');
+    } catch { message.error('Browser storage is unavailable. Default unchanged.'); }
+  }
   const notice = error ? 'Could not refresh machines. Retry before running commands.'
     : !fleet ? '' : !machines.length ? 'Add a machine in Resources to use the terminal.'
-    : !target ? 'Select a machine to start a session.'
+    : !target ? id ? 'This machine is no longer available. Select another machine.' : 'Select a machine to start a session.'
     : target.status !== 'connected' ? 'This machine is ' + target.status + '. Waiting for an agent heartbeat.'
     : !target.configured ? 'Waiting for the terminal. If this persists, update the agent from Resources → Agent setup.' : '';
   return <section aria-label="Machine terminal" style={{background:token.colorBgContainer, color:token.colorText, border:'1px solid '+token.colorBorderSecondary,borderRadius:14,overflow:'hidden'}}>
-    <div style={{display:'flex',alignItems:'center',gap:10,padding:12,background:token.colorFillQuaternary,borderBottom:'1px solid '+token.colorBorderSecondary}}>
-      <CodeOutlined style={{fontSize:18,color:token.colorPrimary}}/>
-      <Select aria-label="Machine" placeholder="Select machine" style={{width:300,minWidth:0, maxWidth:'75%'}} value={target?.value} options={machines} onChange={select}/>
-      <Button style={{marginLeft:'auto'}} type="text" title="Refresh machines" aria-label="Refresh machines" icon={<ReloadOutlined/>} onClick={reload}/>
+    <div className="nv-terminal-head" style={{borderColor:token.colorBorderSecondary}}>
+      <span className="nv-terminal-logo"><CodeOutlined /></span>
+      <div className="nv-terminal-picker">
+        <span style={{color:token.colorTextSecondary}}>Terminal machine</span>
+        <Select aria-label="Terminal machine" variant="borderless" placeholder="Select machine" showSearch={{optionFilterProp:'label'}}
+          value={target?.value} options={machines} onChange={select}
+          optionRender={({data}) => <div className="nv-terminal-option">
+            <span style={{color:data.status==='connected'?token.colorSuccess:token.colorTextSecondary}}>●</span>
+            <span>{data.label}</span>
+            {preferred===data.value && <StarFilled aria-label="Default" style={{color:token.colorWarning}}/>}
+            <small style={{color:token.colorTextSecondary}}>{data.status}</small>
+          </div>}/>
+      </div>
+      <Button className="nv-terminal-default" disabled={!target} aria-pressed={isDefault}
+        title={isDefault?'Remove default terminal machine':'Open this machine by default in this browser'}
+        icon={isDefault?<StarFilled style={{color:token.colorWarning}}/>:<StarOutlined/>}
+        onClick={toggleDefault}>{isDefault?'Default':'Set as default'}</Button>
+      <Button type="text" title="Refresh machines" aria-label="Refresh machines" icon={<ReloadOutlined/>} onClick={reload}/>
     </div>
     {notice ? <Alert style={{margin:16}} type={error?'warning':'info'} title={notice}/> : target ? <Session key={target.value} machineId={target.value}/> : <PageLoader size="panel" label="Loading terminal" />}
   </section>
@@ -53,7 +94,6 @@ function Session({machineId}:{machineId:string}) {
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const [cwd, setCwd] = useState('~');
-  const [lastExitOk, setLastExitOk] = useState(true);
   const [clockTime, setClockTime] = useState(() => new Date().toLocaleTimeString());
   const [historyList, setHistoryList] = useState<HistoryItem[]>([]);
   const [outputLines, setOutputLines] = useState<OutputEntry[]>([]);
@@ -97,7 +137,6 @@ function Session({machineId}:{machineId:string}) {
     const promptSnapshot: PromptSnapshot = {
       cwd,
       timestamp: clockTime,
-      lastExitOk,
     };
 
     if (!cmd) {
@@ -179,9 +218,8 @@ function Session({machineId}:{machineId:string}) {
       setRunning(false);
     }
 
-    setLastExitOk(ok);
     setOutputLines((prev) =>
-      prev.map((item, idx) => (idx === entryIndex ? { ...item, output } : item))
+      prev.map((item, idx) => (idx === entryIndex ? { ...item, output, failed: !ok } : item))
     );
   };
 
@@ -234,33 +272,36 @@ function Session({machineId}:{machineId:string}) {
   };
 
 
-  const prompt = (snapshot: PromptSnapshot) => <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:8,margin:'12px 0 6px'}}>
-    <strong style={{color:token.colorPrimary,background:token.colorPrimaryBg,padding:'2px 9px',borderRadius:5,overflowWrap:'anywhere'}}>{snapshot.cwd}</strong>
-    <span style={{color:snapshot.lastExitOk?token.colorSuccess:token.colorError}}>{snapshot.lastExitOk?'':'Command failed'}</span>
-    <small style={{marginLeft:'auto',color:token.colorTextSecondary}}>{snapshot.timestamp}</small>
+  const prompt = (snapshot: PromptSnapshot, failed?:boolean) => <div className="nv-terminal-prompt">
+    <strong style={{color:token.colorPrimaryText}}>{snapshot.cwd}</strong>
+    {failed && <span style={{color:token.colorErrorText,background:token.colorErrorBg}}>Command failed</span>}
+    <small style={{color:token.colorTextSecondary}}>{snapshot.timestamp}</small>
   </div>;
   return <>
-    <div style={{display:'flex',alignItems:'center',gap:4,padding:'6px 12px'}}>
-      <span style={{marginRight:'auto',color:token.colorTextSecondary,fontSize:12}}>{status==='disconnected'?'Closed':running?'Running...':machineId==='__host__'?'Local shell':'Remote shell'}</span>
+    <div className="nv-terminal-tools" style={{borderColor:token.colorBorderSecondary}}>
+      <span role="status" style={{color:status==='disconnected'?token.colorTextSecondary:running?token.colorPrimaryText:token.colorSuccessText}}>
+        {status==='disconnected'?'Closed':running?'Running…':machineId==='__host__'?'Local shell':'Remote shell'}
+      </span>
+      <kbd>Ctrl + R</kbd>
       <Button type="text" title="Search history (Ctrl+R)" aria-label="Search history" disabled={running || status==='disconnected'} icon={<SearchOutlined/>} onClick={()=>{setIsReverseSearch(!isReverseSearch);setSearchQuery('');setSelectedIdx(0)}}/>
       <Button type="text" title="Clear output" aria-label="Clear output" disabled={running} icon={<ClearOutlined/>} onClick={()=>setOutputLines([])}/>
       <Button type="text" title="Close session" aria-label="Close session" disabled={status==='disconnected'} icon={<DisconnectOutlined/>} onClick={()=>{request.current?.abort();setStatus('disconnected');setIsReverseSearch(false);setCommandInput('');setCwd('~');setHistoryList([]);setOutputLines([])}}/>
     </div>
-    <div ref={scrollRef} style={{height:'clamp(260px, calc(100dvh - 270px), 900px)',overflow:'auto',padding:'0 20px 64px',font:'13px/1.6 ui-monospace, Consolas, monospace',overflowWrap:'anywhere'}} onClick={()=>hiddenInputRef.current?.focus()}>
+    <div ref={scrollRef} className="nv-terminal-screen" onClick={()=>{if(!window.getSelection()?.toString()) hiddenInputRef.current?.focus()}}>
       {status==='disconnected'?<Button onClick={()=>setStatus('connected')}>Reopen terminal</Button>:<>
-        {outputLines.map((entry,i)=><div key={i}>
-          {prompt(entry.prompt)}
+        {outputLines.map((entry,i)=><div key={i} className="nv-terminal-block" style={{borderColor:entry.failed?token.colorErrorBorder:token.colorBorderSecondary}}>
+          {prompt(entry.prompt,entry.failed)}
           <div><b style={{color:token.colorSuccess}}>&#10095; </b>{entry.command}</div>
-          <pre style={{whiteSpace:'pre-wrap',font:'inherit',margin:'4px 0'}}>{entry.output}</pre>
+          {entry.output && <pre style={{color:entry.failed?token.colorErrorText:token.colorText}}>{entry.output}</pre>}
         </div>)}
-        {!running && <>
-          {prompt({cwd,timestamp:clockTime,lastExitOk})}
+        {!running && <div className="nv-terminal-input" style={{borderColor:token.colorPrimaryBorder}}>
+          {prompt({cwd,timestamp:clockTime})}
           {isReverseSearch && filteredHistory.map((item,i)=><div key={item.id} style={{background:i===selectedIdx?token.colorPrimaryBg:undefined}}>{item.cmd}</div>)}
           <div style={{display:'flex',gap:10}}>
             <b style={{color:token.colorSuccess}}>{isReverseSearch?'Search':'\u276f'}</b>
             <input ref={hiddenInputRef} aria-label="Terminal command" autoComplete="off" spellCheck={false} style={{background:'transparent',color:token.colorText,caretColor:token.colorPrimary,outline:'none',border:0,font:'inherit',minWidth:0,flex:1}} value={isReverseSearch?searchQuery:commandInput} onKeyDown={handleKeyDown} onChange={e=>{if(isReverseSearch){setSearchQuery(e.target.value);setSelectedIdx(0)}else setCommandInput(e.target.value)}}/>
           </div>
-        </>}
+        </div>}
       </>}
     </div>
   </>
