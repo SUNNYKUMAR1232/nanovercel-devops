@@ -792,7 +792,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                 ]}
               />
             )}
-            {activeKey === 'terminal' && <TerminalConsole source={fleet} />}
+            {activeKey === 'terminal' && <TerminalConsole key={JSON.stringify([account, workspace])} scope={JSON.stringify([account, workspace])} source={fleet} />}
             {activeKey === 'settings' && (
               <Tabs defaultActiveKey={githubTab ? 'github' : 'domains'}
                 items={[

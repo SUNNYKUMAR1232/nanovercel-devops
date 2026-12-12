@@ -1,0 +1,58 @@
+.nv-terminal-head, .nv-terminal-tools, .nv-terminal-option, .nv-terminal-prompt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nv-terminal-head {
+  padding: 14px 18px;
+  flex-wrap: wrap;
+  background: linear-gradient(110deg, #8571ff11, transparent 60%);
+  border-bottom: 1px solid;
+}
+.nv-terminal-logo {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  color: white;
+  background: linear-gradient(145deg, #8271fa, #4c44c7);
+  font-size: 21px;
+}
+.nv-terminal-picker { display: grid; flex: 1 1 160px; min-width: 0; max-width: 360px; font-size: 12px }
+.nv-terminal-picker .ant-select { padding-inline: 0 6px; height: 26px; font-weight: 600; font-size: 16px; min-width: 0 }
+.nv-terminal-picker .ant-select-focused { outline: 2px solid #8273ed; outline-offset: 2px }
+.nv-terminal-option { gap: 8px; font-size: 13px }
+.nv-terminal-option > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.nv-terminal-option small { margin-left: auto }
+.nv-terminal-default { margin-left: auto }
+.nv-terminal-tools { padding: 6px 16px; border-bottom: 1px solid; gap: 4px; font-size: 12px }
+.nv-terminal-tools [role=status] { display: flex; align-items: center; gap: 9px; margin-right: auto; font-weight: 500 }
+.nv-terminal-tools [role=status]::before { content: ''; width: 7px; height: 7px; background: currentColor; border-radius: 50% }
+.nv-terminal-tools kbd { background: #8888af18; padding: 2px 7px; border-radius: 5px; font-size: 11px }
+.nv-terminal-screen {
+  height: clamp(260px, calc(100dvh - 290px), 900px);
+  padding: 16px 20px 44px;
+  box-sizing: border-box;
+  font: 14px/1.65 ui-monospace, Consolas, monospace;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  cursor: text;
+}
+.nv-terminal-prompt { gap: 10px; flex-wrap: wrap; font-size: 13px; margin-bottom: 5px }
+.nv-terminal-prompt span { padding: 1px 7px; font-size: 11px; border-radius: 5px }
+.nv-terminal-prompt small { margin-left: auto; font-variant-numeric: tabular-nums }
+.nv-terminal-block { border-left: 2px solid; margin-bottom: 16px; padding: 2px 14px }
+.nv-terminal-block pre { margin: 6px 0 0; white-space: pre-wrap; font: inherit }
+.nv-terminal-input { border: 1px solid; padding: 11px 14px; border-radius: 10px; background: #8371ff08 }
+.nv-terminal-input:focus-within { box-shadow: 0 0 0 3px #8371ff14 }
+@media (max-width: 600px) {
+  .nv-terminal-head { gap: 8px; padding: 12px }
+  .nv-terminal-picker { flex-basis: calc(100% - 56px); max-width: none }
+  .nv-terminal-default { margin-left: 0; margin-right: auto }
+  .nv-terminal-tools { padding: 5px 10px }
+  .nv-terminal-tools kbd { display: none }
+  .nv-terminal-screen { padding: 12px 10px 24px; font-size: 13px }
+  .nv-terminal-input input { font-size: 16px !important }
+}
