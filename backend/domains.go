@@ -219,6 +219,10 @@ func invalidateMainDomainCache() {
 	mainDomainCache.mu.Unlock()
 }
 
+func autoSubdomainEnabled(p Project) bool {
+	return p.AutoSubdomain == nil || *p.AutoSubdomain
+}
+
 // effectiveProjectHost returns the public hostname and TLS flag for p.
 // Explicit project Host overrides the automatic <id>.<mainDomain> subdomain.
 func effectiveProjectHost(p Project, mainDomain string, mainDomainSSL bool) (string, bool) {
@@ -229,7 +233,7 @@ func effectiveProjectHost(p Project, mainDomain string, mainDomainSSL bool) (str
 			return explicit, p.DomainSSL
 		}
 	}
-	if isValidDomain(md) && p.ID != "" {
+	if autoSubdomainEnabled(p) && isValidDomain(md) && p.ID != "" {
 		sub := sanitizeDomain(p.ID + "." + md)
 		if isValidDomain(sub) {
 			return sub, mainDomainSSL

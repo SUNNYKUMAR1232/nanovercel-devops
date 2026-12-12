@@ -52,7 +52,8 @@ func analyticsScope(r *http.Request, collecting bool) string {
 			continue
 		}
 		if collecting {
-			host, _ := effectiveProjectHost(p, appState.MainDomain, appState.MainDomainSSL)
+			root, ssl := getTenantMainDomainLocked(p.TenantID)
+			host, _ := effectiveProjectHost(p, root, ssl)
 			if host == "" || !strings.EqualFold(host, (&url.URL{Host: r.Host}).Hostname()) {
 				return ""
 			}

@@ -245,6 +245,17 @@ func upsertManagedProjectDomain(domain, rootDomain, targetIP string, cfg DNSAuto
 	return dnsexitUpsertA(token, zone, name, targetIP)
 }
 
+// Only create automatic records in the zone managed by this DNS provider.
+func managedAutoSubdomain(p Project, root string) bool {
+	if !autoSubdomainEnabled(p) || p.DeletedAt != "" || p.ID == "" {
+		return false
+	}
+	mu.RLock()
+	domain, _ := getTenantMainDomainLocked(p.TenantID)
+	mu.RUnlock()
+	return domain == root && isValidDomain(root)
+}
+
 func syncAllAutoDNS() (int, error) {
 	mu.RLock()
 	cfg := appState.DNSAuto
@@ -274,14 +285,16 @@ func syncAllAutoDNS() (int, error) {
 	}
 	if cfg.AutoSyncApps {
 		for _, p := range projs {
-			if p.ID == "" {
+			if p.ID == "" || p.DeletedAt != "" {
 				continue
 			}
 			targetIP := projectDeploymentIP(p)
-			if err := upsertAutoSubdomainToIP(p.ID, md, cfg, token, targetIP); err != nil {
-				errs = append(errs, p.ID+": "+err.Error())
-			} else {
-				synced++
+			if managedAutoSubdomain(p, md) {
+				if err := upsertAutoSubdomainToIP(p.ID, md, cfg, token, targetIP); err != nil {
+					errs = append(errs, p.ID+": "+err.Error())
+				} else {
+					synced++
+				}
 			}
 			if explicit := sanitizeDomain(p.Host); isValidDomain(explicit) && explicit != md {
 				if err := upsertManagedProjectDomain(explicit, md, targetIP, cfg, token); err != nil {
@@ -323,7 +336,7 @@ func autoProvisionProjectDNS(projectID string) {
 		}
 	}
 	mu.RUnlock()
-	if !cfg.Enabled || !cfg.AutoSyncApps || !isValidDomain(md) || projectID == "" || project == nil {
+	if !cfg.Enabled || !cfg.AutoSyncApps || !isValidDomain(md) || projectID == "" || project == nil || project.DeletedAt != "" {
 		return
 	}
 	token := readDNSAutoToken()
@@ -331,7 +344,16 @@ func autoProvisionProjectDNS(projectID string) {
 		return
 	}
 	targetIP := projectDeploymentIP(*project)
-	err := upsertAutoSubdomainToIP(projectID, md, cfg, token, targetIP)
+	var err error
+	domain := projectID + "." + md
+	if managedAutoSubdomain(*project, md) {
+		err = upsertAutoSubdomainToIP(projectID, md, cfg, token, targetIP)
+	} else {
+		domain = sanitizeDomain(project.Host)
+		if !isValidDomain(domain) || domain == md {
+			return
+		}
+	}
 	if err == nil {
 		if explicit := sanitizeDomain(project.Host); isValidDomain(explicit) && explicit != md {
 			err = upsertManagedProjectDomain(explicit, md, targetIP, cfg, token)
@@ -342,7 +364,7 @@ func autoProvisionProjectDNS(projectID string) {
 	if err != nil {
 		appState.DNSAuto.LastSyncStatus = "error (" + projectID + "): " + err.Error()
 	} else {
-		appState.DNSAuto.LastSyncStatus = fmt.Sprintf("auto-created %s.%s -> %s", projectID, md, targetIP)
+		appState.DNSAuto.LastSyncStatus = fmt.Sprintf("auto-created %s -> %s", domain, targetIP)
 	}
 	_ = saveStateLocked()
 	mu.Unlock()

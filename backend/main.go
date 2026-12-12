@@ -707,6 +707,13 @@ func main() {
 			}
 			p.EnvVars = validatedEnvVars
 			claims, _ := getRequestClaims(r)
+			if p.AutoWebhook != nil && *p.AutoWebhook {
+				_, token := githubConnection(claims)
+				if _, _, ok := parseGitHubOwnerRepo(p.RepoURL); !ok || token == "" {
+					writeJSON(w, 400, map[string]string{"error": "Connect GitHub and choose a GitHub repository, or disable automatic webhook setup."})
+					return
+				}
+			}
 			mu.Lock()
 			if p.Port == 0 && (!isStaticStack(p.Stack) || strings.TrimSpace(p.MachineID) != "") {
 				p.Port = nextAvailableProjectPort(appState.Projects, "")
@@ -750,6 +757,14 @@ func main() {
 				p.TenantID = "default"
 			}
 			p.OwnerUserID = claims.UserID
+			if p.AutoSubdomain != nil && *p.AutoSubdomain {
+				root, _ := getTenantMainDomainLocked(p.TenantID)
+				if p.Host != "" || !isValidDomain(root) || !isValidDomain(p.ID+"."+root) || len(p.ID) > 63 {
+					mu.Unlock()
+					writeJSON(w, 400, map[string]string{"error": "Automatic subdomains require a valid workspace domain, a project ID up to 63 characters and no custom domain."})
+					return
+				}
+			}
 			if p.MachineID == "" && p.TenantID != "default" {
 				mu.Unlock()
 				writeJSON(w, 400, map[string]string{"error": "Select a deployment machine in this workspace"})
@@ -794,7 +809,9 @@ func main() {
 				_ = syncCaddyfile(projs)
 			}
 			go autoProvisionProjectDNS(p.ID)
-			go autoRegisterProjectWebhook(p)
+			if p.AutoWebhook == nil {
+				go autoRegisterProjectWebhook(p)
+			}
 			var deployment *DeploymentRecord
 			if autoDeployEnabled(p) {
 				rec, err := startAsyncDeploy(p.ID, "project-created", "")
@@ -804,7 +821,12 @@ func main() {
 				}
 				deployment = &rec
 			}
+			var warning string
+			if p.AutoWebhook != nil && *p.AutoWebhook && ensureGitHubWebhook(p) != nil {
+				warning = "Project created, but webhook setup failed. Check GitHub repository webhook permissions."
+			}
 			writeJSON(w, http.StatusCreated, map[string]any{
+				"warning":    warning,
 				"project":    redactProjectForClaims(p, claims),
 				"deployment": deployment,
 			})

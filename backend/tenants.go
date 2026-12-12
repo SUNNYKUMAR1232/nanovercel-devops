@@ -812,15 +812,22 @@ func handleMachineConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mu.RLock()
+	mainDomain, mainSSL := getTenantMainDomainLocked(machine.TenantID)
 	config := MachineRuntimeConfig{
-		MainDomain:    sanitizeDomain(appState.MainDomain),
-		MainDomainSSL: appState.MainDomainSSL,
+		MainDomain:    mainDomain,
+		MainDomainSSL: mainSSL,
 		Projects:      make([]Project, 0),
 	}
 	for _, project := range appState.Projects {
 		targetMachineID := projectPlacementMachineID(project)
 		if targetMachineID != machine.ID || project.TenantID != machine.TenantID {
 			continue
+		}
+		// Older agents synthesize a subdomain for every route without a host.
+		if !autoSubdomainEnabled(project) {
+			if host, _ := effectiveProjectHost(project, mainDomain, mainSSL); host == "" {
+				continue
+			}
 		}
 		project.MachineID = targetMachineID
 		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID

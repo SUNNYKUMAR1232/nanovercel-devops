@@ -10,10 +10,12 @@ import { MachinesPage } from './components/MachinesPage';
 import { ConnectMachineModal } from './components/ConnectMachineModal';
 import { DeleteProject } from './components/DeleteProject';
 import './components/machines.css';
+import './components/createProject.css';
 import { controlPlane, projectList } from './projectList';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Layout,
+  Checkbox,
   Menu,
   Button,
   Space,
@@ -188,6 +190,16 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
   const [logsLoading, setLogsLoading] = useState(false);
 
   const [createForm] = Form.useForm();
+  const [deployOnCreate, setDeployOnCreate] = useState(true);
+  const [hookChoice, setHookChoice] = useState<boolean>();
+  const [domainChoice, setDomainChoice] = useState<boolean>();
+  const repoInput = Form.useWatch('repo_url', createForm) as string | undefined;
+  const nameInput = Form.useWatch('name', createForm) as string | undefined;
+  const projectSlug = (nameInput || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  const rootDomain = metricsPayload.mainDomain?.trim();
+  const useSubdomain = !!rootDomain && (domainChoice ?? true);
+  const canInstallHook = !!githubConnected && /^(https:\/\/github\.com\/|git@github\.com:)[\w.-]+\/[\w.-]+\/?$/.test(repoInput?.trim() || '');
+  const installHook = canInstallHook && (hookChoice ?? autoWebhook);
   const [githubForm] = Form.useForm();
   const [aiKeyForm] = Form.useForm();
 
@@ -512,7 +524,10 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           name: values.name,
           repoUrl: values.repo_url,
           branch: values.branch,
-          host: values.domain,
+          host: useSubdomain ? '' : values.domain,
+          autoDeploy: deployOnCreate,
+          autoWebhook: installHook,
+          autoSubdomain: useSubdomain,
           machineId: values.machineId === '__host__' ? '' : values.machineId,
         }),
       });
@@ -520,7 +535,12 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         const data = await res.json().catch(() => null) as { error?: string } | null;
         throw new Error(data?.error || `Failed to create project (HTTP ${res.status})`);
       }
-      message.success(values.machineId === '__host__' ? 'Project created on the control plane' : 'Deployment queued for the selected machine');
+      const result = await res.json();
+      if (result.warning) message.warning(result.warning, 10);
+      else message.success(result.deployment ? 'Project created and deployment queued' : 'Project created. Deploy manually from Projects.');
+      setDeployOnCreate(true);
+      setHookChoice(undefined);
+      setDomainChoice(undefined);
       setCreateOpen(false);
       createForm.resetFields();
       fetchDashboardData();
@@ -973,30 +993,33 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
       </Layout>
 
       <Modal
-        title="Import or Create Project"
+        className="nv-create"
+        width={740}
+        centered
+        title={<div className="nv-create-heading"><span><CodeOutlined /></span><div>New project
+          <Text type="secondary">Import a Git repository and configure deployment.</Text>
+        </div></div>}
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         onOk={() => createForm.submit()}
         confirmLoading={creating}
-        okText="Create & Deploy"
+        okText={deployOnCreate ? 'Create & deploy' : 'Create project'}
       >
-        <Form form={createForm} layout="vertical" onFinish={handleCreateProject}>
-          <Form.Item name="name" label="Project Name" rules={[{ required: true, message: 'Project name is required' }]}>
-            <Input placeholder="my-app" />
-          </Form.Item>
-          {githubConnected === false && <Space orientation="vertical" style={{ marginBottom: 16 }}>
+        <Form form={createForm} layout="vertical" onFinish={handleCreateProject} disabled={creating}>
+          <section className="nv-create-source">
+          {githubConnected === false && <div className="nv-git-connect">
             {githubStatusError && <Text type="danger">{githubStatusError}</Text>}
             {githubOAuth ? <>
               <Button href="/api/auth/github?link=1&return=deploy" icon={<GithubOutlined />}>Connect GitHub</Button>
               <Text type="secondary">Requests read and write access to public and private repositories and webhooks.</Text>
             </> : <Button icon={<GithubOutlined />} onClick={() => location.assign('/?github=setup#/settings')}>Connect GitHub in Settings</Button>}
-            <Text type="secondary">You can also enter a public repository URL below.</Text>
-          </Space>}
+          </div>}
           {githubConnected === null && githubStatusError && <Text type="danger">{githubStatusError}</Text>}
           {githubConnected && (
-            <Space direction="vertical" size="small" style={{ display: 'flex', marginBottom: 16 }}>
-              <Text strong>Choose a repository from your GitHub account</Text>
+            <div className="nv-git-select">
               <Select
+                aria-label="GitHub repository"
+                value={githubRepos.find(repo => repo.clone_url === repoInput)?.clone_url}
                 showSearch
                 allowClear
                 loading={githubReposLoading}
@@ -1019,31 +1042,53 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                   }
                 }}
               />
-              <Space>
                 <Button
+                  title="Refresh repositories" aria-label="Refresh repositories"
                   icon={<ReloadOutlined />}
                   onClick={() => void loadGitHubRepos()}
                   loading={githubReposLoading}
-                >
-                  Refresh repositories
-                </Button>
+                />
                 {githubReposError && <Text type="danger">{githubReposError}</Text>}
                 {!githubReposLoading && !githubReposError && githubRepos.length === 0 && (
                   <Text type="secondary">No repositories found for this token.</Text>
                 )}
-              </Space>
-            </Space>
+            </div>
           )}
-          <Form.Item name="repo_url" label="GitHub / Git Repository URL" rules={[{ required: true, message: 'Repository URL is required' }]}>
+          <Form.Item name="repo_url" label="Repository URL" extra={!githubConnected && 'You can use a public repository without connecting GitHub.'} rules={[{ required: true, message: 'Repository URL is required' }]}>
             <Input placeholder="https://github.com/user/repo.git" />
           </Form.Item>
-          <Form.Item name="branch" label="Branch" initialValue="main">
-            <Input />
-          </Form.Item>
+          </section>
+          <div className="nv-create-pair">
+            <Form.Item name="name" label="Project name" rules={[{ required: true, whitespace: true, message: 'Enter a project name' },
+              { validator: async () => {
+                const slug = String(createForm.getFieldValue('name') || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+                if (!slug || (useSubdomain && slug.length > 63)) throw new Error('Use a valid project name' + (useSubdomain ? ' up to 63 characters' : ''));
+              } }]}>
+              <Input placeholder="my-app" />
+            </Form.Item>
+            <Form.Item name="branch" label="Branch" initialValue="main">
+              <Input placeholder="main" />
+            </Form.Item>
+          </div>
           <DeploymentMachine source={fleet} />
-          <Form.Item name="domain" label="Domain (optional, for Caddy HTTPS)">
+          <fieldset className="nv-automation">
+            <legend>Automation</legend>
+            <Checkbox checked={installHook} disabled={!canInstallHook || creating} onChange={e => setHookChoice(e.target.checked)}>
+              <strong>Set up GitHub webhook</strong>
+              <Text type="secondary">{!githubConnected ? 'Connect GitHub to enable webhook setup.' : !canInstallHook ? 'Select a GitHub repository or enter its URL.' : 'Register a push webhook. Requires repository admin access.'}</Text>
+            </Checkbox>
+            <Checkbox checked={deployOnCreate} onChange={e => setDeployOnCreate(e.target.checked)}>
+              <strong>Auto deploy</strong>
+              <Text type="secondary">{deployOnCreate ? 'Deploy now and when the selected branch changes.' : 'Create without deploying. Start deployments manually.'}</Text>
+            </Checkbox>
+            <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
+              <strong>Set up subdomain</strong>
+              <Text type="secondary">{rootDomain ? <>Use <code>{projectSlug || 'my-app'}.{rootDomain}</code> · Requires DNS pointing to the deployment machine.</> : 'Configure a main domain in Settings to enable subdomains.'}</Text>
+            </Checkbox>
+          </fieldset>
+          {!useSubdomain && <Form.Item name="domain" label="Custom domain (optional)" style={{marginTop:14}}>
             <Input placeholder="app.example.com" />
-          </Form.Item>
+          </Form.Item>}
         </Form>
       </Modal>
 
