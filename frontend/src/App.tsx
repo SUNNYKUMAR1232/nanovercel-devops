@@ -824,7 +824,6 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                         </>}
                         {githubConnected === false && <>
                           {githubOAuth ? <>
-                            <Text>GitHub will request read and write access to public and private repositories, including webhooks.</Text>
                             <Button type="primary" icon={<GithubOutlined />} href="/api/auth/github?link=1">Connect GitHub</Button>
                           </> : <Text type="secondary">OAuth is unavailable on this server. You can connect a personal access token.</Text>}
                           <Form form={githubForm} layout="vertical" onFinish={updateGithub}>
