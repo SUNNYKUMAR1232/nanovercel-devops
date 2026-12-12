@@ -92,7 +92,12 @@ if [[ "$(getent passwd nanovercel-agent | cut -d: -f6)" == /home/nanovercel-agen
   install -d -o nanovercel-agent -g nanovercel-agent -m 750 /home/nanovercel-agent
 fi
 
-install -d -o root -g root -m 700 /etc/nanovercel
+# Project units need to traverse this directory to reach apps/<id>/start.sh.
+# Keep the machine credentials root-only, including during an upgrade.
+if [[ -f /etc/nanovercel/machine-agent.env ]]; then
+  chmod 600 /etc/nanovercel/machine-agent.env
+fi
+install -d -o root -g nanovercel-agent -m 710 /etc/nanovercel
 install -d -o nanovercel-agent -g nanovercel-agent -m 755 /var/lib/nanovercel/apps
 config_tmp="$(mktemp /etc/nanovercel/machine-agent.XXXXXX)"
 printf 'NANOVERCEL_AGENT_TOKEN=%s\nNANOVERCEL_AGENT_SERVER=%s\n' "$TOKEN" "$SERVER" > "$config_tmp"
