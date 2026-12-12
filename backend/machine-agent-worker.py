@@ -403,12 +403,14 @@ def git_checkout(project, app_dir, deployment_id, target_commit):
             raise ValueError("invalid rollback commit")
         stream_command("git checkout --force --detach {}".format(shlex.quote(target_commit)), app_dir, None, deployment_id, "git")
     result = subprocess.run(
-        ["git", "-C", app_dir, "rev-parse", "--short", "HEAD"],
-        check=True,
+        ["runuser", "-u", AGENT_USER, "--", "git", "-C", app_dir, "rev-parse", "--short", "HEAD"],
         capture_output=True,
         text=True,
         timeout=30,
     )
+    if result.returncode:
+        detail = result.stderr.strip().replace(repo, "<repository>")
+        raise RuntimeError("git rev-parse failed (exit {}): {}".format(result.returncode, detail))
     return result.stdout.strip()
 
 
