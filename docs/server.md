@@ -2,7 +2,7 @@
 
 # Install on a dedicated Ubuntu server
 
-Use a fresh Ubuntu host with systemd, Git, sudo access and outbound internet access. The build requires Go 1.24+ and a compatible Node.js toolchain. Check the Go version available on your distribution before installing.
+Use a fresh Ubuntu host with systemd, Git, sudo access and outbound internet access. The build requires Go 1.26+ and a compatible Node.js toolchain. Check the Go version available on your distribution before installing.
 
 > [!WARNING]
 > Review [install.sh](../install.sh) before running it. It runs as root, replaces the Caddy configuration, installs PostgreSQL and other packages, may create swap, clears root’s Go build directories and starts a public Cloudflare tunnel. The generated service runs with elevated privileges. Use a dedicated host and trusted repositories. Choose the [local quickstart](quickstart.md) for a private preview.

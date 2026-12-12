@@ -22,7 +22,7 @@ Connect a GitHub repository, pick a branch and choose a machine. NanoVercel buil
 
 ## Try it locally
 
-Use Git, Go 1.24+ and Node.js 24 with npm. From a Bash terminal on Linux or macOS, run the following commands. [Windows instructions](docs/quickstart.md#windows) are also available.
+Use Git, Go 1.26+ and Node.js 24 with npm. From a Bash terminal on Linux or macOS, run the following commands. [Windows instructions](docs/quickstart.md#windows) are also available.
 
 ```bash
 git clone --branch version/v1.1.0 https://github.com/SUNNYKUMAR1232/nanovercel-devops.git

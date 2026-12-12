@@ -1,3 +1,4 @@
+import { BeszelMonitoringPanel } from './BeszelMonitoringPanel'
 import { PageLoader } from './PageLoader'
 import { MachineServices } from './MachineServices'
 import { controlPlane } from '../projectList'
@@ -100,6 +101,7 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
         <Button className="machine-open" type="text" aria-label={'View resources for ' + m.name} icon={<RightOutlined />} onClick={() => setSelected(m.id)} />
       </article>
     })}
+    <BeszelMonitoringPanel />
     <Drawer size={620} open={!!current} title={current?.name} onClose={() => setSelected('')} destroyOnHidden>
       {current && <Tabs key={current.id} destroyOnHidden items={[
         { key: 'services', label: 'Services', children: <MachineServices id={current.id} /> },

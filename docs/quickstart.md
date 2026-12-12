@@ -2,7 +2,7 @@
 
 # Run the dashboard locally
 
-Install Git, Go 1.24 or newer, Node.js 24 and npm. You can open the dashboard without a GitHub OAuth app, a domain or an AI key.
+Install Git, Go 1.26 or newer, Node.js 24 and npm. You can open the dashboard without a GitHub OAuth app, a domain or an AI key.
 
 ## Download the source
 

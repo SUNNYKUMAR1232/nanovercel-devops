@@ -1,3 +1,4 @@
+import { BeszelMonitoringPanel } from './BeszelMonitoringPanel'
 import { PageLoader } from './PageLoader'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Progress, Select, Tag, Tooltip, theme } from 'antd'
@@ -224,6 +225,7 @@ export default function OverviewPage({ projects, machines, fleetError, canViewHo
         </button>)}
       </section>
     </div>
+    <BeszelMonitoringPanel />
     <section className="ov-panel ov-line ov-security">
       <h2><SafetyCertificateOutlined /> System activity</h2>
       <span>Allowed since restart <b>{fmt(payload.security?.totalAllowed)}</b></span>
