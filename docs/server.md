@@ -51,6 +51,23 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9090/
 
 Expect both services to report `active` and a successful HTTP response. Use HTTPS for remote sign-in as **admin**. Set up a stable HTTPS origin before configuring OAuth or connecting remote agents. A temporary tunnel address can change.
 
+## Parallel deployments
+
+Update the control plane first, then update each idle machine agent. Each updated agent runs up to two different projects at once by default. Deployments of the same project wait their turn. The worker checks available RAM and cgroup v2 limits before accepting another job. Below 3584 MiB of available memory it runs one build at a time and reduces build parallelism.
+
+On startup, Linux agents with up to 2 GiB of RAM and no active swap create a 2 GiB file at `/nanovercel.swap` if at least 4 GiB of disk space is free. The agent reactivates it after reboot without changing fstab. Set `NANOVERCEL_AUTO_SWAP=0` in the service override to skip this setup. This does not deactivate existing swap.
+
+For Node projects the agent checks numeric version pins and `engines.node`, then uses a compatible cached or installed runtime. When needed it downloads a matching Linux release from nodejs.org, verifies its SHA-256 checksum and caches it under the agent account. The build and service use the same runtime.
+
+On a 1 GB machine, start with one slot for memory-intensive builds. Run `sudo systemctl edit nanovercel-machine-agent` and add the following override. Choose a value from 1 to 8.
+
+```ini
+[Service]
+Environment=NANOVERCEL_AGENT_CONCURRENCY=1
+```
+
+Once deployments finish, run `sudo systemctl restart nanovercel-machine-agent` to apply the change.
+
 ## Configuration
 
 Set these variables in the Go process environment. For the installer service, use a systemd override or protected environment file and restart the service after changes.

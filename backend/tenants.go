@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -603,6 +604,7 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 		Token           string            `json:"token"`
 		PublicIP        string            `json:"publicIp"`
 		JobID           string            `json:"jobId"`
+		JobIDs          []string          `json:"jobIds"`
 		Load1m          float64           `json:"load1m"`
 		MemUsedMB       int64             `json:"memUsedMB"`
 		MemTotalMB      int64             `json:"memTotalMB"`
@@ -646,7 +648,16 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 				appState.Machines[i].DiskTotal = body.DiskTotal
 				appState.Machines[i].DiskPctNum = body.DiskPctNum
 			}
-			if body.JobID != "" {
+			if len(body.JobIDs) > 0 {
+				// A job may finish while the agent is collecting host metrics.
+				// Renew the remaining leases even when one is already complete.
+				for j := range appState.Deployments {
+					dep := &appState.Deployments[j]
+					if dep.MachineID == appState.Machines[i].ID && dep.Status == "running" && slices.Contains(body.JobIDs, dep.ID) {
+						dep.ClaimedAt = now.Format(time.RFC3339)
+					}
+				}
+			} else if body.JobID != "" {
 				foundJob := false
 				for j := range appState.Deployments {
 					dep := &appState.Deployments[j]
@@ -717,7 +728,8 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Token string `json:"token"`
+		Token        string   `json:"token"`
+		BusyProjects []string `json:"busyProjects"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -739,6 +751,10 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now().UTC()
+	busy := make(map[string]bool)
+	for _, id := range body.BusyProjects {
+		busy[id] = true
+	}
 	for i := range appState.Deployments {
 		dep := &appState.Deployments[i]
 		if dep.MachineID != appState.Machines[machineIndex].ID {
@@ -746,14 +762,19 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 		}
 		if dep.Status == "running" {
 			claimedAt, err := time.Parse(time.RFC3339, dep.ClaimedAt)
-			if err == nil && now.Sub(claimedAt) <= 3*time.Minute {
+			if busy[dep.ProjectID] || (err == nil && now.Sub(claimedAt) <= 3*time.Minute) {
+				busy[dep.ProjectID] = true
 				continue
 			}
 			dep.Status = "queued"
 			dep.Stage = "queued"
 			dep.ClaimedAt = ""
 		}
-		if dep.Status != "queued" {
+	}
+	// Records are newest first. Claim the oldest eligible project first.
+	for i := len(appState.Deployments) - 1; i >= 0; i-- {
+		dep := &appState.Deployments[i]
+		if dep.MachineID != appState.Machines[machineIndex].ID || dep.Status != "queued" || busy[dep.ProjectID] {
 			continue
 		}
 		var project *Project
@@ -778,6 +799,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 		project.WebhookKey = ""
 		project.TenantID = ""
 		if err := saveStateLocked(); err != nil {
+			dep.Status, dep.Stage, dep.ClaimedAt = "queued", "queued", ""
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save job lease"})
 			return
 		}
@@ -786,7 +808,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			TargetCommit: dep.Commit,
 			Project:      *project,
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"job": job})
+		writeJSON(w, http.StatusOK, map[string]any{"job": job, "parallel": true})
 		return
 	}
 	_ = saveStateLocked()

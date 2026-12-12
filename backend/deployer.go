@@ -819,6 +819,20 @@ func runPostDeployHealthcheck(p Project, appendLog func(string)) error {
 	return fmt.Errorf("healthcheck failed after %.1fs (%s). Check service logs and dependencies", time.Since(started).Seconds(), lastErr)
 }
 
+func trimDeploymentHistory(records []DeploymentRecord, limit int) []DeploymentRecord {
+	if len(records) <= limit {
+		return records
+	}
+	kept := records[:limit:limit]
+	for _, d := range records[limit:] {
+		switch d.Status {
+		case "running", "queued", "building":
+			kept = append(kept, d)
+		}
+	}
+	return kept
+}
+
 func startAsyncDeploy(projectID, trigger, targetCommit string) (DeploymentRecord, error) {
 	return startAsyncDeployToMachine(projectID, trigger, targetCommit, "")
 }
@@ -883,7 +897,7 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 
 	appState.Deployments = append([]DeploymentRecord{rec}, appState.Deployments...)
 	if len(appState.Deployments) > 15 {
-		appState.Deployments = appState.Deployments[:15]
+		appState.Deployments = trimDeploymentHistory(appState.Deployments, 15)
 	}
 	keepIDs := make(map[string]struct{}, len(appState.Deployments))
 	for _, d := range appState.Deployments {

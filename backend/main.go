@@ -1790,7 +1790,7 @@ func main() {
 		oldDeployments := append([]DeploymentRecord(nil), appState.Deployments...)
 		appState.Deployments = append([]DeploymentRecord{rec}, appState.Deployments...)
 		if len(appState.Deployments) > 50 {
-			appState.Deployments = appState.Deployments[:50]
+			appState.Deployments = trimDeploymentHistory(appState.Deployments, 50)
 		}
 		if err := saveStateLocked(); err != nil {
 			appState.Deployments = oldDeployments
