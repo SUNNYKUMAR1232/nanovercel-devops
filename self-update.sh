@@ -2,9 +2,15 @@
 set -euo pipefail
 
 REPO_DIR="${NANOVERCEL_REPO_DIR:-/opt/nanovercel}"
+REPO_URL="${NANOVERCEL_REPO_URL:-https://github.com/SUNNYKUMAR1232/nanovercel-devops.git}"
 WEB_DIR="${NANOVERCEL_WEB_DIR:-/var/lib/nanovercel/web-5e50b88}"
 BIN_PATH="${NANOVERCEL_BIN_PATH:-/usr/local/bin/nanovercel}"
 TARGET_COMMIT="${1:-}"
+
+if [ ! -d "$REPO_DIR/.git" ]; then
+  mkdir -p "$(dirname "$REPO_DIR")"
+  git clone "$REPO_URL" "$REPO_DIR"
+fi
 
 cd "$REPO_DIR"
 git fetch origin main
