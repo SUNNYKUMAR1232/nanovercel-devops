@@ -7,7 +7,7 @@ import { ArrowRightOutlined, GithubOutlined, LockOutlined, MailOutlined, MoonOut
 import App from './App'
 import './auth.css'
 
-type Session = { user?: { userId: string; tenantId: string; role: string; email: string }; authenticated: boolean; githubEnabled: boolean; registrationEnabled: boolean }
+type Session = { user?: { userId: string; tenantId: string; role: string; email: string }; workspaceName?: string; authenticated: boolean; githubEnabled: boolean; registrationEnabled: boolean }
 type Credentials = { marketingOptIn?: boolean; username?: string; email?: string; password: string; workspaceName?: string }
 
 export default function Auth() {
@@ -82,6 +82,7 @@ export default function Auth() {
     const u = session.user
     const admin = u?.userId === 'admin' && u.tenantId === 'default' && u.role === 'owner'
     return <App account={u?.userId || 'local'} isDark={isDark} toggleTheme={toggleTheme} admin={admin}
+      email={u?.email} role={u?.role} workspace={session.workspaceName}
       emailPreferences={!!u?.email?.includes('@') && u.role !== 'demo'} />
   }
   return (
