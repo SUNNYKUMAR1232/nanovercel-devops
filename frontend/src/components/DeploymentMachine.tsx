@@ -13,14 +13,17 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   const mode = Form.useWatch('deploymentMode', form);
   const machine = Form.useWatch('machineId', form);
   const docker = mode === 'docker';
-  const tenant = project?.tenantId ?? (fleet?.includeHost ? 'default' : undefined);
+  // New projects should be able to target any machine visible in the fleet.
+  // Existing projects stay scoped to their tenant so a settings edit cannot
+  // accidentally move them across workspaces.
+  const tenant = project?.tenantId;
   const options = (fleet?.machines ?? [])
     .filter(m => !tenant || m.tenantId === tenant)
     .map(m => ({
       value: m.id, disabled: false,
       label: [m.name, m.publicIp || m.id, m.status === 'connected' ? 'Online' : m.status === 'pending' ? 'Pending (will queue)' : 'Offline (will queue)'].join(' / '),
     }));
-  if (fleet?.includeHost && tenant === 'default') {
+  if (fleet?.includeHost && (!tenant || tenant === 'default')) {
     options.unshift({ value: '__host__', disabled: docker || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
   }
   const hint = error ? 'Could not load machines. Refresh to retry.'
