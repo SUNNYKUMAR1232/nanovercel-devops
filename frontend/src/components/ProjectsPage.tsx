@@ -1,7 +1,7 @@
 import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
-import { projectList, serviceHealth } from '../projectList';
+import { latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
@@ -71,6 +71,19 @@ const deployStatusColor = (status: string) => {
   return 'red';
 };
 
+function ProjectIcon({ project }: { project: Project }) {
+  const [index, setIndex] = useState(0);
+  const src = projectIconUrls(project)[index];
+  return (
+    <span className="nv-project-monogram" aria-hidden="true">
+      {src ? (
+        <img key={src} src={src} alt="" loading="lazy" referrerPolicy="no-referrer"
+          onError={() => setIndex(index + 1)} />
+      ) : project.name.slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
+
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   projects,
   source,
@@ -138,11 +151,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const projectMap = new Map(projects.map((p) => [p.id, p]));
 
-  const latestChange = selectedProject
-    ? deployments
-      .filter((deployment) => deployment.projectId === selectedProject.id)
-      .sort((a, b) => Date.parse(b.startedAt || '') - Date.parse(a.startedAt || ''))[0]
-    : undefined;
+  const latestByProject = latestDeployments(deployments);
+  const latestChange = selectedProject ? latestByProject.get(selectedProject.id) : undefined;
 
   const openProjectChange = (project: Project) => setSelectedProject(project);
 
@@ -326,6 +336,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   };
 
   const renderProjectActions = (record: Project) => {
+    const latest = latestByProject.get(record.id);
     if (record.id === '__control_plane__') {
       return (
         <Space className="nv-project-actions" wrap>
@@ -352,11 +363,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           items: [
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
             { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
+            { key: 'build-log', label: 'Build log', icon: <BuildOutlined />, disabled: !latest,
+              title: latest ? 'Latest deployment' : 'No deployment recorded yet' },
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
           ],
           onClick: ({ key }) => {
             if (key === 'restart') onAction(record.id, 'restart');
             if (key === 'analytics') onOpenAnalytics(record);
+            if (key === 'build-log' && latest) void openDeployLog(latest);
             if (key === 'logs') onOpenLogs(record);
           },
         }}
@@ -665,9 +679,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                   <tr key={project.id}>
                     <th scope="row">
                       <div className="nv-project-identity">
-                        <span className="nv-project-monogram" aria-hidden="true">
-                          {project.id === '__control_plane__' ? <SafetyCertificateOutlined /> : project.name.slice(0, 2).toUpperCase()}
-                        </span>
+                        <ProjectIcon key={project.publicUrl} project={project} />
                         <div>
                           <button className="nv-project-name-link" onClick={() => openProjectChange(project)}>{project.name}</button>
                           {project.publicUrl ? (

@@ -1,4 +1,4 @@
-import type { Project } from './types'
+import type { DeploymentRecord, Project } from './types'
 
 export const controlPlane: Project = {
   id: '__control_plane__',
@@ -28,4 +28,27 @@ export function serviceHealth(project: Project) {
   if (['active', 'static'].includes(state) && code >= 200 && code < 400) return 'live'
   if (['inactive', 'failed', 'degraded'].includes(state)) return 'error'
   return 'other'
+}
+
+export function latestDeployments(deployments: DeploymentRecord[]) {
+  const latest = new Map<string, DeploymentRecord>()
+  const started = (record: DeploymentRecord) => Date.parse(record.startedAt || '') || 0
+  for (const record of deployments) {
+    const previous = latest.get(record.projectId)
+    if (!previous || started(record) > started(previous)) latest.set(record.projectId, record)
+  }
+  return latest
+}
+
+export function projectIconUrls(project: Project) {
+  if (project.id === controlPlane.id) return ['/favicon.svg']
+  if (!project.publicUrl) return []
+  try {
+    const url = new URL(project.publicUrl)
+    if (!['http:', 'https:'].includes(url.protocol)) return []
+    return ['/favicon.ico', '/favicon.svg', '/favicon.png', '/apple-touch-icon.png']
+      .map(path => url.origin + path)
+  } catch {
+    return []
+  }
 }
