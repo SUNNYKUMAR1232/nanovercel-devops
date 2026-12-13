@@ -975,6 +975,9 @@ func handleMachineConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		project.MachineID = targetMachineID
+		if project.SubdomainLabel != "" {
+			project.Host, project.DomainSSL = effectiveProjectHost(project, mainDomain, mainSSL)
+		}
 		for _, dep := range appState.Deployments {
 			if dep.ProjectID == project.ID && dep.MachineID == machine.ID && dep.Status == "running" && dep.Stage == "systemd" {
 				dep.detection.commit(&project)

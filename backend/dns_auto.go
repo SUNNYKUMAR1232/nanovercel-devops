@@ -290,7 +290,7 @@ func syncAllAutoDNS() (int, error) {
 			}
 			targetIP := projectDeploymentIP(p)
 			if managedAutoSubdomain(p, md) {
-				if err := upsertAutoSubdomainToIP(p.ID, md, cfg, token, targetIP); err != nil {
+				if err := upsertAutoSubdomainToIP(p.dnsLabel(), md, cfg, token, targetIP); err != nil {
 					errs = append(errs, p.ID+": "+err.Error())
 				} else {
 					synced++
@@ -345,9 +345,9 @@ func autoProvisionProjectDNS(projectID string) {
 	}
 	targetIP := projectDeploymentIP(*project)
 	var err error
-	domain := projectID + "." + md
+	domain := project.dnsLabel() + "." + md
 	if managedAutoSubdomain(*project, md) {
-		err = upsertAutoSubdomainToIP(projectID, md, cfg, token, targetIP)
+		err = upsertAutoSubdomainToIP(project.dnsLabel(), md, cfg, token, targetIP)
 	} else {
 		domain = sanitizeDomain(project.Host)
 		if !isValidDomain(domain) || domain == md {
