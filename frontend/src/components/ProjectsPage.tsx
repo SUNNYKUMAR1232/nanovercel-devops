@@ -1,11 +1,12 @@
 import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
-import { tableLoader } from './tableLoader'
+import { DeploymentHistory } from './DeploymentHistory'
+import { activeRun as isActiveDeployment, successfulRun as isSuccessfulDeployment } from '../runHistory'
 import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, projectHealthLabel, serviceHealth } from '../projectList';
 import { deploymentModeForStack } from '../deploymentMode';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
+import { Card, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Dropdown } from 'antd';
 import {
   PlusOutlined,
   RocketOutlined,
@@ -75,11 +76,6 @@ const composeSteps = [
   defaultSteps[5],
 ];
 
-const isActiveDeployment = (status: string) =>
-  status === 'queued' || status === 'building' || status === 'running';
-
-const isSuccessfulDeployment = (status: string) => status === 'ready' || status === 'success';
-
 const missingDeploymentLogMessage = (deployment: DeploymentRecord) =>
   deployment.projectId === '__control_plane__'
     ? 'No self-update output was captured for this deployment.'
@@ -143,7 +139,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   canViewSecrets,
   projects,
   source,
-  deployments,
+  deployments: records,
   loading,
   onOpenCreate,
   onRepairRouting,
@@ -153,21 +149,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   onOpenLogs,
   mode = 'projects',
 }) => {
+  const deployments = records ?? [];
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [historySearch, setHistorySearch] = useState('');
-  const [debouncedHistorySearch, setDebouncedHistorySearch] = useState('');
-  const [historyPage, setHistoryPage] = useState(1);
+  const [actionId, setActionId] = useState('');
+  const actionRun = actionId ? deployments.find(run => run.id === actionId) : undefined;
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchText), 250);
     return () => clearTimeout(t);
   }, [searchText]);
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedHistorySearch(historySearch), 250);
-    return () => clearTimeout(t);
-  }, [historySearch]);
+
   const [depLogOpen, setDepLogOpen] = useState(false);
   const [depLogLoading, setDepLogLoading] = useState(false);
   const [depLogText, setDepLogText] = useState('');
@@ -196,8 +189,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const initialLoading = loading && !projects.length;
   const tableRef = useRef<HTMLTableElement>(null);
   const hasRows = mode === 'projects' && !initialLoading && filtered.length > 0;
-  const activityRef = useRef<HTMLDivElement>(null);
-  const historyListRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const table = tableRef.current;
     if (!table || !hasRows) return;
@@ -587,7 +578,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     const managed = project && project.id !== '__control_plane__' && deployment.machineAction !== 'remove';
     const cancel = deployment.status === 'queued' || ((deployment.status === 'building' || (deployment.status === 'running' && deployment.canCancel)) &&
       ['git', 'env', 'build'].includes(deployment.stage || ''));
-    const jobAction = (action: string) => onAction(deployment.projectId, action, undefined, deployment.id);
+    const submitAction = (...args: Parameters<typeof onAction>) => {
+      setActionId('');
+      onAction(...args);
+    };
+    const jobAction = (action: string) => submitAction(deployment.projectId, action, undefined, deployment.id);
     const isCurrent =
       project?.lastCommit &&
       deployment.commit &&
@@ -595,26 +590,20 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       isSuccessfulDeployment(deployment.status);
 
     return (
-      <Space className="nv-responsive-record-actions" wrap>
-        <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(deployment)}>
-          {deployment.machineAction ? 'Job log' : 'Build log'}
-        </Button>
-        {!services.length && <span title={controls.reason}>
-          <Button size="small" disabled>Start</Button> <Button size="small" disabled>Stop</Button>
-          <Text type="secondary" style={{display:'block', fontSize:12}}>{controls.reason}</Text>
-        </span>}
+      <Space orientation="vertical" className="nv-run-options">
+        {controls.reason && <Text type="secondary">{controls.reason}</Text>}
         {project && services.map(action => {
           const label = action[0].toUpperCase() + action.slice(1);
           return <Popconfirm key={action} title={`${label} ${project.name}?`}
             description={`This affects the current service on ${machineName({ ...project, machineId: deployment.machineId })}.`}
             okText={label} okButtonProps={{ danger: action === 'stop' }}
-            onConfirm={() => onAction(project.id, action)}>
+            onConfirm={() => submitAction(project.id, action)}>
             <Button size="small" danger={action === 'stop'}>{label}</Button>
           </Popconfirm>;
         })}
         {controls.retryCleanup && project && <Popconfirm title={`Permanently delete ${project.name}?`}
-          description="Retrying cleanup removes project files, containers and volumes from the machine."
-          okText="Retry cleanup" okButtonProps={{danger:true}} onConfirm={() => onAction(project.id, 'purge')}>
+          description="Retrying cleanup removes project files and containers. Docker volumes are retained."
+          okText="Retry cleanup" okButtonProps={{danger:true}} onConfirm={() => submitAction(project.id, 'purge')}>
           <Button size="small" danger>Retry cleanup</Button>
         </Popconfirm>}
         {((managed && cancel) || (project && deployment.machineAction === 'remove' && deployment.status === 'queued')) && <Popconfirm title="Cancel this job?" description="A running build command may finish before cancellation takes effect."
@@ -631,7 +620,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           <Popconfirm
             title={`Rollback ${project?.name || 'project'} to ${deployment.commit.slice(0, 8)}?`}
             description="This checks out that commit, rebuilds, and restarts the service."
-            onConfirm={() => onAction(deployment.projectId, 'rollback', deployment.commit)}
+            onConfirm={() => submitAction(deployment.projectId, 'rollback', deployment.commit)}
             okText="Rollback"
             disabled={Boolean(isCurrent)}
           >
@@ -674,98 +663,12 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     </Space>;
   };
 
-  const renderDeployColumns = (showProjectCol: boolean) => [
-    ...(showProjectCol
-      ? [
-          {
-            title: 'Project',
-            key: 'project',
-            render: (_: unknown, d: DeploymentRecord) => (
-              <Text strong>{projectMap.get(d.projectId)?.name || d.projectId}</Text>
-            ),
-          },
-        ]
-      : []),
-    {
-      title: 'Commit / Message',
-      dataIndex: 'commit',
-      key: 'commit',
-      render: (commit: string, deployment: DeploymentRecord) => (
-        <div style={{ maxWidth: 180 }}>
-          {commit ? <Tag color="blue">{commit.slice(0, 8)}</Tag> : <Text type="secondary">--</Text>}
-          {deployment.summary && (
-            <Text
-              type="secondary"
-              title={deployment.summary}
-              style={{
-                display: 'block',
-                fontSize: 12,
-                maxWidth: 180,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {deployment.summary}
-            </Text>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Trigger',
-      dataIndex: 'trigger',
-      key: 'trigger',
-      render: (t: string) => <Tag>{t || 'manual'}</Tag>,
-    },
-    {
-      title: 'Status',
-      dataIndex: 'status',
-      key: 'status',
-      render: (s: string, d: DeploymentRecord) => (
-        <Tag color={deployStatusColor(s)}>
-          {(s === 'running' || s === 'building') && d.stage ? `${s} (${d.stage})` : s}
-        </Tag>
-      ),
-    },
-    {
-      title: 'Time',
-      dataIndex: 'startedAt',
-      key: 'startedAt',
-      render: (t: string) => (
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          {t ? new Date(t).toLocaleString() : '--'}
-        </Text>
-      ),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      render: (_: unknown, deployment: DeploymentRecord) => renderDeploymentActions(deployment),
-    },
-  ];
-
-  const active = deployments.filter(d => projectMap.has(d.projectId) && isActiveDeployment(d.status))
-    .sort((a, b) => Number(a.status === 'queued') - Number(b.status === 'queued'));
-  const queued = active.filter(d => d.status === 'queued').length;
-  const filteredDeployments = deployments.filter((deployment) => {
-    const query = debouncedHistorySearch.toLowerCase();
-    if (!query) return true;
-    const projectName = (projectMap.get(deployment.projectId)?.name || deployment.projectId).toLowerCase();
-    return (
-      projectName.includes(query) ||
-      (deployment.commit || '').toLowerCase().includes(query) ||
-      (deployment.summary || '').toLowerCase().includes(query) ||
-      (deployment.trigger || '').toLowerCase().includes(query)
-    );
-  });
-  const currentHistoryPage = Math.min(historyPage, Math.max(1, Math.ceil(filteredDeployments.length / 10)));
-  const historyEmptyDescription = debouncedHistorySearch
-    ? 'No deployments match your search'
-    : 'No deployments recorded yet';
-  const deploymentSteps = selectedDeployment?.trigger === 'project-purge'
+  const stepsForRun = (run?: DeploymentRecord) => run?.trigger === 'project-purge' || run?.machineAction === 'remove'
     ? purgeSteps
-    : projectMap.get(selectedDeployment?.projectId ?? '')?.stack === 'compose' ? composeSteps : defaultSteps;
+    : run?.machineAction ? [{ ...defaultSteps[3], stage: 'start', description: run.machineAction + ' service' }, { ...defaultSteps[5], description: 'Service action finished' }]
+    : projectMap.get(run?.projectId ?? '')?.stack === 'compose' ? composeSteps : defaultSteps;
+  const deploymentSteps = stepsForRun(selectedDeployment ?? undefined);
+  const runProject = (run: DeploymentRecord) => projectMap.get(run.projectId)?.name || run.projectId;
   const activeStepIndex = isSuccessfulDeployment(depLogStatus)
     ? deploymentSteps.length - 1
     : Math.max(0, deploymentSteps.findIndex((step) => step.stage === depLogStage));
@@ -778,24 +681,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     error: 'Live updates unavailable',
   }[depLogConnection];
 
-  useLayoutEffect(() => {
-    const roots = [activityRef.current, historyListRef.current].filter(Boolean) as HTMLElement[];
-    if (!roots.length) return;
-    const media = gsap.matchMedia();
-    media.add('(prefers-reduced-motion: no-preference)', () => {
-      roots.forEach((root) => {
-        gsap.from(root.querySelectorAll<HTMLElement>('[data-deployment-card]'), {
-          opacity: 0, y: 10, duration: 0.35, stagger: 0.055,
-          ease: 'power2.out', clearProps: 'opacity,transform',
-        });
-        gsap.fromTo(root.querySelectorAll<HTMLElement>('[data-live-progress]'), { scaleX: 0 }, {
-          scaleX: 1, duration: 0.9, stagger: 0.08, ease: 'power2.out', transformOrigin: 'left center',
-        });
-      });
-    });
-    return () => media.revert();
-  }, [active.length, filteredDeployments.length, currentHistoryPage]);
-
   const noMatches = (
     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No projects match your search">
       <Button onClick={() => setSearchText('')}>Clear search</Button>
@@ -804,39 +689,16 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      {mode === 'history' && active.length > 0 && (
-        <Card size="small" title="Deployment activity" extra={
-          <Space size={4}>
-            <Tag color="processing">{active.length - queued} running</Tag>
-            <Tag>{queued} queued</Tag>
-          </Space>
-        }>
-          <div ref={activityRef} className="nv-deployment-activity-list">
-            {active.map(d => {
-              const project = projectMap.get(d.projectId)!;
-              const waiting = d.status === 'queued';
-              const steps = project.stack === 'compose' ? composeSteps : defaultSteps;
-              const stageIndex = steps.findIndex((step) => step.stage === d.stage);
-              const progress = waiting ? 8 : Math.max(20, ((stageIndex + 1) / steps.length) * 100);
-              return (
-                <div className="nv-deployment-activity-card" data-deployment-card key={d.id}>
-                  <div className="nv-deployment-activity-copy">
-                    <Text strong>{project.name}</Text><br />
-                    <Text type="secondary">{machineName({ ...project, machineId: d.machineId || project.machineId })}</Text>
-                  </div>
-                  <div className="nv-deployment-activity-state">
-                    <Tag color={waiting ? 'default' : 'processing'}>{waiting ? 'Queued' : d.stage || 'Running'}</Tag>
-                    <span className="nv-deployment-progress" aria-label={`${Math.round(progress)}% complete`}>
-                      <span data-live-progress style={{ width: `${progress}%` }} />
-                    </span>
-                  </div>
-                  <div className="nv-deployment-activity-actions">{renderDeploymentActions(d)}</div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
+      {mode === 'history' && <DeploymentHistory runs={deployments} loading={loading} projectName={runProject}
+        machine={run => machineLabel(run.machineId || projectMap.get(run.projectId)?.machineId)}
+        steps={stepsForRun} openLog={openDeployLog} openActions={setActionId} />}
+      <Drawer title={actionRun ? runProject(actionRun) + ' \u00b7 Actions' : 'Actions'} open={!!actionRun}
+        onClose={() => setActionId('')} width="min(360px, 100vw)">
+        {actionRun && <>
+          <p>{actionRun.trigger || 'manual'} &middot; {actionRun.status} &middot; {actionRun.commit?.slice(0, 8) || actionRun.id}</p>
+          {renderDeploymentActions(actionRun)}
+        </>}
+      </Drawer>
       {mode === 'projects' && <Card>
         <div className="nv-project-list-tools">
           <Input allowClear prefix={<SearchOutlined />} aria-label="Search projects"
@@ -906,84 +768,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             </div>
           ))}
         </Space>
-      </Card>}
-
-      {mode === 'history' && <Card
-        extra={
-          <Input
-            placeholder="Search history..."
-            prefix={<SearchOutlined />}
-            value={historySearch}
-            onChange={(e) => {
-              setHistorySearch(e.target.value);
-              setHistoryPage(1);
-            }}
-            allowClear
-            style={{ width: 240 }}
-          />
-        }
-      >
-        <div ref={historyListRef} className="nv-responsive-record-list">
-          {loading ? (
-            <PageLoader size="panel" label="Loading records" />
-          ) : filteredDeployments.length > 0 ? (
-            filteredDeployments.slice((currentHistoryPage - 1) * 10, currentHistoryPage * 10).map((deployment) => (
-              <article className="nv-responsive-record" data-deployment-card key={deployment.id}>
-                <div className="nv-responsive-record-heading">
-                  <Text strong className="nv-responsive-record-title">
-                    {projectMap.get(deployment.projectId)?.name ||
-                      (deployment.projectId === '__control_plane__' ? 'NanoVercel Control Plane' : deployment.projectId)}
-                    {' '}
-                    <Tag>{projectMap.get(deployment.projectId)?.branch || 'main'}</Tag>
-                    {deployment.summary && (
-                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                        {deployment.summary}
-                      </div>
-                    )}
-                  </Text>
-                  <Tag color={deployStatusColor(deployment.status)}>
-                    {(deployment.status === 'running' || deployment.status === 'building') && deployment.stage
-                      ? `${deployment.status} (${deployment.stage})`
-                      : deployment.status}
-                  </Tag>
-                </div>
-                <div className="nv-responsive-record-meta">
-                  {deployment.commit ? (
-                    <Tag color="blue">{deployment.commit.slice(0, 8)}</Tag>
-                  ) : (
-                    <Text type="secondary">No commit</Text>
-                  )}
-                  <Tag>{deployment.trigger || 'manual'}</Tag>
-                  <Text type="secondary">
-                    {deployment.startedAt ? new Date(deployment.startedAt).toLocaleString() : '--'}
-                  </Text>
-                </div>
-                {renderDeploymentActions(deployment)}
-              </article>
-            ))
-          ) : (
-            <Empty description={historyEmptyDescription} />
-          )}
-          <Pagination
-            current={currentHistoryPage}
-            pageSize={10}
-            total={filteredDeployments.length}
-            onChange={(p: number) => setHistoryPage(p)}
-            size="small"
-            hideOnSinglePage
-            style={{ marginTop: 12, textAlign: 'right' }}
-          />
-        </div>
-        <Table
-          className="nv-responsive-desktop-table"
-          rowKey="id"
-          loading={tableLoader(loading)}
-          dataSource={filteredDeployments}
-          columns={renderDeployColumns(true)}
-          pagination={{ pageSize: 6, hideOnSinglePage: true }}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <Empty description={historyEmptyDescription} /> }}
-        />
       </Card>}
 
       <Drawer
