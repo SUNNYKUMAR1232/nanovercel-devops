@@ -26,6 +26,9 @@ import {
   CloudServerOutlined,
   SafetyCertificateOutlined,
   CheckCircleOutlined,
+  KeyOutlined,
+  PlayCircleOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
 import type { DeploymentRecord, Project } from '../types';
 
@@ -431,14 +434,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         placement="bottomRight"
         menu={{
           items: [
-            ...(canViewSecrets ? [{ key: 'secrets', label: 'Secrets' }] : []),
-            { key: 'optimized-redeploy', label: 'Redeploy (optimized)', icon: <RocketOutlined />, title: 'Redeploy using the optimized image path and automatic cleanup' },
-            { key: 'start', label: 'Start', icon: <RocketOutlined /> },
+            { key: 'optimized-redeploy', label: 'Redeploy (optimized)', icon: <ThunderboltOutlined />, title: 'Redeploy using the optimized image path and automatic cleanup' },
+            { key: 'start', label: 'Start', icon: <PlayCircleOutlined /> },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
+            { type: 'divider' },
             { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
             { key: 'build-log', label: 'Build log', icon: <BuildOutlined />, disabled: !latest,
               title: latest ? 'Latest deployment' : 'No deployment recorded yet' },
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
+            ...(canViewSecrets ? [
+              { type: 'divider' as const },
+              { key: 'secrets', label: 'Secrets', icon: <KeyOutlined /> },
+            ] : []),
           ],
           onClick: ({ key }) => {
             if (key === 'secrets') setSecretProject(record);
