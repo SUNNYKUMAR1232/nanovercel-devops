@@ -41,7 +41,11 @@ func TestEvaluateComposePreflightBlocksDependencyCycle(t *testing.T) {
 
 func TestEvaluateMachineResources(t *testing.T) {
 	checks := EvaluateMachineResources(512, 1024)
-	if checks[0].Status != "warning" || checks[1].Status != "warning" { t.Fatalf("checks=%+v", checks) }
+	if checks[0].Status != "warning" || checks[1].Status != "warning" {
+		t.Fatalf("checks=%+v", checks)
+	}
 	checks = EvaluateMachineResources(4096, 8192)
-	if checks[0].Status != "passed" || checks[1].Status != "passed" { t.Fatalf("checks=%+v", checks) }
+	if checks[0].Status != "passed" || checks[1].Status != "passed" {
+		t.Fatalf("checks=%+v", checks)
+	}
 }
