@@ -494,7 +494,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         body: JSON.stringify({ projectId: id, action }),
       });
       if (res.ok) {
-        message.success(action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
+        message.success(action === 'optimized-redeploy' ? 'Optimized redeploy queued' : action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
         fetchDashboardData();
         return true;
       } else {
