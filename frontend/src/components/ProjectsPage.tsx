@@ -1,7 +1,7 @@
 import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
-import { historyServiceActions, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
+import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
@@ -150,7 +150,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     return () => media.revert();
   }, [hasRows, debouncedSearch]);
 
-  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const projectMap = new Map([...projects, controlPlane].map((p) => [p.id, p]));
 
   const latestByProject = latestDeployments(deployments);
   const latestChange = selectedProject ? latestByProject.get(selectedProject.id) : undefined;
@@ -494,6 +494,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const renderDeploymentActions = (deployment: DeploymentRecord) => {
     const project = projectMap.get(deployment.projectId);
+    const controls = historyJobControls(project, deployment, deployments);
+    const { services } = controls;
     const managed = project && project.id !== '__control_plane__' && deployment.machineAction !== 'remove';
     const cancel = deployment.status === 'queued' || ((deployment.status === 'building' || (deployment.status === 'running' && deployment.canCancel)) &&
       ['git', 'env', 'build'].includes(deployment.stage || ''));
@@ -509,7 +511,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(deployment)}>
           {deployment.machineAction ? 'Job log' : 'Build log'}
         </Button>
-        {project && historyServiceActions(project, deployment, deployments).map(action => {
+        {!services.length && <span title={controls.reason}>
+          <Button size="small" disabled>Start</Button> <Button size="small" disabled>Stop</Button>
+          <Text type="secondary" style={{display:'block', fontSize:12}}>{controls.reason}</Text>
+        </span>}
+        {project && services.map(action => {
           const label = action[0].toUpperCase() + action.slice(1);
           return <Popconfirm key={action} title={`${label} ${project.name}?`}
             description={`This affects the current service on ${machineName({ ...project, machineId: deployment.machineId })}.`}
@@ -518,15 +524,20 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <Button size="small" danger={action === 'stop'}>{label}</Button>
           </Popconfirm>;
         })}
-        {managed && cancel && <Popconfirm title="Cancel this job?" description="A running build command may finish before cancellation takes effect."
+        {controls.retryCleanup && project && <Popconfirm title={`Permanently delete ${project.name}?`}
+          description="Retrying cleanup removes project files, containers and volumes from the machine."
+          okText="Retry cleanup" okButtonProps={{danger:true}} onConfirm={() => onAction(project.id, 'purge')}>
+          <Button size="small" danger>Retry cleanup</Button>
+        </Popconfirm>}
+        {((managed && cancel) || (project && deployment.machineAction === 'remove' && deployment.status === 'queued')) && <Popconfirm title="Cancel this job?" description="A running build command may finish before cancellation takes effect."
           onConfirm={() => jobAction('cancel')} okText="Cancel job" cancelText="Keep running">
           <Button size="small" danger disabled={deployment.cancelRequested}>{deployment.cancelRequested ? 'Cancelling' : 'Cancel'}</Button>
         </Popconfirm>}
         {managed && !project.deletedAt && ['failed', 'cancelled'].includes(deployment.status) &&
           <Popconfirm title="Retry this job?" description={deployment.machineAction ? deployment.machineAction + ' service' : deployment.commit ? 'Rebuild ' + deployment.commit : 'Use the latest branch revision'}
             onConfirm={() => jobAction('retry')}><Button size="small" icon={<ReloadOutlined />}>Retry</Button></Popconfirm>}
-        {managed && ['failed', 'cancelled', 'ready', 'success'].includes(deployment.status) &&
-          <Popconfirm title="Delete this history record and log?" description="Running services are unaffected." okText="Delete" okButtonProps={{danger:true}}
+        {controls.canDelete &&
+          <Popconfirm title="Delete this history record?" description="Running services are unaffected." okText="Delete" okButtonProps={{danger:true}}
             onConfirm={() => jobAction('delete-job')}><Button size="small" danger>Delete</Button></Popconfirm>}
         {managed && !project.deletedAt && !isActiveDeployment(deployment.status) && !deployment.machineAction && deployment.commit && (
           <Popconfirm

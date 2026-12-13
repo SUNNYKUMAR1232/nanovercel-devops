@@ -5,6 +5,26 @@ import (
 	"time"
 )
 
+func canManagePanelHistory(claims SessionClaims) bool {
+	return claims.TenantID == "default" && claims.UserID == "admin"
+}
+
+// projects has already been scoped to the caller, including Trash.
+func visibleHistory(claims SessionClaims, projects []Project, jobs []DeploymentRecord) []DeploymentRecord {
+	allowed := make(map[string]bool)
+	for _, p := range projects {
+		allowed[p.ID] = true
+	}
+	allowed["__control_plane__"] = canManagePanelHistory(claims)
+	out := make([]DeploymentRecord, 0, len(jobs))
+	for _, job := range jobs {
+		if allowed[job.ProjectID] {
+			out = append(out, job)
+		}
+	}
+	return out
+}
+
 func runtimeStatus(action string) string {
 	if action == "stop" {
 		return "stopped"
@@ -47,8 +67,13 @@ func queueRuntimeAction(w http.ResponseWriter, p Project, action string) {
 func controlDeployment(w http.ResponseWriter, p Project, id, action string) {
 	mu.Lock()
 	for i, d := range appState.Deployments {
-		if d.ID != id || id == "" || d.ProjectID != p.ID || p.ID == "__control_plane__" || d.MachineAction == "remove" {
+		if d.ID != id || id == "" || d.ProjectID != p.ID || (p.ID == "__control_plane__" && action != "delete-job") {
 			continue
+		}
+		if d.MachineAction == "remove" && action != "delete-job" && !(action == "cancel" && d.Status == "queued") {
+			mu.Unlock()
+			writeJSON(w, 409, map[string]string{"error": "Only queued cleanup jobs can be cancelled"})
+			return
 		}
 		done := d.Status == "ready" || d.Status == "failed" || d.Status == "cancelled" || d.Status == "success"
 		old := appState.Deployments
