@@ -1351,8 +1351,12 @@ func main() {
 			return
 		}
 		switch body.Action {
-		case "deploy":
-			rec, err := startAsyncDeploy(proj.ID, "manual", "")
+		case "deploy", "optimized-redeploy":
+			trigger := "manual"
+			if body.Action == "optimized-redeploy" {
+				trigger = "optimized-redeploy"
+			}
+			rec, err := startAsyncDeploy(proj.ID, trigger, "")
 			if err != nil {
 				writeJSON(w, 404, map[string]string{"error": err.Error()})
 				return

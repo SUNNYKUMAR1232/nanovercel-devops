@@ -114,8 +114,11 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
       { keyframes: { rotation: [0, -22, 19, -12, 7, 0], easeEach: 'sine.inOut' }, duration: 0.65 },
     ) : null
     for (const event of incoming.slice(0, 3).reverse()) {
-      api[event.type]({ key: event.id, title: <span ref={animateTitle} style={{ display: 'inline-block' }}>{event.title}</span>,
-        description: <div className="nv-toast-copy"><strong>{event.project}</strong><span>{event.detail}</span>{event.liveUrl && <a href={event.liveUrl} target="_blank" rel="noreferrer">{event.liveUrl} <ArrowRightOutlined /></a>}{event.commit && <small>Commit {event.commit.slice(0, 8)}</small>}</div>, placement: compact ? 'top' : 'bottomRight' })
+      const failed = event.type === 'error'
+      api[event.type]({ key: event.id, className: 'nv-deployment-toast', title: <span ref={animateTitle} className="nv-toast-title">{event.title}</span>,
+        description: <div className="nv-toast-copy"><strong>{event.project}</strong><span>{event.detail}</span>{event.liveUrl && <a href={event.liveUrl} target="_blank" rel="noreferrer">{event.liveUrl} <ArrowRightOutlined /></a>}{event.commit && <small>Commit {event.commit.slice(0, 8)}</small>}</div>,
+        btn: failed ? <Button size="small" type="link" onClick={() => { api.destroy(event.id); navigate('history') }}>View build log <ArrowRightOutlined /></Button> : undefined,
+        placement: compact ? 'top' : 'bottomRight', duration: failed ? 0 : 5 })
     }
     return () => { ring?.revert() }
   }, [events, api, inbox])

@@ -361,6 +361,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         placement="bottomRight"
         menu={{
           items: [
+            { key: 'optimized-redeploy', label: 'Redeploy (optimized)', icon: <RocketOutlined />, title: 'Redeploy using the optimized image path and automatic cleanup' },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
             { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
             { key: 'build-log', label: 'Build log', icon: <BuildOutlined />, disabled: !latest,
@@ -368,6 +369,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
           ],
           onClick: ({ key }) => {
+            if (key === 'optimized-redeploy') onAction(record.id, 'optimized-redeploy');
             if (key === 'restart') onAction(record.id, 'restart');
             if (key === 'analytics') onOpenAnalytics(record);
             if (key === 'build-log' && latest) void openDeployLog(latest);
