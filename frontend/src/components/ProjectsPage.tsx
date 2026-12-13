@@ -3,6 +3,7 @@ import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
 import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
 import { defaultRegistryImage } from '../projectBatch';
+import { deploymentModeForStack } from '../deploymentMode';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
@@ -450,7 +451,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     setSettingsProject(project);
     const useRegistryImage = project.stack === 'docker' && !project.startCmd && defaultRegistryImage(project.repoUrl || '');
     settingsForm.setFieldsValue({
-      deploymentMode: ['docker', 'docker-image'].includes(project.stack || '') ? 'docker' : 'vm',
+      deploymentMode: deploymentModeForStack(project.stack),
       machineId: project.machineId || '__host__',
       repoUrl: project.repoUrl || '',
       branch: project.branch || 'main',
