@@ -1,6 +1,6 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import { historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../src/projectList.ts'
+import { historyJobControls, latestDeployments, projectIconUrls, projectList, projectHealthLabel, serviceHealth } from '../src/projectList.ts'
 import { defaultRegistryImage } from '../src/projectBatch.ts'
 
 test('derives the default GHCR image from GitHub repositories', () => {
@@ -78,4 +78,13 @@ test('icons use the deployed origin or built-in logo and allow initials as fallb
   for (const publicUrl of [undefined, 'invalid', 'file:///tmp/app']) {
     assert.deepEqual(projectIconUrls({ publicUrl }), [])
   }
+})
+
+test('machine responses and local fallbacks do not claim public reachability', () => {
+  const remote = { machineId: 'worker', httpCode: 200, serviceState: 'active' }
+  assert.equal(projectHealthLabel(remote), 'MACHINE \u00b7 200')
+  const local = { ...remote, serviceState: 'local-only' }
+  assert.equal(serviceHealth(local), 'other')
+  assert.equal(projectHealthLabel(local), 'LOCAL ONLY \u00b7 200')
+  assert.equal(projectHealthLabel({ serviceState: 'active', httpCode: 200 }), 'LIVE \u00b7 200')
 })

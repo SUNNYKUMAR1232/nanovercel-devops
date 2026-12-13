@@ -72,3 +72,9 @@ Open an active deployment to follow Git, build and Compose output. Update the fu
 The dashboard replays up to 4,096 recent lines within 256 KiB. If streaming is interrupted, it requests saved snapshots every five seconds. After three consecutive snapshot failures, reopen the log to reconnect. A failed agent upload can leave a gap in both views. Check the agent journal locally when diagnosing connectivity.
 
 Git commands have a ten-minute limit and native build commands a one-hour limit. Docker uses the existing per-command timeouts. A timeout stops the local command group and fails the job. Containers and completed migrations may remain. Inspect the target before retrying. Reverting the worker restores the previous reporting behavior without a state migration.
+
+### Remote health and verification
+
+A MACHINE response is a check against the assigned machine. It cannot confirm public DNS or end-user connectivity. LOCAL ONLY means the agent reported a successful local response but the configured domain probe returned no HTTP result or could not run. Check DNS, HTTPS reachability and Caddy separately.
+
+Compose verification checks running services, the local port and Caddy synchronization for the selected public service. For a configured domain the worker also checks the local Caddy certificate using the assigned hostname. A pending or invalid certificate produces a warning because issuance is asynchronous. Ready means the services started and does not guarantee public HTTPS. A successful check can precede the final job report. The updated worker retries transient failures of route configuration reads and final reports twice after one and two seconds. It does not rerun migrations as part of a report retry. If delivery still fails, inspect the agent journal and the running services before retrying. Existing lease recovery can requeue an unreported deployment.

@@ -30,6 +30,15 @@ export function serviceHealth(project: Project) {
   return 'other'
 }
 
+export function projectHealthLabel(project: Project) {
+  const state = project.serviceState || 'unknown'
+  const code = project.httpCode || 0
+  const label = serviceHealth(project) === 'live'
+    ? (project.activeMachineId || project.machineId ? 'MACHINE' : 'LIVE')
+    : state.replaceAll('-', ' ').toUpperCase()
+  return code ? label + ' \u00b7 ' + code : label
+}
+
 export function latestDeployments(deployments: DeploymentRecord[]) {
   const latest = new Map<string, DeploymentRecord>()
   const started = (record: DeploymentRecord) => Date.parse(record.startedAt || '') || 0

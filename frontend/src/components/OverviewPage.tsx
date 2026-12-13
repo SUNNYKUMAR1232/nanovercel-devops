@@ -26,7 +26,7 @@ type Summary = {
 type OverviewData = { utcDate: string; projects: Record<string, Summary | null> }
 const fmt = (value?: number) => value == null ? '-' : value.toLocaleString()
 const percent = (n: number, total: number) => total ? Math.round(100 * n / total) + '%' : '-'
-const healthy = (p: Project) => p.httpCode ? p.httpCode >= 200 && p.httpCode < 400 : p.serviceState === 'active'
+const healthy = (p: Project) => p.serviceState !== 'local-only' && (p.httpCode ? p.httpCode >= 200 && p.httpCode < 400 : p.serviceState === 'active')
 const succeeded = (status: string) => ['ready', 'success', 'succeeded'].includes(status)
 const failed = (status: string) => ['failed', 'error', 'failure'].includes(status)
 const dateLabel = (value: number) => new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })

@@ -26,6 +26,9 @@ func TestAgentHealthFallback(t *testing.T) {
 		}
 	}
 	m.ProjectChecks["demo"] = projectCheck{Port: 3002, Path: "/ready", Code: 200, received: now}
+	if state, code, _ := remoteProjectHealth(p, m, "app.example.org", now); state != "local-only" || code != 200 {
+		t.Fatal("local check incorrectly confirmed domain", state, code)
+	}
 	for _, changed := range []Project{{ID: "demo", Port: 3003, HealthPath: "ready"}, {ID: "demo", Port: 3002, HealthPath: "other"}} {
 		if state, _, _ := remoteProjectHealth(changed, m, "", now); state != "unreachable" {
 			t.Fatal(state)

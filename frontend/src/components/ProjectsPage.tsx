@@ -1,7 +1,7 @@
 import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
-import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
+import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, projectHealthLabel, serviceHealth } from '../projectList';
 import { deploymentModeForStack } from '../deploymentMode';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -383,13 +383,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   };
 
   const renderProjectStatus = (project: Project) => {
-    const state = project.serviceState || 'unknown';
-    const code = project.httpCode || 0;
     const status = serviceHealth(project);
-    const isLive = status === 'live';
-    const color = isLive ? 'green' : status === 'error' ? 'red' : 'gold';
-    const label = (isLive ? 'LIVE' : state.replaceAll('-', ' ').toUpperCase()) + (code ? ` · ${code}` : '');
-    return <Tag color={color}>{label}</Tag>;
+    const latest = latestByProject.get(project.id);
+    const verifying = latest?.status === 'running' && latest.stage === 'verify';
+    const color = status === 'live' ? 'green' : status === 'error' ? 'red' : 'gold';
+    return <Space direction="vertical" size={2}>
+      <Tag color={color}>{projectHealthLabel(project)}</Tag>
+      {project.serviceState === 'local-only' && <Text type="warning">Public URL unverified</Text>}
+      {verifying && <Text type="secondary">Verifying deployment</Text>}
+    </Space>;
   };
 
   const renderProjectActions = (record: Project) => {

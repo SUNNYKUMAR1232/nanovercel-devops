@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -49,6 +50,21 @@ def api_post(path, payload):
     )
     with urllib.request.urlopen(request, timeout=20, context=TLS_CONTEXT) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+def retryable_post(path, payload):
+    # Only use for config reads and final reports. Claims and progress logs
+    # cannot be safely replayed when the response is lost.
+    for delay in (1, 2):
+        try:
+            return api_post(path, payload)
+        except urllib.error.HTTPError as error:
+            if error.code not in (408, 429, 500, 502, 503, 504):
+                raise
+        except (OSError, http.client.HTTPException):
+            pass
+        time.sleep(delay)
+    return api_post(path, payload)
 
 
 def public_ip():
@@ -217,8 +233,13 @@ def deploy_compose(project, deployment_id, app_dir, commit):
         if public:
             if public not in health.splitlines():
                 raise RuntimeError("Selected public Compose service is not running")
+            report(deployment_id, "verify", "Checking the service on the local port.\n", commit=commit)
             verify_project_health(project)
-            sync_machine_config()
+            report(deployment_id, "verify", "Local check passed. Synchronizing Caddy routes.\n", commit=commit)
+            config = sync_machine_config()
+            message = compose_tls_status(project_id=project["id"], config=config)
+            if message:
+                report(deployment_id, "verify", message, commit=commit)
         report(deployment_id, "done", "Compose services are running.\n", status="ready", commit=commit)
     finally:
         try: os.unlink(env_path)
@@ -467,20 +488,39 @@ def render_caddy_config(config):
     return "# Managed by NanoVercel machine agent\n" + "\n".join(blocks)
 
 
+def compose_tls_status(project_id, config):
+    # Certificate issuance is asynchronous. Check Caddy locally with the actual
+    # SNI name, without dialing a repository-controlled hostname.
+    for route in config.get("projects") or []:
+        if route.get("id") != project_id:
+            continue
+        host = project_host(route, config)
+        if not host:
+            return ""
+        try:
+            with socket.create_connection(("127.0.0.1", 443), timeout=4) as conn:
+                with TLS_CONTEXT.wrap_socket(conn, server_hostname=host):
+                    return "Caddy presented a valid certificate locally. Public connectivity is unverified.\n"
+        except (OSError, ValueError):
+            return ("WARNING: Local HTTPS is not ready. Check Caddy certificate logs, "
+                    "domain DNS and public ports 80 and 443. Certificate issuance may still be pending.\n")
+    return ""
+
+
 def sync_machine_config():
     with proxy_lock:
-        apply_machine_config()
+        return apply_machine_config()
 
 
 def apply_machine_config():
-    config = api_post("/api/machines/config", {})
+    config = retryable_post("/api/machines/config", {})
     text = render_caddy_config(config)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     marker = "/var/lib/nanovercel/.caddy-config-sha256"
     try:
         with open(marker, "r", encoding="ascii") as source:
             if source.read().strip() == digest:
-                return
+                return config
     except FileNotFoundError:
         pass
     os.makedirs("/etc/caddy", mode=0o755, exist_ok=True)
@@ -532,6 +572,7 @@ def apply_machine_config():
     with open(marker, "w", encoding="ascii") as output:
         output.write(digest)
     print("Caddy routes synchronized for {} project(s).".format(len(config.get("projects") or [])), flush=True)
+    return config
 
 
 class DeploymentCancelled(Exception):
@@ -548,8 +589,9 @@ def report(deployment_id, stage, log="", status="", commit="", imported_env=None
     }
     if imported_env:
         payload["importedEnvVars"] = imported_env
+    post = retryable_post if status in ("ready", "failed") else api_post
     try:
-        response = api_post("/api/machines/jobs/report", payload)
+        response = post("/api/machines/jobs/report", payload)
     except Exception as error:
         if stage == "systemd" and not status:
             raise
