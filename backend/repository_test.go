@@ -87,7 +87,7 @@ func TestRepositoryValidation(t *testing.T) {
 		{"Go", repositoryFiles{"cmd/app": {"go.mod", "main.go"}}, "cmd/app", "go", ""},
 		{"invalid", repositoryFiles{".": {"package.json", "invalid-json"}}, "", "", "invalid JSON"},
 		{"no start", repositoryFiles{".": {"package.json", "script:build"}}, "", "", "start script"},
-		{"containers", repositoryFiles{".": {"compose.yaml", "Dockerfile"}}, "", "", "compose.yaml"},
+		{"containers", repositoryFiles{".": {"compose.release.yaml", "Dockerfile"}}, "", "", "compose.release.yaml"},
 		{"missing", repositoryFiles{}, "", "", "no supported"},
 		{"Python package", repositoryFiles{"api": {"pyproject.toml", "main.py", "dep:uvicorn"}}, "api", "python", ""},
 		{"workspace", repositoryFiles{".": {"package.json", "workspaces", "script:start", "script:build"}, "apps/web": {"package.json", "dep:next"}}, ".", "node", ""},

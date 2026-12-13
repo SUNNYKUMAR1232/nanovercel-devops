@@ -65,7 +65,8 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
           const services = data.compose.services ?? []
           const publicService = services.find((service: ComposeService) => service.public && service.ports?.length)
           const match = publicService?.ports?.[0]?.match(/(?:^|:)(\d+)(?:$|[-:])/)
-          form.setFieldsValue({ stack: 'compose', composePublicService: publicService?.name, port: match ? Number(match[1]) : undefined, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
+          const composeFile = (data.containers ?? []).find((file: string) => /(?:^|\/)(?:compose|docker-compose)(?:\.[^/]+)?\.ya?ml$/i.test(file))
+          form.setFieldsValue({ stack: 'compose', composeFile: composeFile || form.getFieldValue('composeFile') || 'compose.yaml', composePublicService: publicService?.name, port: match ? Number(match[1]) : undefined, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         }
         if (!settings && !compose && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)

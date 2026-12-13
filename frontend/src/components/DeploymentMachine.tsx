@@ -1,4 +1,4 @@
-import { Button, Form, Radio, Select } from 'antd';
+import { Button, Form, Input, Radio, Select } from 'antd';
 import './deploymentMode.css';
 import { CloudServerOutlined, DockerOutlined, ClusterOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { useFleet } from '../useFleet';
@@ -81,8 +81,8 @@ export function DeploymentMachine({ source, project }: { source: Source; project
     ]} />
   </Form.Item>}
   {compose && <Form.Item name="composeFile" label="Compose configuration" initialValue="compose.yaml"
-    extra="The file is validated on the target machine before services start. Use a repository-relative path.">
-    <Select options={["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"].map(value => ({ value, label: value }))} />
+    extra="Detected from the repository when available. You can enter any repository-relative Compose filename, such as compose.release.yaml.">
+    <Input placeholder="compose.release.yaml" />
   </Form.Item>}
   </>;
 }
