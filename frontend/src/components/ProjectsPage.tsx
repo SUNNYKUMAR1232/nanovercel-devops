@@ -1,7 +1,7 @@
 import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
-import { projectList } from '../projectList';
+import { projectList, serviceHealth } from '../projectList';
 import React, { useEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
 import {
@@ -25,6 +25,7 @@ import {
   CheckCircleOutlined,
 } from '@ant-design/icons';
 import type { DeploymentRecord, Project } from '../types';
+import { gsap } from 'gsap';
 
 const { Text } = Typography;
 
@@ -107,6 +108,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogConnection, setDepLogConnection] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'complete' | 'error'>('idle');
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const projectHeroRef = useRef<HTMLElement | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsForm] = Form.useForm();
   const dockerMode = Form.useWatch('deploymentMode', settingsForm) === 'docker';
@@ -117,7 +119,24 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logGenerationRef = useRef(0);
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
-  const filtered = projectList(projects).filter(
+  const [health, setHealth] = useState<'all' | ReturnType<typeof serviceHealth>>('all');
+  useEffect(() => {
+    const hero = projectHeroRef.current;
+    if (!hero || mode !== 'projects') return;
+    const media = gsap.matchMedia();
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.from(hero.children, { y: 8, opacity: 0, duration: 0.28, stagger: 0.05, clearProps: 'opacity,transform' });
+    });
+    return () => media.revert();
+  }, [mode]);
+
+  const services = projectList(projects);
+  const filters = [
+    ['all', 'All services'], ['live', 'Live'], ['error', 'Needs attention'], ['other', 'Other'],
+  ] as const;
+  const matchesHealth = (project: Project, key: typeof health) =>
+    key === 'all' || serviceHealth(project) === key;
+  const filtered = services.filter(p => matchesHealth(p, health)).filter(
     (p) =>
       p.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
       (p.publicUrl || p.host || '').toLowerCase().includes(debouncedSearch.toLowerCase())
@@ -305,8 +324,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const renderProjectStatus = (project: Project) => {
     const state = project.serviceState || 'unknown';
     const code = project.httpCode || 0;
-    const isLive = ['active', 'static'].includes(state) && code >= 200 && code < 400;
-    const color = isLive ? 'green' : ['inactive', 'failed', 'degraded'].includes(state) ? 'red' : 'gold';
+    const status = serviceHealth(project);
+    const isLive = status === 'live';
+    const color = isLive ? 'green' : status === 'error' ? 'red' : 'gold';
     const label = (isLive ? 'LIVE' : state.replaceAll('-', ' ').toUpperCase()) + (code ? ` · ${code}` : '');
     return <Tag color={color}>{label}</Tag>;
   };
@@ -648,8 +668,32 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     error: 'Live updates unavailable',
   }[depLogConnection];
 
+  const noMatches = (
+    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No services match your filters">
+      <Button onClick={() => { setSearchText(''); setHealth('all'); }}>Clear filters</Button>
+    </Empty>
+  );
+
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      {mode === 'projects' && (
+        <section ref={projectHeroRef} className="nv-service-overview" aria-label="Project command center">
+          <div className="nv-service-toolbar">
+            <h2>Project command center</h2>
+            <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>New Project</Button>
+          </div>
+          <div className="nv-service-filters" role="group" aria-label="Filter by service health">
+            {filters.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={health === key} onClick={() => setHealth(key)}>
+                <span>{label}</span>
+                <strong>{loading ? '...' : services.filter(p => matchesHealth(p, key)).length}</strong>
+              </button>
+            ))}
+          </div>
+          <Input allowClear prefix={<SearchOutlined />} aria-label="Search services"
+            placeholder="Search by name or URL" value={searchText} onChange={e => setSearchText(e.target.value)} />
+        </section>
+      )}
       {active.length > 0 && (
         <Card size="small" title="Deployment activity" extra={
           <Space size={4}>
@@ -675,23 +719,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           </div>
         </Card>
       )}
-      {mode === 'projects' && <Card
-        extra={
-          <Space wrap>
-            <Input
-              allowClear
-              prefix={<SearchOutlined />}
-              placeholder="Filter projects..."
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              style={{ width: 220 }}
-            />
-            <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
-              New Project
-            </Button>
-          </Space>
-        }
-      >
+      {mode === 'projects' && <Card>
         <div className="nv-responsive-record-list">
           {loading ? (
             <PageLoader size="panel" label="Loading records" />
@@ -722,13 +750,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                 {renderProjectActions(project)}
               </article>
             ))
-          ) : (
-            <Empty description="No projects deployed yet">
-              <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
-                Deploy Your First Project
-              </Button>
-            </Empty>
-          )}
+          ) : noMatches}
         </div>
         <Table
           className="nv-responsive-desktop-table"
@@ -738,15 +760,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           columns={columns}
           pagination={false}
           scroll={{ x: 'max-content' }}
-          locale={{
-            emptyText: (
-              <Empty description="No projects deployed yet">
-                <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
-                  Deploy Your First Project
-                </Button>
-              </Empty>
-            ),
-          }}
+          locale={{ emptyText: noMatches }}
         />
       </Card>}
 
