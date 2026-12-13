@@ -40,8 +40,14 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
   const key = JSON.stringify([repo, branch, attempt])
   const current = result?.key === key ? result : undefined
   const preview = current?.data
-  const multiple = !settings && (preview?.apps.length || 0) > 1
-  const chosen = preview?.apps.find(app => app.rootDir === root)
+  const apps = preview?.apps ?? []
+  const containers = preview?.containers ?? []
+  const composeServices = preview?.compose?.services ?? []
+  const composeVariables = preview?.compose?.variables ?? []
+  const composeWarnings = preview?.compose?.warnings ?? []
+  const preflightChecks = preview?.preflight?.checks ?? []
+  const multiple = !settings && apps.length > 1
+  const chosen = apps.find(app => app.rootDir === root)
 
   useEffect(() => {
     if (!settings && !docker && !compose) form.setFieldsValue({ applications: [], rootDir: undefined, stack: undefined, publishDir: undefined })
@@ -56,14 +62,15 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         if (controller.signal.aborted) return
         setResult({ key, data })
         if (!settings && compose && data.compose) {
-          const publicService = data.compose.services.find((service: ComposeService) => service.public && service.ports?.length)
+          const services = data.compose.services ?? []
+          const publicService = services.find((service: ComposeService) => service.public && service.ports?.length)
           const match = publicService?.ports?.[0]?.match(/(?:^|:)(\d+)(?:$|[-:])/)
-          form.setFieldsValue({ stack: 'compose', composePublicService: publicService?.name, port: match ? Number(match[1]) : undefined, migrationServices: data.compose.services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
+          form.setFieldsValue({ stack: 'compose', composePublicService: publicService?.name, port: match ? Number(match[1]) : undefined, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         }
         if (!settings && !compose && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)
           const match = valid.find(app => app.rootDir === '.') || (valid.length === 1 ? valid[0] : undefined)
-          if (data.apps.length > 1) form.setFieldsValue({ applications: match ? [match] : [] })
+          if ((data.apps ?? []).length > 1) form.setFieldsValue({ applications: match ? [match] : [] })
           else if (match) form.setFieldsValue({ rootDir: match.rootDir, stack: match.stack, publishDir: match.publishDir })
         }
         if (!settings && form.getFieldValue('deploymentMode') === 'docker' && data.containers?.length) {
@@ -77,13 +84,13 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
   }, [repo, branch, supported, settings, key, form, docker, compose])
 
   const select = (dir: string) => {
-    const app = preview?.apps.find(a => a.rootDir === dir)
+    const app = apps.find(a => a.rootDir === dir)
     if (!settings && app) form.setFieldsValue({ stack: app.stack, publishDir: app.publishDir })
   }
   const validate = async () => {
     if (!deploy || settings) return
     if (supported && !current) throw Error('Wait for repository detection to finish.')
-    if (preview && !chosen) throw Error(preview.apps.length ? 'Choose the app to deploy.' : 'Save without auto deploy and configure custom commands in Settings.')
+    if (preview && !chosen) throw Error(apps.length ? 'Choose the app to deploy.' : 'Save without auto deploy and configure custom commands in Settings.')
     if (chosen?.issue) throw Error(chosen.issue)
   }
   if (docker && !compose) return <>
@@ -100,19 +107,19 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
       {supported && !current && 'Checking the selected branch…'}
       {current?.error && <>{current.error} <Button type="link" size="small" onClick={() => retry(n => n + 1)}>Retry</Button></>}
       {(!supported || current?.error) && <div>Set a folder or leave it blank to detect after checkout.</div>}
-      {preview && (preview.apps.length > 1 ? (settings ? 'Choose one application for this project.' : 'Choose one or more apps. Each gets its own project, settings and logs. Builds run in parallel when memory allows.') :
-        preview.apps.length === 1 ? 'One application found.' : 'No supported app found. Check the branch or configure a custom runtime.')}
-      {!!preview?.containers.length && <div>Container files · {preview.containers.join(', ')}. Docker is not started automatically.</div>}
+      {preview && (apps.length > 1 ? (settings ? 'Choose one application for this project.' : 'Choose one or more apps. Each gets its own project, settings and logs. Builds run in parallel when memory allows.') :
+        apps.length === 1 ? 'One application found.' : 'No supported app found. Check the branch or configure a custom runtime.')}
+      {!!containers.length && <div>Container files · {containers.join(', ')}. Docker is not started automatically.</div>}
     </div>
     {preview?.compose && <div className="nv-compose-review" aria-label="Compose deployment review">
       <strong>Compose deployment review</strong>
-      <div className="nv-compose-services">{preview.compose.services.map(service => <div key={service.name}><b>{service.name}</b><span>{service.type || 'application'}{service.public ? ' · public' : ' · private'}</span>{service.ports?.length ? <small>{service.ports.join(', ')}</small> : null}</div>)}</div>
-      {!!preview.compose.variables.length && <div><b>Configuration detected</b><div className="nv-compose-vars">{preview.compose.variables.map(variable => <span key={variable.name}>{variable.name}{variable.hasDefault ? ' · default' : variable.requirement === ':?' ? ' · required' : ' · review'}</span>)}</div></div>}
-      {!!preview.compose.warnings.length && <Typography.Text type="warning">Security review: {preview.compose.warnings.join(' ')}</Typography.Text>}
-      {preview.preflight && <div className={preview.preflight.ready ? 'nv-preflight-ready' : 'nv-preflight-blocked'}>{preview.preflight.ready ? 'Ready for deployment review' : 'Deployment blocked until required configuration is provided'}{preview.preflight.checks.filter(check => check.status !== 'passed').map(check => <div key={check.name}>{check.status}: {check.message}</div>)}</div>}
+      <div className="nv-compose-services">{composeServices.map(service => <div key={service.name}><b>{service.name}</b><span>{service.type || 'application'}{service.public ? ' · public' : ' · private'}</span>{service.ports?.length ? <small>{service.ports.join(', ')}</small> : null}</div>)}</div>
+      {!!composeVariables.length && <div><b>Configuration detected</b><div className="nv-compose-vars">{composeVariables.map(variable => <span key={variable.name}>{variable.name}{variable.hasDefault ? ' · default' : variable.requirement === ':?' ? ' · required' : ' · review'}</span>)}</div></div>}
+      {!!composeWarnings.length && <Typography.Text type="warning">Security review: {composeWarnings.join(' ')}</Typography.Text>}
+      {preview.preflight && <div className={preview.preflight.ready ? 'nv-preflight-ready' : 'nv-preflight-blocked'}>{preview.preflight.ready ? 'Ready for deployment review' : 'Deployment blocked until required configuration is provided'}{preflightChecks.filter(check => check.status !== 'passed').map(check => <div key={check.name}>{check.status}: {check.message}</div>)}</div>}
     </div>}
     {!settings && compose && preview?.compose && <Form.Item name="composePublicService" label="Public Compose service" extra="This service receives the project domain. Its published host port is used for Caddy routing.">
-      <Select options={preview.compose.services.filter(service => service.public).map(service => ({ value: service.name, label: service.name + (service.ports?.length ? ' · ' + service.ports[0] : '') }))} placeholder="Choose the public service" />
+      <Select options={composeServices.filter(service => service.public).map(service => ({ value: service.name, label: service.name + (service.ports?.length ? ' · ' + service.ports[0] : '') }))} placeholder="Choose the public service" />
     </Form.Item>}
     {!settings && <>
       <Form.Item name="stack" hidden><Input /></Form.Item>
@@ -124,12 +131,12 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         } }]}>
         <AppPicker apps={preview!.apps} deploy={deploy} />
       </Form.Item> : <Form.Item name="rootDir" label="Application folder" rules={[{ validator: validate }]}>
-        {preview?.apps.length ? <Select placeholder="Choose an application" onChange={select} options={preview.apps.map(app => ({
+        {apps.length ? <Select placeholder="Choose an application" onChange={select} options={apps.map(app => ({
           value: app.rootDir, label: app.rootDir + ' · ' + app.framework,
         }))} /> : <Input placeholder="Auto-detect after checkout" />}
       </Form.Item>}
     </>}
-    {settings && preview && <div className="nv-repo-choices">{preview.apps.map(app =>
+    {settings && preview && <div className="nv-repo-choices">{apps.map(app =>
       <Button size="small" key={app.rootDir} onClick={() => form.setFieldsValue({
         rootDir: app.rootDir, stack: app.stack, publishDir: app.publishDir || '', buildCmd: app.buildCmd, startCmd: app.startCmd,
       })}>Use {app.rootDir} · {app.framework}</Button>)}</div>}
