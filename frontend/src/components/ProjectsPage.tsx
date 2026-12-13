@@ -2,7 +2,8 @@ import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
 import { projectList, serviceHealth } from '../projectList';
-import React, { useEffect, useRef, useState } from 'react';
+import { gsap } from 'gsap';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
 import {
   PlusOutlined,
@@ -117,11 +118,23 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logGenerationRef = useRef(0);
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
-  const filtered = projectList(projects).filter(
-    (p) =>
-      p.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-      (p.publicUrl || p.host || '').toLowerCase().includes(debouncedSearch.toLowerCase())
-  );
+  const filtered = projectList(projects, debouncedSearch);
+  const initialLoading = loading && !projects.length;
+  const tableRef = useRef<HTMLTableElement>(null);
+  const hasRows = mode === 'projects' && !initialLoading && filtered.length > 0;
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!table || !hasRows) return;
+    const media = gsap.matchMedia();
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      const rows = Array.from(table.tBodies[0].rows).slice(0, 12);
+      gsap.from(rows, {
+        opacity: 0, y: 9, duration: 0.32, stagger: 0.035,
+        ease: 'power2.out', clearProps: 'opacity,transform',
+      });
+    });
+    return () => media.revert();
+  }, [hasRows, debouncedSearch]);
 
   const projectMap = new Map(projects.map((p) => [p.id, p]));
 
@@ -315,7 +328,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const renderProjectActions = (record: Project) => {
     if (record.id === '__control_plane__') {
       return (
-        <Space className="nv-responsive-record-actions" wrap>
+        <Space className="nv-project-actions" wrap>
           <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
             Logs
           </Button>
@@ -327,11 +340,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       );
     }
     return (
-    <Space className="nv-responsive-record-actions" wrap>
-      <Button size="small" icon={<SettingOutlined />} onClick={() => openSettings(record)}>
-        Settings
-      </Button>
-      <Button size="small" type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
+    <Space className="nv-project-actions" wrap>
+      <Button title="Settings" aria-label={`Settings for ${record.name}`} icon={<SettingOutlined />} onClick={() => openSettings(record)} />
+      <Button type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
         Deploy
       </Button>
       <Dropdown
@@ -350,9 +361,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           },
         }}
       >
-        <Button size="small" icon={<EllipsisOutlined />} aria-label={`More actions for ${record.name}`}>
-          More
-        </Button>
+        <Button title="More actions" icon={<EllipsisOutlined />} aria-label={`More actions for ${record.name}`} />
       </Dropdown>
       <Popconfirm
         title={`Stop ${record.name}?`}
@@ -361,9 +370,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         okText="Stop"
         okButtonProps={{ danger: true }}
       >
-        <Button size="small" danger icon={<StopOutlined />}>
-          Stop
-        </Button>
+        <Button type="text" danger title="Stop" aria-label={`Stop ${record.name}`} icon={<StopOutlined />} />
       </Popconfirm>
       <Popconfirm
         title={`Move ${record.name} to Trash?`}
@@ -372,9 +379,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         okText="Move to Trash"
         okButtonProps={{ danger: true }}
       >
-        <Button size="small" danger icon={<DeleteOutlined />}>
-          Delete
-        </Button>
+        <Button type="text" danger title="Delete" aria-label={`Delete ${record.name}`} icon={<DeleteOutlined />} />
       </Popconfirm>
     </Space>
   );
@@ -502,51 +507,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const machineName = (project: Project) => project.machineId
     ? source.fleet?.machines.find(m => m.id === project.machineId)?.name || project.machineId
     : 'Control plane';
-
-  const columns = [
-    {
-      title: 'Project',
-      dataIndex: 'name',
-      key: 'name',
-      render: (name: string, r: Project) => (
-        <Space direction="vertical" size={0}>
-          <Button type="link" className="nv-project-name-link" onClick={() => openProjectChange(r)}>{name}</Button>
-          <Text type="secondary">Target: {machineName(r)} / {r.stack?.startsWith('docker') ? 'Docker' : 'VM'}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {r.stack || 'node'} · :{r.port || '--'} {r.lastCommit ? `· ${r.lastCommit}` : ''}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: 'Live URL',
-      key: 'publicUrl',
-      render: (_: unknown, r: Project) =>
-        r.publicUrl ? (
-          <a href={r.publicUrl} target="_blank" rel="noreferrer">
-            <LinkOutlined /> {r.publicUrl}
-          </a>
-        ) : (
-          <Text type="secondary">—</Text>
-        ),
-    },
-    {
-      title: 'Branch',
-      dataIndex: 'branch',
-      key: 'branch',
-      render: (b: string) => <Tag>{b || 'main'}</Tag>,
-    },
-    {
-      title: 'Status',
-      key: 'status',
-      render: (_: unknown, project: Project) => renderProjectStatus(project),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      render: (_: unknown, record: Project) => renderProjectActions(record),
-    },
-  ];
 
   const renderDeployColumns = (showProjectCol: boolean) => [
     ...(showProjectCol
@@ -688,48 +648,54 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             placeholder="Search by name or URL" value={searchText} onChange={e => setSearchText(e.target.value)} />
           <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>New Project</Button>
         </div>
-        <div className="nv-responsive-record-list">
-          {loading ? (
-            <PageLoader size="panel" label="Loading records" />
-          ) : filtered.length > 0 ? (
-            filtered.map((project) => (
-              <article className="nv-responsive-record" key={project.id}>
-                <div className="nv-responsive-record-heading">
-                  <div className="nv-responsive-record-copy">
-                    <Button type="link" className="nv-responsive-record-title nv-project-name-link" onClick={() => openProjectChange(project)}>{project.name}</Button>
-                    <Text type="secondary">
-                      {project.stack || 'node'} · :{project.port || '--'}
-                      {project.lastCommit ? ` · ${project.lastCommit}` : ''}
-                    </Text>
-                  </div>
-                  {renderProjectStatus(project)}
-                </div>
-                <div className="nv-responsive-record-meta">
-                  <Tag>{project.branch || 'main'}</Tag>
-                  <Tag>Target: {machineName(project)} / {project.stack?.startsWith('docker') ? 'Docker' : 'VM'}</Tag>
-                  {project.publicUrl ? (
-                    <a className="nv-responsive-record-url" href={project.publicUrl} target="_blank" rel="noreferrer">
-                      <LinkOutlined /> {project.publicUrl}
-                    </a>
-                  ) : (
-                    <Text type="secondary">No public URL</Text>
-                  )}
-                </div>
-                {renderProjectActions(project)}
-              </article>
-            ))
-          ) : noMatches}
+        <div className="nv-project-list">
+          {initialLoading ? <PageLoader size="panel" label="Loading projects" /> : !filtered.length ? noMatches : (
+            <table ref={tableRef} aria-label="Projects" aria-busy={loading}>
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  <th>Status</th>
+                  <th>Source</th>
+                  <th>Runtime</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(project => (
+                  <tr key={project.id}>
+                    <th scope="row">
+                      <div className="nv-project-identity">
+                        <span className="nv-project-monogram" aria-hidden="true">
+                          {project.id === '__control_plane__' ? <SafetyCertificateOutlined /> : project.name.slice(0, 2).toUpperCase()}
+                        </span>
+                        <div>
+                          <button className="nv-project-name-link" onClick={() => openProjectChange(project)}>{project.name}</button>
+                          {project.publicUrl ? (
+                            <a href={project.publicUrl} title={project.publicUrl} target="_blank" rel="noreferrer">
+                              <LinkOutlined /> {project.publicUrl.replace(/^https?:\/\//, '')}
+                            </a>
+                          ) : <Text type="secondary">No public URL</Text>}
+                        </div>
+                      </div>
+                    </th>
+                    <td>{renderProjectStatus(project)}</td>
+                    <td>
+                      <div><BranchesOutlined /> {project.branch || 'main'}</div>
+                      <code title={project.lastCommit}>{project.lastCommit?.slice(0, 8) || 'No commit'}</code>
+                    </td>
+                    <td>
+                      <div><CloudServerOutlined /> {machineName(project)}</div>
+                      <Text type="secondary">
+                        {project.stack?.startsWith('docker') ? 'Docker' : 'VM'} &middot; {project.stack || 'node'} &middot; :{project.port || '--'}
+                      </Text>
+                    </td>
+                    <td>{renderProjectActions(project)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
-        <Table
-          className="nv-responsive-desktop-table"
-          rowKey="id"
-          loading={tableLoader(loading)}
-          dataSource={filtered}
-          columns={columns}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: noMatches }}
-        />
       </Card>}
 
       {mode === 'history' && <Card
