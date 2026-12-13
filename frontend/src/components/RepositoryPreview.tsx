@@ -55,7 +55,11 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         if (!response.ok || !Array.isArray(data.apps)) throw Error(data.error || 'Preview unavailable.')
         if (controller.signal.aborted) return
         setResult({ key, data })
-        if (!settings && compose && data.compose) form.setFieldsValue({ stack: 'compose', migrationServices: data.compose.services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
+        if (!settings && compose && data.compose) {
+          const publicService = data.compose.services.find((service: ComposeService) => service.public && service.ports?.length)
+          const match = publicService?.ports?.[0]?.match(/(?:^|:)(\d+)(?:$|[-:])/)
+          form.setFieldsValue({ stack: 'compose', port: match ? Number(match[1]) : undefined, migrationServices: data.compose.services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
+        }
         if (!settings && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)
           const match = valid.find(app => app.rootDir === '.') || (valid.length === 1 ? valid[0] : undefined)
