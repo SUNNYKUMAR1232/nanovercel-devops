@@ -1,6 +1,19 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import { latestDeployments, projectIconUrls, projectList, serviceHealth } from '../src/projectList.ts'
+import { historyServiceActions, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../src/projectList.ts'
+
+test('history controls target only idle projects on the displayed machine', () => {
+  const project = { id: 'app', machineId: 'old', activeMachineId: 'current' }
+  const job = { projectId: 'app', machineId: 'current', status: 'ready' }
+  assert.deepEqual(historyServiceActions(project, job, [job]), ['start', 'restart', 'stop'])
+  assert.deepEqual(historyServiceActions(project, { ...job, machineId: 'old' }, []), [])
+  for (const status of ['queued', 'building', 'running']) {
+    assert.deepEqual(historyServiceActions(project, job, [{ ...job, status }]), [])
+  }
+  for (const changes of [{ deletedAt: 'today' }, { stack: 'frontend-static' }]) {
+    assert.deepEqual(historyServiceActions({ ...project, ...changes }, job, []), [])
+  }
+})
 
 test('service totals include the control plane once and exclude deleted projects', () => {
   const rows = projectList([{ id: '__control_plane__' }, { deletedAt: '2026-01-01' }, { serviceState: 'failed' }])
