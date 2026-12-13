@@ -1,0 +1,127 @@
+.nv-docker-tabs {
+  --surface: #8599b70a;
+  --quiet: #8599b713;
+  margin-top: 14px;
+}
+.nv-docker-tabs [data-section=containers] { --accent: #3b98ff }
+.nv-docker-tabs [data-section=images] { --accent: #9773f2 }
+.nv-docker-tabs [data-section=volumes] { --accent: #19b49e }
+.nv-docker-tabs [data-section=networks] { --accent: #21afda }
+.nv-docker-tabs [data-section=stacks] { --accent: #e89739 }
+.nv-docker-tabs [data-section=history] { --accent: #df759f }
+.nv-docker-nav {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  gap: 5px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.nv-docker-nav button {
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 11px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  justify-items: start;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: left;
+}
+.nv-docker-nav button > .anticon { font-size: 20px; color: var(--accent) }
+.nv-docker-nav button > span:nth-child(2) { grid-column: 1/-1; line-height: 1.25 }
+.nv-docker-nav button b {
+  grid-column: 2; grid-row: 1;
+  min-width: 23px; padding: 2px 7px; border-radius: 7px;
+  background: var(--quiet); font-size: 12px; font-weight: 600; line-height: 1.4; text-align: center;
+}
+.nv-docker-nav button:hover { background: var(--quiet) }
+.nv-docker-nav button[aria-selected=true] {
+  border-color: color-mix(in srgb,var(--accent) 55%, transparent);
+  background: linear-gradient(125deg,color-mix(in srgb,var(--accent) 19%,transparent),color-mix(in srgb,var(--accent) 6%,transparent));
+  box-shadow: inset 0 -2px color-mix(in srgb,var(--accent) 80%,transparent);
+  font-weight: 650;
+}
+.nv-docker-nav button[aria-selected=true] b { background: color-mix(in srgb,var(--accent) 20%, transparent) }
+.nv-docker-tabs :is(button,[role=tabpanel],summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.nv-docker-tabs [role=tabpanel] { border-radius: 12px }
+.nv-docker-tabs .nv-engine-tools { margin-bottom: 14px; gap: 10px; flex-wrap: wrap }
+.nv-docker-tabs .nv-engine-tools .ant-select { min-width: 145px }
+.nv-docker-tabs .nv-engine-tools .ant-input-affix-wrapper { flex: 1 1 220px; min-width: 0 }
+.nv-docker-tabs .ant-input-prefix { opacity: .7; margin-right: 8px }
+.nv-docker-tabs .nv-container { background: var(--surface) }
+.nv-docker-tabs .nv-container:hover { background: var(--quiet) }
+.nv-docker-tabs .nv-container-metrics span { background: var(--quiet); border-radius: 6px; padding: 3px 7px }
+.nv-docker-tabs .nv-container-metrics { gap: 5px }
+.nv-create-resource {
+  padding: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px;
+  background: var(--quiet); border-radius: 12px; margin-bottom: 14px;
+}
+.nv-create-resource .ant-input { flex: 1 1 225px }
+.nv-resource-list,.nv-audit { border: 1px solid var(--line); border-radius: 13px; background: var(--surface) }
+.nv-resource-list .ant-empty,.nv-audit .ant-empty { margin: 0; padding: 32px 14px }
+.nv-resource-list .ant-empty .anticon { color: var(--accent) }
+.nv-resource { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; padding: 13px 16px; gap: 12px }
+.nv-resource + .nv-resource { border-top: 1px solid var(--line) }
+.nv-resource:hover, .nv-audit summary:hover { background: var(--quiet) }
+.nv-resource-symbol {
+  display: grid; place-items: center; width: 35px; height: 35px; font-size: 18px; border-radius: 10px;
+  color: var(--accent); background: color-mix(in srgb,var(--accent) 12%, transparent);
+}
+.nv-resource-title { display: grid; gap: 3px; overflow-wrap: anywhere; min-width: 0 }
+.nv-resource-title strong { font-size: 14px; font-weight: 600 }
+.nv-resource-title small, .nv-resource-note { font-size: 12px; opacity: .76 }
+.nv-resource-note { margin: 12px 0 0 3px }
+.nv-resource-note .anticon { margin-right: 4px }
+.nv-audit { padding: 6px 0 }
+.nv-audit details { position: relative; --dot: #509bea }
+.nv-audit details[data-status=done] { --dot: var(--green) }
+.nv-audit details:is([data-status=failed],[data-status=expired]) { --dot: #f06570 }
+.nv-audit details:not(:last-child)::before {
+  content: ''; position: absolute; left: 21px; top: 28px; bottom: -22px; border-left: 1px solid var(--line); pointer-events: none;
+}
+.nv-audit summary { display: flex; gap: 10px; align-items: center; cursor: pointer; padding: 12px 16px 12px 42px; list-style: none }
+.nv-audit summary::-webkit-details-marker { display: none }
+.nv-audit summary::before {
+  content: ''; position: absolute; top: 19px; left: 17px; width: 9px; height: 9px; background: var(--dot); border-radius: 50%;
+  box-shadow: 0 0 0 4px color-mix(in srgb,var(--dot) 13%,transparent);
+}
+.nv-audit summary::after { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); flex-shrink: 0; opacity: .7 }
+.nv-audit details[open] summary::after { transform: rotate(225deg) }
+.nv-audit .ant-tag { margin-left: auto; text-transform: capitalize }
+.nv-audit dl {
+  margin: 0 14px 10px 42px; border-radius: 10px; background: var(--quiet);
+  display: grid; grid-template-columns: auto minmax(0,1fr); gap: 7px 16px; padding: 13px; font-size: 12px;
+}
+.nv-audit dt { opacity: .74 }
+.nv-audit dd { margin: 0; overflow-wrap: anywhere }
+@container (max-width: 790px) {
+  .nv-docker-nav { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .nv-docker-nav button { padding: 10px; gap: 7px; grid-template-columns: auto 1fr auto }
+  .nv-docker-nav button b { grid-column: 3 }
+  .nv-docker-nav button > span:nth-child(2) { grid-column: 2; grid-row: 1 }
+  .nv-compose .ant-space { grid-column: 1 / -1 }
+}
+@container (max-width: 540px) {
+  .nv-docker-nav button { grid-template-columns: 1fr auto; font-size: 12px; padding: 9px }
+  .nv-docker-nav button b { grid-column: 2 }
+  .nv-docker-nav button > span:nth-child(2) { grid-column: 1/-1; grid-row: 2 }
+  .nv-resource { padding: 12px 9px; gap: 8px }
+  .nv-audit summary { flex-wrap: wrap; padding-right: 10px }
+  .nv-audit .nv-resource-title { flex: 1 1 90px }
+}
+@container (max-width: 340px) {
+  .nv-docker-nav { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .nv-docker-nav button { transition: background-color .16s, border-color .16s, box-shadow .16s }
+}

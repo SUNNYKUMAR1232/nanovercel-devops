@@ -1,11 +1,12 @@
 import { PageLoader } from './PageLoader'
+import { MachineDocker } from './MachineDocker'
 import { MachineServices } from './MachineServices'
 import { controlPlane } from '../projectList'
 import type { useFleet } from '../useFleet'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from 'gsap'
-import { Alert, Button, Card, Descriptions, Drawer, Empty, Input, Popconfirm, Select, Space, Tabs, Tag, Typography, message, theme } from 'antd'
-import { CloudServerOutlined, DeleteOutlined, DesktopOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Collapse, Descriptions, Drawer, Empty, Input, Popconfirm, Select, Space, Tabs, Tag, Typography, message, theme } from 'antd'
+import { CloudServerOutlined, DockerOutlined, DeleteOutlined, DesktopOutlined, PlusOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons'
 import type { MachineRecord, SystemMetrics } from '../types'
 import { Installation } from './ConnectMachineModal'
 import './machines.css'
@@ -105,14 +106,18 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
     {fleet && !visible.length && <Empty description={nodes.length ? 'No machines match your filters' : 'Add a machine to start monitoring it.'} />}
     {visible.map(m => {
       const online = m.status === 'connected'
-      return <article key={m.id} className="machine-row" onClick={() => setSelected(m.id)} style={{ borderColor: token.colorBorderSecondary }}>
-        <div className="machine-info">
-          <Button type="link" onClick={() => setSelected(m.id)} icon={m.provider === 'primary' ? <DesktopOutlined /> : <CloudServerOutlined />}>{m.name}</Button>
+      return <section key={m.id} className="machine-group" aria-label={m.name} style={{ borderColor: token.colorBorderSecondary }}>
+      <article className="machine-row" onClick={() => setSelected(m.id)}>
+        <div className="machine-identity">
+          <span className="machine-emblem" data-online={online}>{m.provider === 'primary' ? <DesktopOutlined /> : <CloudServerOutlined />}</span>
+          <div className="machine-info">
+          <Button type="link" onClick={() => setSelected(m.id)}>{m.name}</Button>
           <small>{m.provider === 'primary' ? m.hostname || controlPlane.host : providers[m.provider] || m.provider}{m.publicIp && ' / ' + m.publicIp}</small>
           <Space size={4} wrap>
             <Tag color={online ? 'success' : m.status === 'pending' ? 'processing' : 'default'}>{labels[m.status] || m.status}</Tag>
-            {m.provider === 'primary' && <Tag color="purple">Primary</Tag>}
+            {m.provider === 'primary' ? <Tag color="purple">Control plane</Tag> : <Tag>VM</Tag>}
           </Space>
+          </div>
         </div>
         {online ? <>
           <Gauge label="CPU" value={m.cpuPercent} color="#8b5cf6" detail={m.cpuPercent == null && m.load1m != null ? m.load1m.toFixed(2) + ' load' : undefined} />
@@ -127,10 +132,14 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
           <Button className="machine-open" type="text" aria-label={'View resources for ' + m.name} icon={<RightOutlined />} onClick={() => setSelected(m.id)} />
         </div>
       </article>
+      <Collapse ghost expandIconPlacement="end" destroyOnHidden className="machine-docker-branch"
+        defaultActiveKey={m.id === '__host__' ? ['docker'] : []}
+        items={[{ key: 'docker', label: <span className="machine-branch-title"><DockerOutlined />Docker containers</span>,
+          children: <MachineDocker id={m.id} /> }]} />
+      </section>
     })}
     <Drawer size={620} open={!!current} title={current?.name} onClose={() => setSelected('')} destroyOnHidden>
       {current && <Tabs key={current.id} destroyOnHidden items={[
-        { key: 'services', label: 'Services', children: <MachineServices id={current.id} /> },
         { key: 'resources', label: 'Resources', children: <Space orientation="vertical" size="large" style={{ width: '100%' }}>
         <Descriptions bordered size="small" column={1} title="Last reported resources" items={Object.entries({
           Status: labels[current.status], Provider: providers[current.provider], ...(current.provider === 'primary' ? { Hostname: current.hostname || controlPlane.host } : { 'IP address': current.publicIp || '-' }),
@@ -139,6 +148,7 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
         }).map(([key, value]) => ({ key, label: key, children: value }))} />
         {current.provider !== 'primary' && <AgentSetup key={current.id} id={current.id} />}
       </Space> },
+        { key: 'services', label: 'System services', children: <MachineServices id={current.id} /> },
       ]} />}
     </Drawer>
   </Card>

@@ -523,7 +523,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; applications?: Application[]; stack?: string; rootDir?: string; publishDir?: string }) => {
+  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; startCmd?: string; applications?: Application[]; stack?: string; rootDir?: string; publishDir?: string }) => {
     if (creating) return;
     setCreating(true);
     try {
@@ -533,7 +533,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         const app = apps[index] || values;
         return {
           name, repoUrl: values.repo_url, branch: values.branch,
-          stack: app.stack, rootDir: app.rootDir, publishDir: app.publishDir,
+          stack: app.stack, startCmd: app.stack === 'docker-image' ? values.startCmd : undefined, rootDir: app.rootDir, publishDir: app.publishDir,
           host: useSubdomain || apps.length > 1 ? '' : values.domain,
           autoDeploy: deployOnCreate, autoWebhook: installHook, autoSubdomain: useSubdomain,
           machineId: values.machineId === '__host__' ? '' : values.machineId,
@@ -1081,7 +1081,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                 )}
             </div>
           )}
-          <Form.Item name="repo_url" label="Repository URL" extra={!githubConnected && 'You can use a public repository without connecting GitHub.'} rules={[{ required: true, message: 'Repository URL is required' }]}>
+          <Form.Item name="repo_url" label={githubConnected ? 'Repository URL' : 'Public repository URL'} rules={[{ required: true, whitespace: true, message: 'Repository URL is required' }]}>
             <Input placeholder="https://github.com/user/repo.git" />
           </Form.Item>
           </section>
@@ -1097,13 +1097,13 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               <Input placeholder="main" />
             </Form.Item>
           </div>
+          <DeploymentMachine source={fleet} />
           <RepositoryPreview deploy={deployOnCreate} />
           {batch && <div className="nv-batch-targets" aria-live="polite">
             <strong>Projects to create</strong>
             {batchNames.map((name, index) => <div key={name}><code>{applications[index].rootDir}</code> → {name}{useSubdomain ? '.' + rootDomain : ''}</div>)}
             {!useSubdomain && <Text type="secondary">Assign a custom domain to each project in Settings after creation.</Text>}
           </div>}
-          <DeploymentMachine source={fleet} />
           <fieldset className="nv-automation">
             <legend>Automation</legend>
             <Checkbox checked={installHook} disabled={!canInstallHook || creating} onChange={e => setHookChoice(e.target.checked)}>

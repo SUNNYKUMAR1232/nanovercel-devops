@@ -18,7 +18,7 @@
   font-weight: 400;
   line-height: 1.5;
 }
-.nv-create .ant-modal-body { padding: 18px 24px; max-height: calc(100dvh - 220px); overflow: auto; scrollbar-width: thin }
+.nv-create .ant-modal-body { padding: 18px 24px; max-height: max(160px, calc(100dvh - 192px)); overflow: auto; scrollbar-width: thin; overscroll-behavior: contain }
 .nv-create .ant-modal-footer { border-top: 1px solid #8590ac2b; padding: 15px 24px; margin: 0 }
 .nv-create .ant-modal-footer .ant-btn { min-height: 36px; border-radius: 9px }
 .nv-create .ant-form-item { margin-bottom: 14px }
@@ -43,7 +43,7 @@
 .nv-automation legend { margin: 0 0 8px; font-size: 14px; font-weight: 600; border: 0 }
 .nv-automation .ant-checkbox-wrapper {
   align-items: flex-start;
-  padding: 12px 15px;
+  padding: 9px 15px;
   border: 1px solid #8590ac30;
   background: #8590ac08;
   overflow-wrap: anywhere;
@@ -51,12 +51,27 @@
 .nv-automation .ant-checkbox-wrapper:first-of-type { border-radius: 12px 12px 0 0 }
 .nv-automation .ant-checkbox-wrapper:last-of-type { border-radius: 0 0 12px 12px }
 .nv-automation .ant-checkbox-wrapper + .ant-checkbox-wrapper { border-top: none; margin-inline-start: 0 }
-.nv-automation .ant-checkbox-wrapper:has(input:checked) { background: #8470ff0e }
+.nv-automation .ant-checkbox-wrapper:has(input:checked) { background: #8470ff0e; box-shadow: inset 3px 0 #8070f8 }
+.nv-create :is(.ant-typography-secondary,.ant-form-item-extra,.ant-checkbox-wrapper-disabled strong) { color: #aab2c5 }
+.nv-create .ant-input::placeholder, .nv-create .ant-select-placeholder { color: #929bb0 }
+.nv-create .nv-automation legend { color: inherit }
+[data-theme='light'] .nv-create :is(.ant-typography-secondary,.ant-form-item-extra,.ant-checkbox-wrapper-disabled strong,.ant-select-placeholder),
+[data-theme='light'] .nv-create .ant-input::placeholder { color: #596477 }
+.nv-automation .ant-checkbox-wrapper:has(input:focus-visible) { outline: 2px solid #9282ff; outline-offset: -2px }
+.nv-automation .ant-checkbox-wrapper > span:last-child { min-width: 0 }
+.nv-automation code { white-space: normal; overflow-wrap: anywhere }
+.nv-git-select .ant-select { min-width: 0 }
 .nv-automation .ant-checkbox { margin-top: 3px }
 .nv-automation strong { font-weight: 600 }
 @media (max-width: 580px) {
   .nv-create .ant-modal-body, .nv-create .ant-modal-header, .nv-create .ant-modal-footer { padding: 14px 16px }
-  .nv-create-pair { grid-template-columns: minmax(0,1fr); gap: 0 }
+  .nv-create-pair { gap: 10px }
+  .nv-create .ant-modal-body { max-height: max(160px, calc(100dvh - 150px)) }
+  .nv-create-heading .ant-typography { display: none }
+  .nv-create .ant-form-item { margin-bottom: 10px }
+  .nv-create .ant-input { font-size: 16px }
+  .nv-create .ant-modal-footer { display: flex; justify-content: flex-end; gap: 8px }
+  .nv-create .ant-modal-footer .ant-btn { margin: 0; padding-inline: 12px }
   .nv-git-connect { flex-direction: column; align-items: flex-start; gap: 6px }
   .nv-automation .ant-checkbox-wrapper { padding: 10px }
 }

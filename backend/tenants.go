@@ -166,10 +166,10 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Email         string `json:"email"`
-		Password      string `json:"password"`
-		MarketingOptIn bool `json:"marketingOptIn"`
-		WorkspaceName string `json:"workspaceName"`
+		Email          string `json:"email"`
+		Password       string `json:"password"`
+		MarketingOptIn bool   `json:"marketingOptIn"`
+		WorkspaceName  string `json:"workspaceName"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -387,7 +387,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		mu.RUnlock()
-		writeJSON(w, http.StatusOK, map[string]any{"machines": list, "includeHost": claims.TenantID == "default", "hostDeployable": runtime.GOOS == "linux" && claims.TenantID == "default"})
+		writeJSON(w, http.StatusOK, map[string]any{"machines": list, "includeHost": claims.TenantID == "default", "hostDeployable": runtime.GOOS == "linux" && envOr("NANOVERCEL_REMOTE_ONLY", "false") != "true" && claims.TenantID == "default"})
 
 	case http.MethodPost:
 		var body struct {
@@ -598,26 +598,27 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ServiceStatuses map[string]string `json:"serviceStatuses"`
-		CPUPercent      *float64          `json:"cpuPercent,omitempty"`
-		Uptime          string            `json:"uptime,omitempty"`
-		Token           string            `json:"token"`
-		PublicIP        string            `json:"publicIp"`
-		JobID           string            `json:"jobId"`
-		JobIDs          []string          `json:"jobIds"`
-		Load1m          float64           `json:"load1m"`
-		MemUsedMB       int64             `json:"memUsedMB"`
-		MemTotalMB      int64             `json:"memTotalMB"`
-		MemPercent      float64           `json:"memPercent"`
-		DiskUsed        string            `json:"diskUsed"`
-		DiskTotal       string            `json:"diskTotal"`
-		DiskPctNum      float64           `json:"diskPctNum"`
+		ServiceStatuses map[string]string       `json:"serviceStatuses"`
+		ProjectChecks   map[string]projectCheck `json:"projectChecks"`
+		CPUPercent      *float64                `json:"cpuPercent,omitempty"`
+		Uptime          string                  `json:"uptime,omitempty"`
+		Token           string                  `json:"token"`
+		PublicIP        string                  `json:"publicIp"`
+		JobID           string                  `json:"jobId"`
+		JobIDs          []string                `json:"jobIds"`
+		Load1m          float64                 `json:"load1m"`
+		MemUsedMB       int64                   `json:"memUsedMB"`
+		MemTotalMB      int64                   `json:"memTotalMB"`
+		MemPercent      float64                 `json:"memPercent"`
+		DiskUsed        string                  `json:"diskUsed"`
+		DiskTotal       string                  `json:"diskTotal"`
+		DiskPctNum      float64                 `json:"diskPctNum"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Token) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Token required"})
 		return
 	}
-	if !validServiceReport(body.ServiceStatuses) {
+	if !validServiceReport(body.ServiceStatuses) || len(body.ProjectChecks) > 8192 {
 		w.WriteHeader(400)
 		return
 	}
@@ -690,11 +691,26 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 			_ = saveStateLocked()
 			machineID := appState.Machines[i].ID
 			effectiveIP := appState.Machines[i].PublicIP
+			checks := make(map[string]projectCheck)
+			results := make(map[string]projectCheck)
+			for _, p := range appState.Projects {
+				if p.TenantID != appState.Machines[i].TenantID || projectPlacementMachineID(p) != machineID || p.DeletedAt != "" || p.Port < 1024 || p.Port > 65535 {
+					continue
+				}
+				checks[p.ID] = projectCheck{Port: p.Port, Path: projectCheckPath(p)}
+				if result, ok := body.ProjectChecks[p.ID]; ok && result.matches(p) {
+					result.received = now
+					results[p.ID] = result
+				} else if old, ok := appState.Machines[i].ProjectChecks[p.ID]; ok && old.matches(p) && now.Sub(old.received) <= 90*time.Second {
+					results[p.ID] = old
+				}
+			}
+			appState.Machines[i].ProjectChecks = results
 			mu.Unlock()
 			if oldIP != effectiveIP {
 				go syncMachineProjectDNS(machineID)
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "machineId": machineID})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "machineId": machineID, "projectChecks": checks})
 			return
 		}
 	}

@@ -18,6 +18,20 @@ class HealthTest(unittest.TestCase):
         self.check.__globals__["time"] = clock
         self.project = {"port": 3000, "healthPath": "/ready"}
 
+    @patch("http.client.HTTPConnection")
+    def test_local_report_stays_on_loopback(self, connect):
+        probe = self.check.__globals__["probe_local"]
+        check = {"port": 3000, "path": "/ready"}
+        conn = connect.return_value
+        conn.getresponse.return_value.status = 302
+        self.assertEqual(probe(check)["code"], 302)
+        connect.assert_called_once_with("127.0.0.1", 3000, timeout=2)
+        conn.request.assert_called_once_with("GET", "/ready")
+        conn.close.assert_called_once()
+        conn.request.side_effect = TimeoutError()
+        self.assertEqual(probe(check)["code"], 0)
+        self.assertIsNone(probe({"port": 3000, "path": "//other.example"}))
+
     @patch("urllib.request.urlopen")
     def test_late_start_and_warmup(self, fetch):
         def probe(request, timeout):

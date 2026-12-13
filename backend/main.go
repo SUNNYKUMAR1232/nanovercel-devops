@@ -328,6 +328,9 @@ func normalizeDefaultNpmBuildCommand(buildCmd string) string {
 }
 
 func stackDefaults(stack string, port int) (string, string) {
+	if stack == "docker" || stack == "docker-image" {
+		return "", ""
+	}
 	npmInstall := npmInstallCommand()
 	switch stack {
 	case "frontend-static":
@@ -369,6 +372,10 @@ func main() {
 
 	mux := http.NewServeMux()
 	registerAnalytics(mux)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	mux.HandleFunc("GET /api/machines/docker", requireAuth(handleDocker))
+	mux.HandleFunc("POST /api/machines/docker", requireAuth(handleDocker))
+	mux.HandleFunc("POST /api/machines/docker/poll", pollDocker)
 
 	webDir, err := resolveWebDir()
 	if err != nil {
@@ -645,6 +652,10 @@ func main() {
 			p.Branch = strings.TrimSpace(p.Branch)
 			p.Stack = strings.TrimSpace(p.Stack)
 			p.MachineID = strings.TrimSpace(p.MachineID)
+			if p.MachineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || p.Stack == "docker" || p.Stack == "docker-image") {
+				writeJSON(w, 400, map[string]string{"error": "Select a connected machine for this project"})
+				return
+			}
 			p.ActiveMachineID = ""
 			p.RootDir = strings.TrimSpace(p.RootDir)
 			p.PublishDir = strings.TrimSpace(p.PublishDir)
@@ -1016,11 +1027,11 @@ func main() {
 				oldBuild, oldStart := stackDefaults(original.Stack, original.Port)
 				newBuild, newStart := stackDefaults(candidate.Stack, candidate.Port)
 				buildUnchanged := body.BuildCmd == nil || strings.TrimSpace(*body.BuildCmd) == original.BuildCmd
-				if buildUnchanged && (original.BuildCmd == "" || original.BuildCmd == oldBuild) {
+				if (original.Stack != candidate.Stack && candidate.BuildCmd == "") || buildUnchanged && (original.BuildCmd == "" || original.BuildCmd == oldBuild) {
 					candidate.BuildCmd = newBuild
 				}
 				startUnchanged := body.StartCmd == nil || strings.TrimSpace(*body.StartCmd) == original.StartCmd
-				if startUnchanged && (original.StartCmd == "" || original.StartCmd == oldStart) {
+				if (original.Stack != candidate.Stack && candidate.StartCmd == "") || startUnchanged && (original.StartCmd == "" || original.StartCmd == oldStart) {
 					candidate.StartCmd = newStart
 				}
 			}
@@ -1043,7 +1054,12 @@ func main() {
 			if body.MachineID != nil {
 				candidate.MachineID = strings.TrimSpace(*body.MachineID)
 			}
-			if candidate.MachineID != original.MachineID {
+			if candidate.MachineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || candidate.Stack == "docker" || candidate.Stack == "docker-image") {
+				mu.Unlock()
+				writeJSON(w, 400, map[string]string{"error": "Select a connected deployment machine"})
+				return
+			}
+			if candidate.MachineID != original.MachineID || candidate.Stack != original.Stack {
 				if candidate.MachineID == "" && candidate.TenantID != "default" {
 					mu.Unlock()
 					writeJSON(w, 403, map[string]string{"error": "Select a deployment machine in this workspace"})
@@ -1052,7 +1068,7 @@ func main() {
 				for _, dep := range appState.Deployments {
 					if dep.ProjectID == candidate.ID && (dep.Status == "running" || dep.Status == "building") {
 						mu.Unlock()
-						writeJSON(w, 409, map[string]string{"error": "Wait for the running deployment before changing machines"})
+						writeJSON(w, 409, map[string]string{"error": "Wait for the running deployment before changing machines or runtimes"})
 						return
 					}
 				}

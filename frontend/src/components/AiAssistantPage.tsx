@@ -158,7 +158,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
   const choices = (fleet?.machines || []).map(m => ({
     name: m.name, value: m.id, reason: m.status !== 'connected' ? m.status : !m.terminalConfigured ? 'Terminal unavailable' : '',
   }))
-  if (fleet?.includeHost) choices.unshift({ name: 'Control plane', value: '__host__', reason: fleet.hostDeployable ? '' : 'Linux required' })
+  if (fleet?.includeHost) choices.unshift({ name: 'Control plane', value: '__host__', reason: fleet.hostDeployable ? '' : 'Agent required' })
   useEffect(() => {
     try { sessionStorage.setItem(historyKey, JSON.stringify(messages.slice(-30))) } catch { /* Storage unavailable */ }
   }, [historyKey, messages])
