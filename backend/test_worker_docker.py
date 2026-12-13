@@ -12,6 +12,57 @@ class DockerTests(unittest.TestCase):
             self.agent = runpy.run_path(str(Path(__file__).with_name("machine-agent-worker.py")))["docker_action"].__globals__
         self.cli = self.agent["docker_cli"] = Mock(return_value="true")
 
+    @patch("os.path.isdir", return_value=True)
+    @patch("shutil.disk_usage")
+    def test_storage_pressure_only_prunes_old_build_cache(self, usage, _isdir):
+        gib = 1024**3
+        healthy = Mock(total=20*gib, used=10*gib, free=10*gib)
+        low = Mock(total=20*gib, used=19*gib, free=gib)
+        self.agent["report"] = Mock()
+        usage.side_effect = [healthy, healthy, healthy, low, healthy]
+        self.agent["prepare_build_storage"]("deploy")
+        self.cli.assert_not_called()
+        self.agent["prepare_build_storage"]("deploy")
+        self.cli.assert_called_once_with("builder", "prune", "--force", "--filter", "until=168h", timeout=120)
+        self.assertIn("10.0 GiB free on /var/lib/containerd", self.agent["report"].call_args.args[2])
+
+    @patch("shutil.disk_usage", return_value=Mock(total=100, used=90, free=10))
+    def test_prune_failure_does_not_cancel_build(self, _usage):
+        self.agent["report"] = Mock()
+        self.cli.side_effect = RuntimeError("unsupported")
+        self.agent["prepare_build_storage"]("deploy")
+        self.assertIn("Continuing build", self.agent["report"].call_args.args[2])
+
+    def test_cleanup_scope_and_summary(self):
+        cid = "a" * 64
+        self.cli.side_effect = [cid + "|\n" + "b" * 64 + "|TRUE", cid, "deleted\n1 GB", "2 MB"]
+        result = self.agent["docker_action"]({"action": "cleanup", "target": "unused"})
+        commands = [c.args for c in self.cli.call_args_list]
+        self.assertIn("status=exited", commands[0])
+        self.assertEqual(commands[1:], [
+            ("rm", cid),
+            ("image", "prune", "--all", "--force", "--filter", "label!=nanovercel.protected=true"),
+            ("builder", "prune", "--all", "--force"),
+        ])
+        self.assertIn("1 GB", result)
+        self.assertIn("2 MB", result)
+
+    def test_cleanup_excludes_jobs_and_releases_gate_after_failure(self):
+        with self.assertRaises(ValueError):
+            self.agent["docker_action"]({"action": "cleanup", "target": "volumes"})
+        with patch.dict(self.agent["active_jobs"], {"deployment": ("site", True)}):
+            with self.assertRaisesRegex(RuntimeError, "deployments"):
+                self.agent["clean_docker_storage"]()
+        with self.agent["claim_gate"]:
+            self.agent["fill_slots"](Mock(), 2)
+            with self.assertRaisesRegex(RuntimeError, "Retry"):
+                self.agent["clean_docker_storage"]()
+        self.cli.assert_not_called()
+        self.cli.side_effect = RuntimeError("offline")
+        with self.assertRaisesRegex(RuntimeError, "offline"):
+            self.agent["clean_docker_storage"]()
+        self.assertFalse(self.agent["claim_gate"].locked())
+
     def test_protection_and_target(self):
         for target in ["-a", "a" * 64]:
             with self.assertRaises(ValueError):

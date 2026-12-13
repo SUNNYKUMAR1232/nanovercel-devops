@@ -1,5 +1,5 @@
 import { DockerTabs } from './DockerTabs'
-import { AppstoreOutlined, ClusterOutlined, DatabaseOutlined, DownloadOutlined, PartitionOutlined, PlusOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, ClearOutlined, ClusterOutlined, DatabaseOutlined, DownloadOutlined, PartitionOutlined, PlusOutlined } from '@ant-design/icons'
 import { CodeOutlined, ContainerOutlined, DeleteOutlined, LockOutlined, PlayCircleOutlined, PoweroffOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Drawer, Empty, Input, Popconfirm, Space, Spin, Select, Tag, Typography } from 'antd'
@@ -8,12 +8,12 @@ type Container = { id: string; name: string; status: string; image: string; prot
 type Action = { id: string; actor: string; target: string; created: string; claimed?: string; name: string; action: string; status: string; updated: string }
 type Snapshot = {
   online: boolean
-  report: { updated: string; available: boolean; containers: Container[]; stacks: string[]; images: string[]; networks: string[]; volumes: string[] }
+  report: { updated: string; available: boolean; cleanup?: boolean; containers: Container[]; stacks: string[]; images: string[]; networks: string[]; volumes: string[] }
   history: Action[]
   output: { id: string; text: string }
 }
 
-export function MachineDocker({ id }: { id: string }) {
+export function MachineDocker({ id, name }: { id: string; name: string }) {
   const [data, setData] = useState<Snapshot>()
   const [error, setError] = useState('')
   const [revision, refresh] = useState(0)
@@ -71,6 +71,8 @@ export function MachineDocker({ id }: { id: string }) {
   const busy = sending || ['queued', 'running'].includes(history[0]?.status)
   const disabled = !online || busy
   const containers = report.containers ?? []
+  const exited = containers.filter(c => !c.protected && c.status.startsWith('Exited')).length
+  const cleanup = history[0]?.action === 'cleanup' ? history[0] : undefined
   const logJob = history.find(row => row.id === logs?.request && row.target === logs?.container.id && row.action === 'logs')
   const logText = logJob && output.id === logJob.id ? output.text : ''
   const waiting = !failure && (!logJob || ['queued', 'running'].includes(logJob.status))
@@ -92,8 +94,20 @@ export function MachineDocker({ id }: { id: string }) {
       <span className="nv-engine-state" data-online={online}>{online ? 'Engine online' : 'Unavailable'}</span>
       <span>{containers.filter(running).length} of {containers.length} running</span>
       {!report.updated.startsWith('0001') && <time dateTime={report.updated}>Updated {new Date(report.updated).toLocaleTimeString()}</time>}
+      <Popconfirm title={`Clean Docker on ${name}?`} disabled={disabled || !report.cleanup}
+        description={<div style={{ maxWidth: 300 }}>
+          Permanently remove all unprotected exited containers ({exited} currently listed) and their writable data,
+          unused images and unused build cache across this machine. Running containers and volumes stay intact.
+        </div>}
+        okText="Clean Docker" okButtonProps={{ danger: true }} onConfirm={() => submit('unused', 'cleanup')}>
+        <Button size="small" icon={<ClearOutlined />} disabled={disabled || !report.cleanup}
+          loading={!!cleanup && ['queued', 'running'].includes(cleanup.status)}>Clean Docker</Button>
+      </Popconfirm>
       <Button size="small" type="text" icon={<ReloadOutlined />} aria-label="Refresh Docker" onClick={() => refresh(v => v + 1)} />
     </div>
+    {online && !report.cleanup && <Typography.Text type="secondary">Update the machine agent to enable Docker cleanup.</Typography.Text>}
+    {cleanup?.status === 'done' && output.id === cleanup.id &&
+      <Alert type="success" title="Docker cleanup complete" description={output.text} />}
     {!online && <Alert type="info" title={id === "__host__" ? "Start the local-agent Compose profile to manage this host." : "Check the machine agent and Docker Engine. Previous readings may be stale."} />}
     {failure && !logs && <Alert type="error" title={failure} />}
     {history[0] && history[0].action !== 'logs' && <Typography.Text className="nv-latest"  type="secondary">Latest action · {history[0].name} · {history[0].action} · {history[0].status}</Typography.Text>}
