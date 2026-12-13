@@ -421,7 +421,7 @@ def apply_machine_config():
     print("Caddy routes synchronized for {} project(s).".format(len(config.get("projects") or [])), flush=True)
 
 
-def report(deployment_id, stage, log="", status="", commit=""):
+def report(deployment_id, stage, log="", status="", commit="", imported_env=None):
     payload = {
         "deploymentId": deployment_id,
         "stage": stage,
@@ -429,6 +429,8 @@ def report(deployment_id, stage, log="", status="", commit=""):
         "status": status,
         "commit": commit,
     }
+    if imported_env:
+        payload["importedEnvVars"] = imported_env
     try:
         api_post("/api/machines/jobs/report", payload)
     except Exception as error:
@@ -873,6 +875,12 @@ def deploy_container(project, deployment_id, work_dir, commit):
     if not 1024 <= port <= 65535:
         raise ValueError("Invalid Docker host port")
     variables = dict(project.get("envVars") or {})
+    if not variables:
+        imported = load_repository_env(work_dir)
+        if imported:
+            variables.update(imported)
+            project["envVars"] = variables
+            report(deployment_id, "env", "Imported environment variables from the committed .env file on first deployment.\n", commit=commit, imported_env=imported)
     internal = int(variables.pop("NV_CONTAINER_PORT", port))
     if not 1 <= internal <= 65535:
         raise ValueError("Invalid NV_CONTAINER_PORT")
@@ -997,6 +1005,34 @@ def verify_project_health(project):
     hint = "Check service logs and dependencies" if responding else "Check the start command and PORT"
     raise RuntimeError("health check failed after {:.1f}s ({}). {}".format(
         time.monotonic() - started, last_error, hint))
+
+
+def load_repository_env(work_dir):
+    """Read a committed .env once, without overriding dashboard-managed values."""
+    path = os.path.join(work_dir, ".env")
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return {}
+    values = {}
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if value and "\x00" not in value:
+            values[key] = value
+    return values
 
 
 def repository_files(app_dir):

@@ -903,12 +903,13 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var body struct {
-		Token        string `json:"token"`
-		DeploymentID string `json:"deploymentId"`
-		Stage        string `json:"stage"`
-		Status       string `json:"status"`
-		Commit       string `json:"commit"`
-		Log          string `json:"log"`
+		Token           string            `json:"token"`
+		DeploymentID    string            `json:"deploymentId"`
+		Stage           string            `json:"stage"`
+		Status          string            `json:"status"`
+		Commit          string            `json:"commit"`
+		Log             string            `json:"log"`
+		ImportedEnvVars map[string]string `json:"importedEnvVars"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -963,6 +964,22 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 			dep.Log += logText
 			if len(dep.Log) > 256<<10 {
 				dep.Log = dep.Log[len(dep.Log)-(256<<10):]
+			}
+		}
+		if len(body.ImportedEnvVars) > 0 && body.Stage == "env" {
+			for j := range appState.Projects {
+				proj := &appState.Projects[j]
+				if proj.ID != dep.ProjectID || len(proj.EnvVars) > 0 {
+					continue
+				}
+				imported, err := applyProjectEnvironmentChanges(nil, body.ImportedEnvVars, nil, false)
+				if err != nil {
+					dep.Log += "WARN: repository .env was not imported: " + err.Error() + "\n"
+					break
+				}
+				proj.EnvVars = imported
+				dep.Log += fmt.Sprintf("Imported %d environment variables from the committed .env file. Edit them in Project Settings.\n", len(imported))
+				break
 			}
 		}
 		if body.Status != "" {
