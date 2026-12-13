@@ -67,6 +67,9 @@ func AnalyzeCompose(data []byte) ComposePlan {
 		if strings.HasPrefix(line, "ports:") {
 			s.Public = true
 			inDependsOn = false
+			for _, port := range regexp.MustCompile(`['\"]([^'\"]+)['\"]`).FindAllStringSubmatch(line, -1) {
+				s.Ports = append(s.Ports, port[1])
+			}
 		}
 		if strings.HasPrefix(line, "volumes:") {
 			s.Persistent = true
@@ -125,6 +128,12 @@ func serviceType(name, image string) string {
 		if strings.Contains(v, x.k) {
 			return x.n
 		}
+	}
+	if strings.Contains(v, "api") || strings.Contains(v, "backend") {
+		return "backend"
+	}
+	if strings.Contains(v, "web") || strings.Contains(v, "frontend") {
+		return "frontend"
 	}
 	return "application"
 }

@@ -36,3 +36,32 @@ func TestAnalyzeCompose(t *testing.T) {
 		t.Fatalf("warnings=%v", p.Warnings)
 	}
 }
+
+func TestAnalyzeComposeReleaseLayout(t *testing.T) {
+	p := AnalyzeCompose([]byte(`services:
+  db:
+    image: postgres:16-alpine
+  api:
+    build:
+      target: api
+  web:
+    build:
+      target: web
+    ports: ["127.0.0.1:8180:8080"]
+  migrate:
+    build:
+      target: migrate`))
+	byName := map[string]ComposeService{}
+	for _, service := range p.Services {
+		byName[service.Name] = service
+	}
+	if byName["db"].Type != "postgresql" || byName["api"].Type != "backend" || byName["web"].Type != "frontend" {
+		t.Fatalf("service types=%+v", byName)
+	}
+	if !byName["web"].Public || len(byName["web"].Ports) != 1 || byName["web"].Ports[0] != "127.0.0.1:8180:8080" {
+		t.Fatalf("public web=%+v", byName["web"])
+	}
+	if !byName["migrate"].Migration {
+		t.Fatalf("migration service=%+v", byName["migrate"])
+	}
+}
