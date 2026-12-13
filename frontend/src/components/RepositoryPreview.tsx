@@ -60,7 +60,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
           const match = publicService?.ports?.[0]?.match(/(?:^|:)(\d+)(?:$|[-:])/)
           form.setFieldsValue({ stack: 'compose', composePublicService: publicService?.name, port: match ? Number(match[1]) : undefined, migrationServices: data.compose.services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         }
-        if (!settings && form.getFieldValue('stack') !== 'docker') {
+        if (!settings && !compose && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)
           const match = valid.find(app => app.rootDir === '.') || (valid.length === 1 ? valid[0] : undefined)
           if (data.apps.length > 1) form.setFieldsValue({ applications: match ? [match] : [] })
