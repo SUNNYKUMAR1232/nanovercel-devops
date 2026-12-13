@@ -1,5 +1,6 @@
-import { Button, Form, Select } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { Button, Form, Radio, Select } from 'antd';
+import './deploymentMode.css';
+import { CloudServerOutlined, DockerOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { useFleet } from '../useFleet';
 import type { Project } from '../types';
 import { controlPlane } from '../projectList';
@@ -8,6 +9,10 @@ type Source = ReturnType<typeof useFleet>;
 
 export function DeploymentMachine({ source, project }: { source: Source; project?: Project | null }) {
   const { fleet, error, reload } = source;
+  const form = Form.useFormInstance();
+  const mode = Form.useWatch('deploymentMode', form);
+  const machine = Form.useWatch('machineId', form);
+  const docker = mode === 'docker';
   const tenant = project?.tenantId ?? (fleet?.includeHost ? 'default' : undefined);
   const options = (fleet?.machines ?? [])
     .filter(m => !tenant || m.tenantId === tenant)
@@ -16,13 +21,14 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       label: [m.name, m.publicIp || m.id, m.status === 'connected' ? 'Online' : m.status === 'pending' ? 'Pending (will queue)' : 'Offline (will queue)'].join(' / '),
     }));
   if (fleet?.includeHost && tenant === 'default') {
-    options.unshift({ value: '__host__', disabled: !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Requires Linux') });
+    options.unshift({ value: '__host__', disabled: docker || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
   }
   const hint = error ? 'Could not load machines. Refresh to retry.'
     : !fleet ? 'Loading machines...'
     : !options.some(option => !option.disabled) ? 'Add a machine in Resources before deploying.'
-    : 'Remote deployments wait for the selected agent. Private repositories need Git access on that machine.';
-  return <Form.Item name="machineId" label="Deployment machine" extra={hint}
+    : 'Offline machines queue deployments until they reconnect.';
+  return <>
+  <Form.Item name="machineId" label="Machine / VM" extra={hint}
     rules={[{ required: true, message: 'Select a deployment machine' }, {
       validator: async (_, value) => {
         if (value && (error || !options.some(option => option.value === value && (!option.disabled || project?.machineId === value)))) {
@@ -32,5 +38,38 @@ export function DeploymentMachine({ source, project }: { source: Source; project
     }]}>
     <Select placeholder="Choose a machine" options={options} loading={!fleet && !error}
       notFoundContent={<Button type="text" icon={<ReloadOutlined />} onClick={reload}>Refresh machines</Button>} />
-  </Form.Item>;
+  </Form.Item>
+  <Form.Item name="deploymentMode" label="Run application" initialValue="vm" className="nv-mode">
+    <Radio.Group className="nv-mode-options" aria-label="Deployment mode"
+      onChange={e => {
+        const container = e.target.value === 'docker';
+        if (container && machine === '__host__') form.setFieldValue('machineId', undefined);
+        const originalDocker = project?.stack === 'docker' || project?.stack === 'docker-image';
+        const restore = project && originalDocker === container;
+        form.setFieldsValue({
+          stack: restore ? project.stack : container ? 'docker' : project ? 'node' : undefined,
+          startCmd: restore ? project.startCmd : '', buildCmd: restore ? project.buildCmd : '',
+          publishDir: restore ? project.publishDir : '', rootDir: project?.rootDir || '',
+          applications: [],
+        });
+      }}>
+      <Radio value="vm">
+        <CloudServerOutlined />
+        <strong>Directly on VM</strong>
+        <small>Use the native system runtime.</small>
+      </Radio>
+      <Radio value="docker">
+        <DockerOutlined />
+        <strong>Docker container</strong>
+        <small>Build a Dockerfile or pull an image.</small>
+      </Radio>
+    </Radio.Group>
+  </Form.Item>
+  {docker && <Form.Item name="stack" label="Container source" rules={[{ required: true }]}>
+    <Select onChange={() => form.setFieldValue('startCmd', '')} options={[
+      { value: 'docker', label: 'Build from Dockerfile' },
+      { value: 'docker-image', label: 'Pull a registry image' },
+    ]} />
+  </Form.Item>}
+  </>;
 }

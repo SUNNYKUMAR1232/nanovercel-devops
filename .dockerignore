@@ -1,0 +1,15 @@
+**
+!frontend/
+!frontend/src/**
+!frontend/public/**
+!frontend/package*.json
+!frontend/tsconfig*.json
+!frontend/index.html
+!frontend/vite.config.ts
+!backend/
+!backend/*.go
+!backend/go.*
+!backend/analytics.js
+!backend/*.md
+!backend/install.sh
+!backend/machine-agent-*

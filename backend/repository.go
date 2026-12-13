@@ -268,7 +268,7 @@ func automaticBuild(p Project) bool {
 		return true
 	}
 	build, start := stackDefaults(p.Stack, p.Port)
-	return p.Stack != "custom" && (p.BuildCmd == "" || normalizeDefaultNpmBuildCommand(p.BuildCmd) == build) && (p.StartCmd == "" || p.StartCmd == start)
+	return p.Stack != "docker" && p.Stack != "docker-image" && p.Stack != "custom" && (p.BuildCmd == "" || normalizeDefaultNpmBuildCommand(p.BuildCmd) == build) && (p.StartCmd == "" || p.StartCmd == start)
 }
 
 func commandSignature(p Project) string {

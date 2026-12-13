@@ -6,6 +6,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
+INSTALL_DOCKER=false
 MODE=""
 NAME=""
 TOKEN=""
@@ -13,6 +14,7 @@ SERVER=""
 
 for arg in "$@"; do
   case "$arg" in
+    --install-docker) INSTALL_DOCKER=true ;;
     --mode=*) MODE="${arg#*=}" ;;
     --name=*) NAME="${arg#*=}" ;;
     --token=*) TOKEN="${arg#*=}" ;;
@@ -126,6 +128,15 @@ WantedBy=multi-user.target
 UNIT
 chown root:root /etc/systemd/system/nanovercel-machine-agent.service
 chmod 644 /etc/systemd/system/nanovercel-machine-agent.service
+
+if [[ "$INSTALL_DOCKER" == true ]]; then
+  if ! command -v docker >/dev/null 2>&1; then
+    apt-get update -qq
+    apt-get install -y docker.io
+  fi
+  systemctl enable --now docker
+  docker info >/dev/null
+fi
 
 if ! command -v caddy >/dev/null 2>&1; then
   if command -v apt-get >/dev/null 2>&1; then

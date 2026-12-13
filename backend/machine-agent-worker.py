@@ -130,10 +130,146 @@ def collect_services():
     return services
 
 
-def heartbeat_loop():
+def probe_local(check):
+    port, path = check["port"], check["path"]
+    if not 1024 <= port <= 65535 or not path.startswith("/") or path.startswith("//"):
+        return None
+    # Use loopback only. Never follow a redirect or inherit an HTTP proxy.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    start = time.monotonic()
+    try:
+        conn.request("GET", path)
+        code = conn.getresponse().status
+    except (OSError, ValueError, http.client.HTTPException):
+        code = 0
+    finally:
+        conn.close()
+    return dict(check, code=code, latencyMs=int((time.monotonic() - start) * 1000))
+
+
+def docker_cli(*args, timeout=20, stdin=None):
+    result = subprocess.run(["docker", *args], stdin=stdin, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=timeout,
+                            env={"PATH": os.environ["PATH"], "HOME": "/root"})
+    if result.returncode:
+        raise RuntimeError("Docker {} failed: {}".format(args[0], result.stdout[-1024:].decode(errors="replace")))
+    return result.stdout.decode(errors="replace").strip()
+
+
+STACK_ROOT = Path("/etc/nanovercel/stacks")
+
+
+def approved_stacks():
+    result = []
+    for config in STACK_ROOT.glob("*/compose.yaml"):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", config.parent.name):
+            continue
+        paths = (STACK_ROOT.parent, STACK_ROOT, config.parent, config)
+        if config.is_file() and all(not path.is_symlink() and path.stat().st_uid == 0
+                                    and not path.stat().st_mode & 0o022 for path in paths):
+            result.append(config.parent.name)
+    return sorted(result)
+
+
+def docker_inventory():
+    containers = []
+    template = '{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Label "nanovercel.protected"}}|{{.Label "com.docker.compose.project"}}'
+    for line in docker_cli("ps", "-a", "--no-trunc", "--format", template).splitlines():
+        cid, name, image, status, protected, stack = line.split("|", 5)
+        containers.append(dict(id=cid, name=name, image=image, status=status,
+                               protected=protected.lower() == "true", stack=stack))
+    try:
+        usage = {}
+        for line in docker_cli("stats", "--no-stream", "--no-trunc", "--format",
+                               "{{.ID}}|{{.CPUPerc}} CPU / {{.MemUsage}} RAM / {{.NetIO}} network", timeout=5).splitlines():
+            cid, values = line.split("|", 1)
+            usage[cid] = values
+        for container in containers:
+            container["usage"] = usage.get(container["id"], "")
+    except (RuntimeError, ValueError, subprocess.SubprocessError):
+        pass
+    return dict(available=True, containers=containers, stacks=approved_stacks(),
+                images=docker_cli("image", "ls", "--format", "{{.Repository}}:{{.Tag}} | {{.Size}}").splitlines(),
+                networks=docker_cli("network", "ls", "--format", "{{.Name}} | {{.Driver}}").splitlines(),
+                volumes=docker_cli("volume", "ls", "--format", "{{.Name}}").splitlines())
+
+
+def docker_action(job):
+    action, target = job["action"], job["target"]
+    if action in ("pull", "remove-image"):
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}", target):
+            raise ValueError("Invalid image reference")
+        if action == "pull":
+            docker_cli("pull", target, timeout=900)
+        else:
+            docker_cli("image", "rm", target)
+        return ""
+    if action in ("create-network", "create-volume", "remove-network", "remove-volume"):
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}", target):
+            raise ValueError("Invalid Docker resource name")
+        operation, resource = action.split("-")
+        if operation == "create":
+            docker_cli(resource, "create", "--label", "nanovercel.managed=true", target)
+        else:
+            managed = docker_cli(resource, "inspect", "--format", '{{index .Labels "nanovercel.managed"}}', target)
+            if managed != "true":
+                raise ValueError("Only resources created by NanoVercel can be removed")
+            docker_cli(resource, "rm", target)
+        return ""
+    if action in ("stack-up", "stack-stop", "stack-restart"):
+        if target not in approved_stacks():
+            raise ValueError("Compose stack is not approved on this machine")
+        project = "nv-stack-" + target
+        if docker_cli("ps", "-aq", "--filter", "label=com.docker.compose.project=" + project,
+                      "--filter", "label=nanovercel.protected=true"):
+            raise ValueError("Stack contains protected containers")
+        args = ["up", "-d", "--build", "--wait"] if action == "stack-up" else [action.split("-")[1]]
+        docker_cli("compose", "-p", project, "-f", str(STACK_ROOT / target / "compose.yaml"),
+                   *args, timeout=900 if action == "stack-up" else 75)
+        return ""
+    if action not in ("start", "stop", "restart", "remove", "logs") or not re.fullmatch("[a-f0-9]{64}", target):
+        raise ValueError("Invalid Docker operation")
+    protected = docker_cli("inspect", "--type", "container", "--format",
+                           '{{index .Config.Labels "nanovercel.protected"}}', target)
+    if protected.lower() == "true":
+        raise ValueError("Protected container")
+    if action == "logs":
+        return docker_cli("logs", "--tail", "100", target)[-8000:] or "No logs"
+    docker_cli("rm" if action == "remove" else action, target, timeout=60)
+    return ""
+
+
+def docker_loop():
+    result = {}
     while not stop_event.is_set():
         try:
-            ip = public_ip()
+            inventory = docker_inventory()
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            inventory = {"available": False}
+        try:
+            response = api_post("/api/machines/docker/poll", dict(report=inventory, **result))
+            result = {}
+            job = response.get("job")
+            if job:
+                try:
+                    result = dict(id=job["id"], status="done", output=docker_action(job))
+                except Exception as error:
+                    result = dict(id=job["id"], status="failed", output=str(error)[:1024])
+                continue
+        except Exception as error:
+            print("Docker poll failed: {}".format(error), file=sys.stderr, flush=True)
+        stop_event.wait(10 if inventory["available"] else 30)
+
+
+def heartbeat_loop():
+    checks = {}
+    offset = 0
+    while not stop_event.is_set():
+        try:
+            try:
+                ip = public_ip()
+            except (OSError, ValueError):
+                ip = ""
             with active_job_lock:
                 job_ids = list(active_jobs)
             payload = {"publicIp": ip, "jobIds": job_ids}
@@ -146,7 +282,16 @@ def heartbeat_loop():
                     payload["serviceStatuses"] = services
             except (OSError, subprocess.SubprocessError, UnicodeError):
                 pass  # Keep reporting resource usage if systemd is unavailable.
-            api_post("/api/machines/heartbeat", payload)
+            if checks:
+                # Bound probe work so slow apps cannot delay lease renewal indefinitely.
+                ids = sorted(checks)
+                batch = (ids[offset:] + ids[:offset])[:16]
+                offset = (offset + len(batch)) % len(ids)
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    results = pool.map(probe_local, [checks[key] for key in batch])
+                    payload["projectChecks"] = {key: result for key, result in zip(batch, results) if result}
+            response = api_post("/api/machines/heartbeat", payload)
+            checks = response.get("projectChecks") or {}
         except Exception as error:
             print("Machine heartbeat failed: {}".format(error), file=sys.stderr, flush=True)
         stop_event.wait(30)
@@ -694,10 +839,109 @@ def allow_project_port(port):
         subprocess.run(["ufw", "allow", "{}/tcp".format(port)], check=True, timeout=30)
 
 
+def project_containers(project_id):
+    return docker_cli("ps", "-aq", "--no-trunc", "--filter", "label=nanovercel.project=" + project_id).splitlines()
+
+
+def launch_vm(project, app_dir, work_dir, deployment_id, prefix):
+    project_id = project["id"]
+    previous = project_containers(project_id) if shutil.which("docker") and os.path.exists("/var/run/docker.sock") else []
+    if len(previous) > 1:
+        raise RuntimeError("Multiple project containers found. Review Docker inventory.")
+    if previous:
+        report(deployment_id, "systemd", "Switching from Docker to the VM.\n")
+        docker_cli("stop", previous[0], timeout=60)
+    try:
+        write_service(project, app_dir, work_dir, deployment_id, prefix)
+        verify_project_health(project)
+        sync_machine_config()
+    except Exception:
+        if previous:
+            try:
+                subprocess.run(["systemctl", "disable", "--now", "nv-" + project_id + ".service"],
+                               check=False, timeout=60)
+            finally:
+                docker_cli("start", previous[0])
+        raise
+    if previous:
+        docker_cli("rm", previous[0])
+
+
+def deploy_container(project, deployment_id, work_dir, commit):
+    project_id = project["id"]
+    port = int(project["port"])
+    if not 1024 <= port <= 65535:
+        raise ValueError("Invalid Docker host port")
+    variables = dict(project.get("envVars") or {})
+    internal = int(variables.pop("NV_CONTAINER_PORT", port))
+    if not 1 <= internal <= 65535:
+        raise ValueError("Invalid NV_CONTAINER_PORT")
+    variables.setdefault("PORT", str(internal))
+    if project["stack"] == "docker-image":
+        image = project.get("startCmd", "").strip()
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}", image):
+            raise ValueError("Set Start command to a registry image reference")
+        report(deployment_id, "build", "Pulling Docker image.\n")
+        docker_cli("pull", image, timeout=900)
+    else:
+        image = "nv-{}:{}".format(project_id, commit[:12])
+        report(deployment_id, "build", "Building Dockerfile from committed files.\n", commit=commit)
+        with tempfile.TemporaryFile() as archive:
+            subprocess.run(["runuser", "-u", AGENT_USER, "--", "git", "archive", "--format=tar", "HEAD", "."],
+                           cwd=work_dir, stdout=archive, check=True, timeout=120)
+            archive.seek(0)
+            docker_cli("build", "-t", image, "-", timeout=1200, stdin=archive)
+    previous = project_containers(project_id)
+    if len(previous) > 1:
+        raise RuntimeError("Multiple project containers found. Review Docker inventory.")
+    report(deployment_id, "systemd", "Starting Docker container and checking health.\n")
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as env:
+        for key, value in variables.items():
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or re.search(r"[\r\n\x00]", str(value)):
+                raise ValueError("Invalid Docker environment variable")
+            env.write("{}={}\n".format(key, value))
+        env.flush()
+        candidate = docker_cli("create", "--name", "nv-" + project_id + "-" + deployment_id,
+                               "--label", "nanovercel.project=" + project_id,
+                               "--env-file", env.name, "--restart", "unless-stopped",
+                               "-p", "127.0.0.1:{}:{}".format(port, internal), image).splitlines()[-1]
+    unit = "nv-" + project_id + ".service"
+    vm_active = False
+    vm_installed = os.path.isfile(os.path.join(SYSTEMD_UNIT_ROOT, unit))
+    try:
+        if vm_installed:
+            vm_active = subprocess.run(["systemctl", "is-active", "--quiet", unit], timeout=15).returncode == 0
+            if vm_active:
+                report(deployment_id, "systemd", "Switching from the VM to Docker.\n")
+                subprocess.run(["systemctl", "stop", unit], check=True, timeout=60)
+        if previous:
+            docker_cli("stop", previous[0], timeout=60)
+        docker_cli("start", candidate)
+        verify_project_health(project)
+        sync_machine_config()
+        if vm_installed:
+            subprocess.run(["systemctl", "disable", unit], check=True, timeout=30)
+    except Exception:
+        try:
+            docker_cli("rm", "-f", candidate)
+        finally:
+            if vm_active:
+                subprocess.run(["systemctl", "start", unit], check=True, timeout=60)
+            if previous:
+                docker_cli("start", previous[0])
+        raise
+    if previous:
+        docker_cli("rm", previous[0])
+    report(deployment_id, "done", "Docker deployment healthy.\n", status="ready", commit=commit)
+
+
 def remove_project(project, deployment_id):
     project_id = project.get("id", "")
     if not valid_project_id(project_id):
         raise ValueError("invalid project ID")
+    if project.get("stack") in ("docker", "docker-image") or (shutil.which("docker") and os.path.exists("/var/run/docker.sock")):
+        for cid in project_containers(project_id):
+            docker_cli("rm", "-f", cid)
     service_name = project.get("serviceName") or "nv-" + project_id
     unit_path = os.path.join(SYSTEMD_UNIT_ROOT, service_name + ".service")
     report(deployment_id, "systemd", "Stopping and removing {}.service\n".format(service_name))
@@ -826,6 +1070,9 @@ def run_job(job):
                 ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
         if not shutil.which("git"):
             raise RuntimeError("Git is missing from the worker PATH after dependency setup")
+        if stack == "docker-image":
+            deploy_container(project, deployment_id, app_dir, "")
+            return
         commit = git_checkout(project, app_dir, deployment_id, job.get("targetCommit") or "")
         if job.get("inspectRepository"):
             plan = api_post("/api/machines/jobs/inspect", {
@@ -845,6 +1092,9 @@ def run_job(job):
             raise ValueError("repository root escapes project directory")
         if not os.path.isdir(work_dir):
             raise ValueError("Repository folder '{}' does not exist. Check the branch and root directory in Settings.".format(root_dir))
+        if stack == "docker":
+            deploy_container(project, deployment_id, work_dir, commit)
+            return
         report(deployment_id, "env", "Syncing project environment variables.\n", commit=commit)
         write_environment(project, app_dir)
         os.chown(work_dir, pwd_uid(), pwd_gid())
@@ -874,12 +1124,7 @@ def run_job(job):
         report(deployment_id, "systemd", "=== Starting project ===\n", commit=commit)
         if stack not in ("static", "frontend-static"):
             allow_project_port(int(project.get("port") or 0))
-        write_service(project, app_dir, work_dir, deployment_id, prefix)
-        verify_project_health(project)
-        try:
-            sync_machine_config()
-        except Exception as error:
-            raise RuntimeError("machine Caddy configuration failed: {}".format(error))
+        launch_vm(project, app_dir, work_dir, deployment_id, prefix)
         report(deployment_id, "proxy", "Machine domain and TLS routes synchronized.\n", commit=commit)
         report(deployment_id, "done", "=== Deployment succeeded on selected machine ===\n", status="ready", commit=commit)
     except Exception as error:
@@ -996,12 +1241,18 @@ def fill_slots(pool, limit):
 
 
 def main():
+    if os.getenv("NV_DOCKER_ONLY") == "true":
+        if len(TOKEN) < 32:
+            raise RuntimeError("Set NV_LOCAL_AGENT_TOKEN to at least 32 characters")
+        docker_loop()
+        return
     prepare_swap()
     try:
         limit = max(1, min(8, int(os.getenv("NANOVERCEL_AGENT_CONCURRENCY", "2"))))
     except ValueError:
         print("Invalid NANOVERCEL_AGENT_CONCURRENCY, using one slot", file=sys.stderr, flush=True)
         limit = 1
+    threading.Thread(target=docker_loop, daemon=True).start()
     threading.Thread(target=heartbeat_loop, daemon=True).start()
     threading.Thread(target=terminal_loop, daemon=True).start()
     print("NanoVercel agent started with {} deployment slots".format(limit), flush=True)

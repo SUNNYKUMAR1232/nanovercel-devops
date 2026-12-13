@@ -5,3 +5,6 @@ nanovercel
 /build-openrouter/
 /build-compact/
 __pycache__/
+
+.env
+.env.local

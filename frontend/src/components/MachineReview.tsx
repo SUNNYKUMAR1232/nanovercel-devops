@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Flex, Input, Modal, Select, Typography } from 'antd'
+import { Alert, Button, Flex, Input, Modal, Radio, Select, Typography } from 'antd'
 import { useFleet } from '../useFleet'
 import type { Project } from '../types'
 import { recipes, repoKey, repoPattern, runRecipe, taskLabel, type Task } from '../machineTasks'
@@ -38,8 +38,8 @@ export function MachineReview({ plan, projects, close, report, troubleshoot }: {
       label: m.name + ' · ' + (m.publicIp || m.id) + ' · ' + (!deploy && !m.terminalConfigured ? 'Terminal unavailable' : m.status),
     }))
   if (fleet?.includeHost && (!deploy || tenant === 'default')) machines.unshift({
-    value: '__host__', name: 'control plane', disabled: !fleet.hostDeployable,
-    label: fleet.hostDeployable ? 'Control plane · local' : 'Control plane · Linux required',
+    value: '__host__', name: 'control plane', disabled: !fleet.hostDeployable || (deploy && (project?.stack || stack).startsWith('docker')),
+    label: fleet.hostDeployable ? 'Control plane · local' : 'Control plane · Agent required',
   })
   const mentioned = machines.filter(m => plan.text.replace(plan.repo || '', '').toLowerCase().endsWith(' ' + m.name.toLowerCase()))
   const target = choice ?? (mentioned.length === 1 ? mentioned[0].value : undefined)
@@ -100,8 +100,11 @@ export function MachineReview({ plan, projects, close, report, troubleshoot }: {
           <Input aria-label="GitHub repository" disabled={locked} placeholder="https://github.com/owner/repo"
             value={url} onChange={e => setUrl(e.target.value.trim())} />
           <Input aria-label="Branch" disabled={locked} addonBefore="Branch" value={branch} onChange={e => setBranch(e.target.value)} />
-          <Select aria-label="Stack" disabled={locked} value={stack} onChange={setStack}
-            options={['node', 'nextjs-standalone', 'frontend-static', 'static', 'python', 'go'].map(value => ({ value, label: value }))} />
+          <Radio.Group optionType="button" buttonStyle="solid" disabled={locked}
+            value={stack === 'docker' ? 'docker' : 'vm'} onChange={e => setStack(e.target.value === 'docker' ? 'docker' : 'node')}
+            options={[{ value: 'vm', label: 'Directly on VM' }, { value: 'docker', label: 'Docker container' }]} />
+          {stack === 'docker' ? <Typography.Text>Build from the repository Dockerfile.</Typography.Text> : <Select aria-label="Stack"  disabled={locked} value={stack} onChange={setStack}
+            options={['node', 'nextjs-standalone', 'frontend-static', 'static', 'python', 'go'].map(value => ({ value, label: value }))} />}
           {stack === 'nextjs-standalone' && <Alert type="warning" title="This stack runs Prisma db push, which can change your database schema." />}
         </>}
       </>}

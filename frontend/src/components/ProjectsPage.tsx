@@ -109,6 +109,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsForm] = Form.useForm();
+  const dockerMode = Form.useWatch('deploymentMode', settingsForm) === 'docker';
+  const dockerImage = Form.useWatch('stack', settingsForm) === 'docker-image';
   const logStreamRef = useRef<EventSource | null>(null);
   const statusPollRef = useRef<number | null>(null);
   const recoveryPollRef = useRef<number | null>(null);
@@ -293,9 +295,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   };
 
   const renderProjectStatus = (project: Project) => {
-    const isLive = (project.serviceState === 'active' || project.stack === 'frontend-static') && project.httpCode === 200;
-    const color = isLive ? 'green' : project.serviceState === 'active' ? 'gold' : 'red';
-    const label = isLive ? `LIVE · ${project.httpCode}` : (project.serviceState || 'inactive').toUpperCase();
+    const state = project.serviceState || 'unknown';
+    const code = project.httpCode || 0;
+    const isLive = ['active', 'static'].includes(state) && code >= 200 && code < 400;
+    const color = isLive ? 'green' : ['inactive', 'failed', 'degraded'].includes(state) ? 'red' : 'gold';
+    const label = (isLive ? 'LIVE' : state.replaceAll('-', ' ').toUpperCase()) + (code ? ` · ${code}` : '');
     return <Tag color={color}>{label}</Tag>;
   };
 
@@ -375,6 +379,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const openSettings = (project: Project) => {
     setSettingsProject(project);
     settingsForm.setFieldsValue({
+      deploymentMode: ['docker', 'docker-image'].includes(project.stack || '') ? 'docker' : 'vm',
       machineId: project.machineId || '__host__',
       repoUrl: project.repoUrl || '',
       branch: project.branch || 'main',
@@ -432,10 +437,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       stack: values.stack,
       port: values.port,
       rootDir: values.rootDir,
-      publishDir: values.publishDir,
+      publishDir: dockerMode ? '' : values.publishDir,
       apiBackendId: values.apiBackendId,
-      buildCmd: values.buildCmd,
-      startCmd: values.startCmd,
+      buildCmd: dockerMode ? '' : values.buildCmd,
+      startCmd: values.stack === 'docker' ? '' : values.startCmd,
       healthPath: values.healthPath,
       autoDeploy: values.autoDeploy,
     };
@@ -491,7 +496,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       render: (name: string, r: Project) => (
         <Space direction="vertical" size={0}>
           <Text strong>{name}</Text>
-          <Text type="secondary">Target: {machineName(r)}</Text>
+          <Text type="secondary">Target: {machineName(r)} / {r.stack?.startsWith('docker') ? 'Docker' : 'VM'}</Text>
           <Text type="secondary" style={{ fontSize: 12 }}>
             {r.stack || 'node'} · :{r.port || '--'} {r.lastCommit ? `· ${r.lastCommit}` : ''}
           </Text>
@@ -602,6 +607,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const historyRows = historyProject
     ? deployments.filter((d) => d.projectId === historyProject.id)
     : [];
+  const active = deployments.filter(d => projectMap.has(d.projectId) && isActiveDeployment(d.status))
+    .sort((a, b) => Number(a.status === 'queued') - Number(b.status === 'queued'));
+  const queued = active.filter(d => d.status === 'queued').length;
   const filteredDeployments = deployments.filter((deployment) => {
     const query = debouncedHistorySearch.toLowerCase();
     if (!query) return true;
@@ -631,6 +639,31 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      {active.length > 0 && (
+        <Card size="small" title="Deployment activity" extra={
+          <Space size={4}>
+            <Tag color="processing">{active.length - queued} running</Tag>
+            <Tag>{queued} queued</Tag>
+          </Space>
+        }>
+          <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+            {active.map(d => {
+              const project = projectMap.get(d.projectId)!;
+              const waiting = d.status === 'queued';
+              return (
+                <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 180px', overflowWrap: 'anywhere' }}>
+                    <Text strong>{project.name}</Text><br />
+                    <Text type="secondary">{machineName({ ...project, machineId: d.machineId || project.machineId })}</Text>
+                  </div>
+                  <Tag color={waiting ? 'default' : 'processing'}>{waiting ? 'Queued' : d.stage || 'Running'}</Tag>
+                  <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(d)}>Logs</Button>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
       {mode === 'projects' && <Card
         extra={
           <Space wrap>
@@ -666,7 +699,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                 </div>
                 <div className="nv-responsive-record-meta">
                   <Tag>{project.branch || 'main'}</Tag>
-                  <Tag>Target: {machineName(project)}</Tag>
+                  <Tag>Target: {machineName(project)} / {project.stack?.startsWith('docker') ? 'Docker' : 'VM'}</Tag>
                   {project.publicUrl ? (
                     <a className="nv-responsive-record-url" href={project.publicUrl} target="_blank" rel="noreferrer">
                       <LinkOutlined /> {project.publicUrl}
@@ -885,7 +918,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <Form.Item name="branch" label="Deployment branch" rules={[{ required: true }]}>
               <Input placeholder="main" />
             </Form.Item>
-            <Form.Item name="stack" label="Runtime stack" rules={[{ required: true }]}>
+            {!dockerMode && <Form.Item name="stack" label="VM runtime" rules={[{ required: true }]}>
               <Select
                 options={[
                   { value: 'nextjs-standalone', label: 'Next.js (Standalone)' },
@@ -897,17 +930,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                   { value: 'custom', label: 'Custom runtime' },
                 ]}
               />
-            </Form.Item>
+            </Form.Item>}
             <Form.Item name="port" label="Application port">
               <InputNumber min={1024} max={65535} style={{ width: 150 }} />
             </Form.Item>
           </Space>
           <RepositoryPreview settings />
           <Space style={{ display: 'flex' }} align="start" wrap>
-            <Form.Item name="rootDir" label="Repository root directory">
+            <Form.Item name="rootDir" hidden={dockerMode && dockerImage} label={dockerMode ? "Dockerfile folder" : "Repository root directory"}>
               <Input placeholder="." />
             </Form.Item>
-            <Form.Item name="publishDir" label="Static publish directory">
+            <Form.Item name="publishDir" hidden={dockerMode} label="Static publish directory">
               <Input placeholder="dist" />
             </Form.Item>
             <Form.Item name="healthPath" label="Health check path">
@@ -917,12 +950,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           <Form.Item name="apiBackendId" label="API backend project ID">
             <Input placeholder="Optional" />
           </Form.Item>
+          {!dockerMode && <>
           <Form.Item name="buildCmd" label="Build command">
             <Input.TextArea rows={2} placeholder="Leave blank to use the runtime default" />
           </Form.Item>
           <Form.Item name="startCmd" label="Start command">
             <Input.TextArea rows={2} placeholder="Leave blank to use the runtime default" />
           </Form.Item>
+          </>}
           <Form.Item name="autoDeploy" label="Automatic deployment" valuePropName="checked">
             <Switch checkedChildren="On" unCheckedChildren="Off" />
           </Form.Item>

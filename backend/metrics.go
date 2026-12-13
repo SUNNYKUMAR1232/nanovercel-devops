@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -165,8 +166,9 @@ func isSystemdActiveCached(service string, ttl time.Duration) bool {
 }
 
 func checkServiceHealthCached(p Project) (string, int, int64) {
+	key := strings.Join([]string{p.TenantID, p.ID, projectPlacementMachineID(p), strconv.Itoa(p.Port), p.Host, p.HealthPath}, "\x00")
 	statsCacheMu.Lock()
-	snap, ok := cachedHealth[p.ID]
+	snap, ok := cachedHealth[key]
 	if ok && time.Since(snap.updatedAt) < 10*time.Second {
 		statsCacheMu.Unlock()
 		return snap.state, snap.httpCode, snap.latencyMs
@@ -175,7 +177,7 @@ func checkServiceHealthCached(p Project) (string, int, int64) {
 
 	st, code, lat := checkServiceHealth(p)
 	statsCacheMu.Lock()
-	cachedHealth[p.ID] = projectHealthSnapshot{state: st, httpCode: code, latencyMs: lat, updatedAt: time.Now()}
+	cachedHealth[key] = projectHealthSnapshot{state: st, httpCode: code, latencyMs: lat, updatedAt: time.Now()}
 	statsCacheMu.Unlock()
 	return st, code, lat
 }
@@ -214,51 +216,99 @@ func machineHealthIP(id, publicIP string) (string, bool) {
 	return strings.TrimSpace(publicIP), false
 }
 
-var privateHealthTransport = &http.Transport{
-	DialContext:     (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
-	IdleConnTimeout: 30 * time.Second,
+type projectCheck struct {
+	Port     int    `json:"port"`
+	Path     string `json:"path"`
+	Code     int    `json:"code,omitempty"`
+	Latency  int64  `json:"latencyMs,omitempty"`
+	received time.Time
+}
+
+func projectCheckPath(p Project) string {
+	return "/" + strings.TrimLeft(strings.TrimSpace(p.HealthPath), "/")
+}
+
+func (c projectCheck) matches(p Project) bool {
+	return c.Port == p.Port && c.Path == projectCheckPath(p) && (c.Code == 0 || c.Code >= 200 && c.Code <= 599) && c.Latency >= 0 && c.Latency <= 60000
+}
+
+func remoteStatus(service string, code int) string {
+	switch {
+	case service == "dead" || service == "inactive" || service == "stopped":
+		return "inactive"
+	case service == "failed":
+		return "failed"
+	case code >= 200 && code < 400:
+		return "active"
+	case code >= 400:
+		return "degraded"
+	default:
+		return "unreachable"
+	}
+}
+
+// Keep the configured domain for TLS verification and Host routing, but dial
+// only the assigned machine. Do not follow redirects to arbitrary destinations.
+func probeMachine(ip, host string, p Project) (int, int64) {
+	port := strconv.Itoa(p.Port)
+	target := "http://" + net.JoinHostPort(ip, port)
+	if isValidDomain(host) && !strings.HasSuffix(host, ".sslip.io") {
+		port = "443"
+		target = "https://" + host
+	}
+	tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
+	}}
+	client := http.Client{Timeout: 3 * time.Second, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	start := time.Now()
+	resp, err := client.Get(target + projectCheckPath(p))
+	if err != nil {
+		return 0, time.Since(start).Milliseconds()
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode, time.Since(start).Milliseconds()
+}
+
+func remoteProjectHealth(p Project, m Machine, host string, now time.Time) (string, int, int64) {
+	service := ""
+	if updated, err := time.Parse(time.RFC3339, m.ServicesUpdated); err == nil && now.Sub(updated) <= 90*time.Second {
+		service = m.ServiceStatuses["nv-"+p.ID+".service"]
+	}
+	if state := remoteStatus(service, 0); state != "unreachable" {
+		return state, 0, 0
+	}
+	local, ok := m.ProjectChecks[p.ID]
+	fresh := ok && local.matches(p) && now.Sub(local.received) <= 90*time.Second
+	ip, _ := machineHealthIP(m.ID, m.PublicIP)
+	if ip != "" && p.Port > 0 && (isValidDomain(host) || !fresh) {
+		code, latency := probeMachine(ip, host, p)
+		if code != 0 {
+			return remoteStatus(service, code), code, latency
+		}
+	}
+	if fresh {
+		return remoteStatus(service, local.Code), local.Code, local.Latency
+	}
+	if !isMachineOnline(m, now) {
+		return "machine-offline", 0, 0
+	}
+	return "unreachable", 0, 0
 }
 
 func checkServiceHealth(p Project) (string, int, int64) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	if machineID := projectPlacementMachineID(p); machineID != "" {
 		mu.RLock()
-		machineIP := ""
-		found := false
-		for _, machine := range appState.Machines {
-			if machine.ID == machineID && machine.TenantID == p.TenantID {
-				machineIP = machine.PublicIP
-				found = true
-				break
+		for _, m := range appState.Machines {
+			if m.ID == machineID && m.TenantID == p.TenantID {
+				domain, ssl := getTenantMainDomainLocked(p.TenantID)
+				host, _ := effectiveProjectHost(p, domain, ssl)
+				mu.RUnlock()
+				return remoteProjectHealth(p, m, host, time.Now())
 			}
 		}
 		mu.RUnlock()
-		machineIP, private := machineHealthIP(machineID, machineIP)
-		if !found || machineIP == "" || p.Port < 1 {
-			return "machine-offline", 0, 0
-		}
-		if private {
-			client.Transport = privateHealthTransport
-			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		}
-		healthPath := strings.TrimSpace(p.HealthPath)
-		if healthPath == "" {
-			healthPath = "/"
-		} else if !strings.HasPrefix(healthPath, "/") {
-			healthPath = "/" + healthPath
-		}
-		targetURL := fmt.Sprintf("http://%s%s", net.JoinHostPort(machineIP, strconv.Itoa(p.Port)), healthPath)
-		start := time.Now()
-		resp, err := client.Get(targetURL)
-		if err != nil {
-			return "inactive", 0, time.Since(start).Milliseconds()
-		}
-		defer resp.Body.Close()
-		state := "active"
-		if resp.StatusCode >= 400 {
-			state = "degraded"
-		}
-		return state, resp.StatusCode, time.Since(start).Milliseconds()
+		return "machine-offline", 0, 0
 	}
 	if isStaticStack(p.Stack) {
 		serveDir, err := resolveServeDir(p)
@@ -283,7 +333,7 @@ func checkServiceHealth(p Project) (string, int, int64) {
 	statusOut, err := exec.Command("systemctl", "is-active", p.ServiceName).Output()
 	state := strings.TrimSpace(string(statusOut))
 	if err != nil && state == "" {
-		state = "inactive"
+		state = "unknown"
 	}
 	httpCode := 0
 	var latencyMs int64
@@ -299,6 +349,9 @@ func checkServiceHealth(p Project) (string, int, int64) {
 		latencyMs = time.Since(start).Milliseconds()
 		httpCode = resp.StatusCode
 		_ = resp.Body.Close()
+	}
+	if state == "active" || state == "unknown" {
+		state = remoteStatus(state, httpCode)
 	}
 	return state, httpCode, latencyMs
 }
@@ -400,11 +453,11 @@ func startWatchdog() {
 			mu.RUnlock()
 
 			for _, p := range projs {
-				if !p.AutoHeal || p.LastStatus != "ready" || isStaticStack(p.Stack) {
+				if projectPlacementMachineID(p) != "" || !p.AutoHeal || p.LastStatus != "ready" || isStaticStack(p.Stack) {
 					continue
 				}
 				st, code, _ := checkServiceHealth(p)
-				if st != "active" || code == 0 || code >= 500 {
+				if (st != "active" && st != "degraded") || code == 0 || code >= 500 {
 					_ = exec.Command("systemctl", "restart", p.ServiceName).Run()
 					mu.Lock()
 					appState.Incidents = append([]IncidentRecord{{

@@ -29,6 +29,8 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
   const repo = String(Form.useWatch(settings ? 'repoUrl' : 'repo_url', form) || '').trim()
   const branch = String(Form.useWatch('branch', form) || 'main').trim()
   const root = Form.useWatch('rootDir', form)
+  const runtime = Form.useWatch('stack', form)
+  const docker = Form.useWatch('deploymentMode', form) === 'docker'
   const selected = Form.useWatch('applications', form) as App[] | undefined
   const [result, setResult] = useState<Result>()
   const [attempt, retry] = useState(0)
@@ -40,8 +42,8 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
   const chosen = preview?.apps.find(app => app.rootDir === root)
 
   useEffect(() => {
-    if (!settings) form.setFieldsValue({ applications: [], rootDir: undefined, stack: undefined, publishDir: undefined })
-    if (!supported) return
+    if (!settings && !docker) form.setFieldsValue({ applications: [], rootDir: undefined, stack: undefined, publishDir: undefined })
+    if (!supported || docker) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
@@ -51,7 +53,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         if (!response.ok || !Array.isArray(data.apps)) throw Error(data.error || 'Preview unavailable.')
         if (controller.signal.aborted) return
         setResult({ key, data })
-        if (!settings) {
+        if (!settings && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)
           const match = valid.find(app => app.rootDir === '.') || (valid.length === 1 ? valid[0] : undefined)
           if (data.apps.length > 1) form.setFieldsValue({ applications: match ? [match] : [] })
@@ -62,7 +64,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
       }
     }, 550)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [repo, branch, supported, settings, key, form])
+  }, [repo, branch, supported, settings, key, form, docker])
 
   const select = (dir: string) => {
     const app = preview?.apps.find(a => a.rootDir === dir)
@@ -74,6 +76,13 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
     if (preview && !chosen) throw Error(preview.apps.length ? 'Choose the app to deploy.' : 'Save without auto deploy and configure custom commands in Settings.')
     if (chosen?.issue) throw Error(chosen.issue)
   }
+  if (docker) return <>
+    {runtime === 'docker-image' ? <Form.Item name="startCmd" label="Registry image" rules={[{ required: true, whitespace: true, message: 'Enter an image reference' }]}>
+      <Input placeholder="registry.example.com/team/app:1.0" />
+    </Form.Item> : !settings && <Form.Item name="rootDir" label="Dockerfile folder" extra="The application should listen on PORT. For a fixed port, set NV_CONTAINER_PORT in settings.">
+      <Input placeholder="Repository root" />
+    </Form.Item>}
+  </>
   if (!repo) return null
   return <section className="nv-repository">
     <strong>Repository detection</strong>

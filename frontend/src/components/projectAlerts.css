@@ -70,9 +70,35 @@
 .nv-inbox-item:hover .nv-inbox-link { text-decoration: underline; text-underline-offset: 3px }
 .nv-inbox-empty { display: grid; gap: 6px; padding: 38px 18px; text-align: center; justify-items: center }
 .nv-inbox-empty strong { font-size: 15px; margin-top: 6px }
+@media (pointer: coarse), (max-width: 600px), (max-height: 480px) {
+  .nv-inbox .ant-btn, .nv-inbox-tabs button { min-height: 44px }
+  .nv-inbox .ant-btn-icon-only { min-width: 44px }
+  .nv-inbox article > .ant-btn { margin-top: 3px }
+}
+@media (max-width: 600px), (max-height: 480px) {
+  .nv-inbox {
+    width: 100%;
+    max-height: min(640px, 100vh - 32px);
+    max-height: min(640px, 100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+  .nv-inbox header, .nv-inbox footer { padding: 5px 6px 5px 14px; gap: 2px }
+  .nv-inbox header strong { margin-right: auto; font-size: 15px }
+  .nv-inbox-tabs { flex: none; margin: 0 10px 8px }
+  .nv-inbox-list { min-height: 76px }
+  .nv-inbox-empty { padding: clamp(12px, 5dvh, 36px) 14px }
+  .nv-inbox-project { white-space: normal; overflow-wrap: anywhere }
+}
 @media (max-width: 390px) {
   .nv-inbox-item { padding-left: 10px; gap: 8px }
   .nv-inbox header { padding-inline: 12px 6px }
   .nv-inbox header strong { font-size: 14px }
+  .nv-inbox header strong .anticon { display: none }
+  .nv-inbox header .ant-btn, .nv-inbox footer .ant-btn { padding-inline: 5px; font-size: 12px }
   .nv-inbox article { padding-right: 5px; gap: 4px }
+}
+@media (max-height: 380px) {
+  .nv-inbox header, .nv-inbox footer { padding-block: 0 }
+  .nv-inbox-tabs { margin-bottom: 0 }
+  .nv-inbox-empty { gap: 2px; padding-block: 6px }
 }

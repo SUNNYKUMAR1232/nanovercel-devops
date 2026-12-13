@@ -1,5 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react'
-import { Badge, Button, Popover, Typography, notification, theme } from 'antd'
+import { Badge, Button, Modal, Popover, Typography, notification, theme } from 'antd'
 import { CheckOutlined, ClearOutlined, CloseOutlined } from '@ant-design/icons'
 import './projectAlerts.css'
 import { gsap } from 'gsap'
@@ -64,6 +64,13 @@ type Inbox = { read: string[]; hidden: string[] }
 
 export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; metrics: MetricsPayload; navigate: (page: string) => void }) {
   const bell = useRef<HTMLSpanElement>(null)
+  const compactQuery = useMemo(() => window.matchMedia('(max-width: 600px), (max-height: 480px)'), [])
+  const [compact, setCompact] = useState(compactQuery.matches)
+  useEffect(() => {
+    const resize = () => setCompact(compactQuery.matches)
+    compactQuery.addEventListener('change', resize)
+    return () => compactQuery.removeEventListener('change', resize)
+  }, [compactQuery])
   const { token } = theme.useToken()
   const styles = {
     success: { color: token.colorSuccess, background: token.colorSuccessBg, icon: CheckCircleFilled },
@@ -122,8 +129,9 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
     <section className="nv-inbox" aria-label="Project notifications" style={{ color: token.colorText, borderColor: token.colorBorderSecondary }}>
       <header>
         <strong><BellOutlined style={{color: token.colorPrimaryText}} /> Notifications</strong>
-        <Button type="text" size="small" disabled={!unread} icon={<CheckOutlined />}
+        <Button type="text" size="small" disabled={!unread} icon={!compact && <CheckOutlined />}
           onClick={() => update({ read: events.map(e => e.id) })}>Mark all read</Button>
+        {compact && <Button type="text" aria-label="Close notifications" icon={<CloseOutlined />} onClick={() => setOpen(false)} />}
       </header>
       <div className="nv-inbox-tabs" style={{ background: token.colorFillTertiary }}>
         {[false, true].map(filter => <button key={String(filter)} aria-pressed={filter === issuesOnly}
@@ -185,14 +193,26 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
     </section>
   )
 
+  const trigger = (
+    <Badge count={unread} size="small">
+      <Button type="text" icon={<span ref={bell} style={{ display: 'inline-flex' }}><BellOutlined /></span>}
+        onClick={compact ? () => setOpen(true) : undefined}
+        aria-label={`Project alerts, ${unread} unread`} aria-expanded={open} title="Project alerts" />
+    </Badge>
+  )
+  const container = { padding: 0, borderRadius: 16 }
   return <>
     {context}
-    <Popover content={content} trigger="click" placement="bottomRight" arrow={false} styles={{container:{padding:0, borderRadius:16}}}
+    {compact ? <>
+      {trigger}
+      <Modal open={open} centered destroyOnHidden footer={null} closable={false}
+        aria-label="Notifications" onCancel={() => setOpen(false)} width="min(440px, calc(100vw - 24px))"
+        styles={{ container, root: { padding: 0 } }}>
+        {content}
+      </Modal>
+    </> : <Popover content={content} trigger="click" placement="bottomRight" arrow={false} styles={{container}}
       open={open} destroyOnHidden onOpenChange={setOpen}>
-      <Badge count={unread} size="small">
-        <Button type="text" icon={<span ref={bell} style={{ display: 'inline-flex' }}><BellOutlined /></span>}
-          aria-label={`Project alerts, ${unread} unread`} aria-expanded={open} title="Project alerts" />
-      </Badge>
-    </Popover>
+      {trigger}
+    </Popover>}
   </>
 }
