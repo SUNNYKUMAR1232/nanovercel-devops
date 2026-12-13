@@ -1,6 +1,12 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
 import { historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../src/projectList.ts'
+import { defaultRegistryImage } from '../src/projectBatch.ts'
+
+test('derives the default GHCR image from GitHub repositories', () => {
+  assert.equal(defaultRegistryImage('https://github.com/SUNNYKUMAR1232/Stagepass'), 'ghcr.io/sunnykumar1232/stagepass:latest')
+  assert.equal(defaultRegistryImage('https://gitlab.com/team/app'), '')
+})
 
 const historyServiceActions = (...args) => historyJobControls(...args).services
 
