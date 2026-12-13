@@ -20,6 +20,11 @@ func TestAutomaticBuildDoesNotInspectComposeProjects(t *testing.T) {
 	if automaticBuild(Project{Stack: "compose"}) {
 		t.Fatal("Compose projects must use the Compose worker path instead of native app inspection")
 	}
+	compose := Project{Stack: "compose", BuildCmd: "npm run build", StartCmd: "npm run start"}
+	compose.DetectedCommands = commandSignature(compose)
+	if automaticBuild(compose) {
+		t.Fatal("Compose projects must skip inspection even when detected commands are cached")
+	}
 	if !automaticBuild(Project{Stack: "node"}) {
 		t.Fatal("native Node projects should retain automatic build detection")
 	}
