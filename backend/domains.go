@@ -254,6 +254,28 @@ func allocateProjectLabel(p Project, projects []Project) string {
 	return label
 }
 
+func projectOrigin(p Project, host string, useSSL bool) string {
+	if useSSL || (!strings.HasSuffix(host, ".sslip.io") && (projectPlacementMachineID(p) != "" || sanitizeDomain(p.Host) != "")) {
+		return "https://" + host
+	}
+	return "http://" + host
+}
+
+func setComposeOrigin(p *Project, root string, ssl bool) bool {
+	if strings.TrimSpace(p.EnvVars["APP_ORIGIN"]) != "" {
+		return true
+	}
+	host, tls := effectiveProjectHost(*p, root, ssl)
+	if !isValidDomain(host) {
+		return false
+	}
+	if p.EnvVars == nil {
+		p.EnvVars = make(map[string]string)
+	}
+	p.EnvVars["APP_ORIGIN"] = projectOrigin(*p, host, tls)
+	return true
+}
+
 // effectiveProjectHost returns the public hostname and TLS flag for p.
 func effectiveProjectHost(p Project, mainDomain string, mainDomainSSL bool) (string, bool) {
 	explicit := sanitizeDomain(p.Host)

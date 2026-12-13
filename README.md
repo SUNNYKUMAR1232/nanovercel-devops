@@ -5,6 +5,13 @@
 <p align="center"><strong>Deploy GitHub projects to your own Linux servers.</strong></p>
 <p align="center">Manage builds, domains, machine health and traffic from one self-hosted dashboard.</p>
 
+### Compose application origin
+
+When a selected Compose file uses `${APP_ORIGIN:?required}`,
+New Project fills it from the final project domain at creation. A supplied value
+takes precedence. Without a domain, enter the origin manually. If you later change
+the domain, update the environment variable and redeploy.
+
 ### Project encryption key
 
 On first startup NanoVercel creates a private 32-byte key beside the state file
