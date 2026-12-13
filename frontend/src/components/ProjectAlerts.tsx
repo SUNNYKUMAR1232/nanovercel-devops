@@ -43,7 +43,11 @@ function projectEvents(metrics: MetricsPayload) {
       type: 'warning', project: name, title: 'Health check failed', detail: [i.message, i.action].filter(Boolean).join(' · '),
     })
   }
-  return events.sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 30)
+  const unique = new Map<string, Event>()
+  for (const event of events.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))) {
+    if (!unique.has(event.id)) unique.set(event.id, event)
+  }
+  return Array.from(unique.values()).slice(0, 30)
 }
 
 function motionAllowed() {
@@ -117,14 +121,16 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
   }, [events, api, inbox])
 
   function update(changes: Partial<Inbox>) {
-    const value = { ...inbox, ...changes }
-    setInbox(value)
-    try { localStorage.setItem(storageKey, JSON.stringify(value)) } catch { /* Session only */ }
+    setInbox((current) => {
+      const value = { ...current, ...changes }
+      try { localStorage.setItem(storageKey, JSON.stringify(value)) } catch { /* Session only */ }
+      return value
+    })
   }
 
   function dismiss(ids: string[]) {
     setUndo(ids)
-    update({ hidden: [...inbox.hidden, ...ids].slice(-500) })
+    update({ hidden: Array.from(new Set([...inbox.hidden, ...ids])).slice(-500) })
     ids.forEach(id => api.destroy(id))
   }
 
@@ -134,8 +140,8 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
     <section className="nv-inbox" aria-label="Project notifications" style={{ color: token.colorText, borderColor: token.colorBorderSecondary }}>
       <header className="nv-inbox-header">
         <div className="nv-inbox-title"><span className="nv-inbox-title-icon"><BellOutlined /></span><div><strong>Notifications</strong><Typography.Text type="secondary">Deployment activity & health</Typography.Text></div></div>
-        <div className="nv-inbox-header-actions"><Badge count={unread} showZero size="small" /><Button type="text" size="small" disabled={!unread} icon={!compact && <CheckOutlined />}
-          onClick={() => update({ read: events.map(e => e.id) })}>Mark all read</Button>
+        <div className="nv-inbox-header-actions"><Badge count={unread} showZero size="small" /><Button type="text" size="small" disabled={!unread} title="Read notifications stay in All until cleared" icon={!compact && <CheckOutlined />}
+          onClick={() => update({ read: Array.from(new Set([...inbox.read, ...visible.map(e => e.id)])).slice(-500) })}>Mark all read</Button>
         {compact && <Button type="text" aria-label="Close notifications" icon={<CloseOutlined />} onClick={() => setOpen(false)} />}</div>
       </header>
       <div className="nv-inbox-tabs" style={{ background: token.colorFillTertiary }}>
@@ -193,7 +199,7 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
         <span role="status">{undo.length ? <>{undo.length} cleared <Button type="link" size="small" onClick={() => {
           update({hidden: inbox.hidden.filter(id => !undo.includes(id))})
           setUndo([])
-        }}>Undo</Button></> : unread + ' unread'}</span>
+        }}>Undo</Button></> : unread ? `${unread} unread` : 'All read'}</span>
         <Button size="small" type="text" disabled={!rows.length} icon={<ClearOutlined />}
           onClick={() => dismiss(rows.map(e => e.id))}>{issuesOnly ? 'Clear issues' : 'Clear all'}</Button>
       </footer>
