@@ -1,0 +1,38 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"regexp"
+	"strings"
+)
+
+var secretNameRE = regexp.MustCompile(`(?i)(password|secret|token|api[_-]?key|private[_-]?key)`)
+
+// GenerateSecret returns a URL-safe cryptographic secret. It is intentionally
+// ephemeral: callers must choose an approved encrypted persistence mechanism.
+func GenerateSecret(bytes int) (string, error) {
+	if bytes < 16 {
+		bytes = 16
+	}
+	raw := make([]byte, bytes)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func IsSecretName(name string) bool { return secretNameRE.MatchString(strings.TrimSpace(name)) }
+
+// RedactEnv prevents sensitive values from crossing logs or API responses.
+func RedactEnv(values map[string]string) map[string]string {
+	out := make(map[string]string, len(values))
+	for key, value := range values {
+		if IsSecretName(key) && value != "" {
+			out[key] = "[redacted]"
+		} else {
+			out[key] = value
+		}
+	}
+	return out
+}
