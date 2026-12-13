@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { Button, Checkbox, Form, Input, Select, Typography } from 'antd'
 import './repositoryPreview.css'
 
-import { defaultRegistryImage, type Application as App } from '../projectBatch'
+import type { Application as App } from '../projectBatch'
+import { publishedPort } from '../deploymentMode'
 
 function AppPicker({ apps, value = [], onChange, deploy }: {
   apps: App[], value?: App[], onChange?: (next: App[]) => void, deploy: boolean
@@ -59,10 +60,9 @@ export function RepositoryPreview({ settings = false, deploy = true, useSubdomai
   const [result, setResult] = useState<Result>()
   const [attempt, retry] = useState(0)
   const supported = /^(https:\/\/github\.com\/|git@github\.com:)[\w.-]+\/[\w.-]+\/?$/.test(repo)
-  const [choice, choose] = useState<{source:string,file:string}>()
   const source = JSON.stringify([repo, branch])
   const savedFile = Form.useWatch('composeFile', form)
-  const file = compose && choice?.source === source ? choice.file : settings && compose ? savedFile : ''
+  const file = compose ? savedFile || '' : ''
   const key = JSON.stringify([source, file, compose, attempt])
   const current = result?.key === key ? result : undefined
   const preview = current?.data
@@ -84,9 +84,23 @@ export function RepositoryPreview({ settings = false, deploy = true, useSubdomai
         const response = await fetch('/api/projects/inspect', { method: 'POST', signal: controller.signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repoUrl: repo, branch, composeFile:file }) })
         const data = await response.json()
-        if (!response.ok || !Array.isArray(data.apps)) throw Error(data.error || 'Preview unavailable.')
+        if (!response.ok || !data || (data.apps != null && !Array.isArray(data.apps))) throw Error(data?.error || 'Preview unavailable.')
+        data.apps ??= []
         if (controller.signal.aborted) return
         setResult({ key, data })
+        if (compose && data.compose && settings) {
+          const services: ComposeService[] = data.compose.services ?? []
+          const published = services.filter(s => s.public && s.ports?.length)
+          const selectedService = form.getFieldValue('composePublicService')
+          const service = published.find(s => s.name === selectedService) ?? published[0]
+          const port = publishedPort(service?.ports?.[0])
+          form.setFieldsValue({
+            composeFile: data.composeFile,
+            composePublicService: service?.name,
+            ...(port && { port }),
+            migrationServices: services.filter(s => s.migration).map(s => s.name),
+          })
+        }
         if (!settings && compose && data.compose) {
           const services = data.compose.services ?? []
           form.setFieldValue('autoAppOrigin', (data.compose.variables ?? []).some(
@@ -100,9 +114,6 @@ export function RepositoryPreview({ settings = false, deploy = true, useSubdomai
           const match = valid.find(app => app.rootDir === '.') || (valid.length === 1 ? valid[0] : undefined)
           if ((data.apps ?? []).length > 1) form.setFieldsValue({ applications: match ? [match] : [] })
           else if (match) form.setFieldsValue({ rootDir: match.rootDir, stack: match.stack, publishDir: match.publishDir })
-        }
-        if (!settings && form.getFieldValue('deploymentMode') === 'docker' && data.containers?.length) {
-          form.setFieldsValue({ stack: 'docker-image', startCmd: defaultRegistryImage(repo) })
         }
       } catch (error) {
         if (!controller.signal.aborted) setResult({ key, error: error instanceof Error ? error.message : 'Preview unavailable.' })
@@ -138,7 +149,7 @@ export function RepositoryPreview({ settings = false, deploy = true, useSubdomai
         if (!preview?.compose || value !== preview.composeFile) throw Error('Select a detected Compose file and wait for its preview.')
       }}]}>
         <Select placeholder="Choose a Compose file" loading={supported && !current}
-          options={files.map(value => ({value}))} onChange={value => choose({source,file:value})} />
+          options={files.map(value => ({value}))} />
       </Form.Item>
       {current?.error && <div>{current.error} <Button onClick={() => retry(n=>n+1)}>Retry</Button></div>}
       {!supported && <span>Choose a GitHub repository to detect services.</span>}
@@ -154,7 +165,9 @@ export function RepositoryPreview({ settings = false, deploy = true, useSubdomai
             <small>{s.public ? 'Public' : 'Private'}</small></div>
         })}
         <Form.Item name="composePublicService" hidden={published.length < 2} label="Public service">
-          <Select options={published.map(s=>({value:s.name}))} />
+          <Select options={published.map(s=>({value:s.name}))} onChange={name => {
+            if (settings) form.setFieldValue('port', publishedPort(published.find(s => s.name === name)?.ports?.[0]))
+          }} />
         </Form.Item>
         {composeWarnings.map((warning,i)=><Typography.Text type="warning" key={i}>{warning}</Typography.Text>)}
         <hr />

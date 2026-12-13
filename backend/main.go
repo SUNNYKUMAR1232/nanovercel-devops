@@ -346,7 +346,7 @@ func normalizeDefaultNpmBuildCommand(buildCmd string) string {
 }
 
 func stackDefaults(stack string, port int) (string, string) {
-	if stack == "docker" || stack == "docker-image" {
+	if containerStack(stack) {
 		return "", ""
 	}
 	npmInstall := npmInstallCommand()
@@ -670,8 +670,12 @@ func main() {
 			p.Branch = strings.TrimSpace(p.Branch)
 			p.Stack = strings.TrimSpace(p.Stack)
 			p.MachineID = strings.TrimSpace(p.MachineID)
-			if p.MachineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || p.Stack == "docker" || p.Stack == "docker-image") {
+			if p.MachineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || containerStack(p.Stack)) {
 				writeJSON(w, 400, map[string]string{"error": "Select a connected machine for this project"})
+				return
+			}
+			if err := normalizeDeployment(&p); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
 			p.ActiveMachineID = ""
@@ -874,26 +878,29 @@ func main() {
 		case http.MethodPatch:
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			var body struct {
-				ProjectID     string             `json:"projectId"`
-				Name          *string            `json:"name"`
-				RepoURL       *string            `json:"repoUrl"`
-				Branch        *string            `json:"branch"`
-				Port          *int               `json:"port"`
-				Stack         *string            `json:"stack"`
-				Role          *string            `json:"role"`
-				RootDir       *string            `json:"rootDir"`
-				PublishDir    *string            `json:"publishDir"`
-				ApiBackendID  *string            `json:"apiBackendId"`
-				BuildCmd      *string            `json:"buildCmd"`
-				StartCmd      *string            `json:"startCmd"`
-				HealthPath    *string            `json:"healthPath"`
-				Host          *string            `json:"host"`
-				ClearHost     bool               `json:"clearHost"`
-				AutoHeal      *bool              `json:"autoHeal"`
-				AutoDeploy    *bool              `json:"autoDeploy"`
-				MachineID     *string            `json:"machineId"`
-				EnvVars       *map[string]string `json:"envVars"`
-				DeleteEnvVars []string           `json:"deleteEnvVars"`
+				ProjectID            string             `json:"projectId"`
+				Name                 *string            `json:"name"`
+				RepoURL              *string            `json:"repoUrl"`
+				Branch               *string            `json:"branch"`
+				Port                 *int               `json:"port"`
+				Stack                *string            `json:"stack"`
+				ComposeFile          *string            `json:"composeFile"`
+				ComposePublicService *string            `json:"composePublicService"`
+				MigrationServices    *[]string          `json:"migrationServices"`
+				Role                 *string            `json:"role"`
+				RootDir              *string            `json:"rootDir"`
+				PublishDir           *string            `json:"publishDir"`
+				ApiBackendID         *string            `json:"apiBackendId"`
+				BuildCmd             *string            `json:"buildCmd"`
+				StartCmd             *string            `json:"startCmd"`
+				HealthPath           *string            `json:"healthPath"`
+				Host                 *string            `json:"host"`
+				ClearHost            bool               `json:"clearHost"`
+				AutoHeal             *bool              `json:"autoHeal"`
+				AutoDeploy           *bool              `json:"autoDeploy"`
+				MachineID            *string            `json:"machineId"`
+				EnvVars              *map[string]string `json:"envVars"`
+				DeleteEnvVars        []string           `json:"deleteEnvVars"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
@@ -1062,6 +1069,20 @@ func main() {
 					candidate.StartCmd = newStart
 				}
 			}
+			if body.ComposeFile != nil {
+				candidate.ComposeFile = *body.ComposeFile
+			}
+			if body.ComposePublicService != nil {
+				candidate.ComposePublicService = *body.ComposePublicService
+			}
+			if body.MigrationServices != nil {
+				candidate.MigrationServices = *body.MigrationServices
+			}
+			if err := normalizeDeployment(&candidate); err != nil {
+				mu.Unlock()
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
 			if body.ClearHost || r.URL.Query().Get("clearHost") == "1" {
 				candidate.Host = ""
 			} else if body.Host != nil && strings.TrimSpace(*body.Host) != "" {
@@ -1081,7 +1102,7 @@ func main() {
 			if body.MachineID != nil {
 				candidate.MachineID = strings.TrimSpace(*body.MachineID)
 			}
-			if candidate.MachineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || candidate.Stack == "docker" || candidate.Stack == "docker-image") {
+			if candidate.MachineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || containerStack(candidate.Stack)) {
 				mu.Unlock()
 				writeJSON(w, 400, map[string]string{"error": "Select a connected deployment machine"})
 				return
@@ -1137,6 +1158,7 @@ func main() {
 				candidate.EnvVars = envVars
 			}
 			deployChanged := original.RepoURL != candidate.RepoURL ||
+				composeChanged(original, candidate) ||
 				original.Branch != candidate.Branch ||
 				original.Port != candidate.Port ||
 				original.Stack != candidate.Stack ||
@@ -1388,7 +1410,7 @@ func main() {
 		}
 		switch body.Action {
 		case "cancel", "retry", "delete-job", "start", "stop", "restart":
-			if claims.Role != "owner" && (proj.Stack == "docker" || proj.Stack == "docker-image") {
+			if claims.Role != "owner" && containerStack(proj.Stack) {
 				writeJSON(w, 403, map[string]string{"error": "Docker controls require workspace owner access"})
 				return
 			}

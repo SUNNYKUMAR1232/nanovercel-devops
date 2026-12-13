@@ -2,7 +2,6 @@ import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
 import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
-import { defaultRegistryImage } from '../projectBatch';
 import { deploymentModeForStack } from '../deploymentMode';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -163,7 +162,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsForm] = Form.useForm();
-  const dockerMode = Form.useWatch('deploymentMode', settingsForm) === 'docker';
+  const deploymentMode = Form.useWatch('deploymentMode', settingsForm);
+  const composeMode = deploymentMode === 'compose';
+  const dockerMode = deploymentMode === 'docker' || composeMode;
   const dockerImage = Form.useWatch('stack', settingsForm) === 'docker-image';
   const logStreamRef = useRef<EventSource | null>(null);
   const statusPollRef = useRef<number | null>(null);
@@ -449,19 +450,21 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const openSettings = (project: Project) => {
     setSettingsProject(project);
-    const useRegistryImage = project.stack === 'docker' && !project.startCmd && defaultRegistryImage(project.repoUrl || '');
     settingsForm.setFieldsValue({
       deploymentMode: deploymentModeForStack(project.stack),
       machineId: project.machineId || '__host__',
       repoUrl: project.repoUrl || '',
       branch: project.branch || 'main',
-      stack: useRegistryImage ? 'docker-image' : project.stack || 'node',
+      stack: project.stack || 'node',
+      composeFile: project.composeFile,
+      composePublicService: project.composePublicService,
+      migrationServices: project.migrationServices ?? [],
       port: project.port || undefined,
       rootDir: project.rootDir || '',
       publishDir: project.publishDir || '',
       apiBackendId: project.apiBackendId || '',
       buildCmd: project.buildCmd || '',
-      startCmd: useRegistryImage ? defaultRegistryImage(project.repoUrl || '') : project.startCmd || '',
+      startCmd: project.startCmd || '',
       healthPath: project.healthPath || '',
       autoDeploy: project.autoDeploy !== false,
       envVars: Object.keys(project.envVars || {}).map((key) => ({ key, value: '' })),
@@ -506,13 +509,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       repoUrl: values.repoUrl,
       machineId: values.machineId === '__host__' ? '' : values.machineId,
       branch: values.branch,
-      stack: values.stack,
+      stack: composeMode ? 'compose' : values.stack,
+      ...(composeMode && {
+        composeFile: settingsForm.getFieldValue('composeFile'),
+        composePublicService: settingsForm.getFieldValue('composePublicService') || '',
+        migrationServices: settingsForm.getFieldValue('migrationServices') ?? [],
+      }),
       port: values.port,
       rootDir: values.rootDir,
       publishDir: dockerMode ? '' : values.publishDir,
       apiBackendId: values.apiBackendId,
       buildCmd: dockerMode ? '' : values.buildCmd,
-      startCmd: values.stack === 'docker' ? '' : values.startCmd,
+      startCmd: dockerMode && !dockerImage ? '' : values.startCmd,
       healthPath: values.healthPath,
       autoDeploy: values.autoDeploy,
     };
@@ -1061,7 +1069,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           </Space>
           <RepositoryPreview settings />
           <Space style={{ display: 'flex' }} align="start" wrap>
-            <Form.Item name="rootDir" hidden={dockerMode && dockerImage} label={dockerMode ? "Dockerfile folder" : "Repository root directory"}>
+            <Form.Item name="rootDir" hidden={composeMode || dockerImage} label={dockerMode ? "Dockerfile folder" : "Repository root directory"}>
               <Input placeholder="." />
             </Form.Item>
             <Form.Item name="publishDir" hidden={dockerMode} label="Static publish directory">

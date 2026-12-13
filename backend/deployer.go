@@ -871,7 +871,7 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 			return DeploymentRecord{}, fmt.Errorf("deployment machine not found for this workspace")
 		}
 	}
-	if machineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || project.Stack == "docker" || project.Stack == "docker-image") {
+	if machineID == "" && (os.Getenv("NANOVERCEL_REMOTE_ONLY") == "true" || containerStack(project.Stack)) {
 		mu.Unlock()
 		return DeploymentRecord{}, fmt.Errorf("select a connected machine for this deployment")
 	}

@@ -4,7 +4,8 @@ import { CloudServerOutlined, DockerOutlined, ClusterOutlined, ReloadOutlined } 
 import type { useFleet } from '../useFleet';
 import type { Project } from '../types';
 import { controlPlane } from '../projectList';
-import { deploymentWorkspace } from '../projectBatch';
+import { defaultRegistryImage, deploymentWorkspace } from '../projectBatch';
+import { deploymentModeForStack } from '../deploymentMode';
 
 type Source = ReturnType<typeof useFleet>;
 
@@ -49,12 +50,11 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       onChange={e => {
         const container = e.target.value === 'docker' || e.target.value === 'compose';
         if (container && machine === '__host__') form.setFieldValue('machineId', undefined);
-        const originalDocker = project?.stack === 'docker' || project?.stack === 'docker-image' || project?.stack === 'compose';
-        const restore = project && originalDocker === container;
+        const restore = project && deploymentModeForStack(project.stack) === e.target.value;
         form.setFieldsValue({
           stack: restore ? project.stack : e.target.value === 'compose' ? 'compose' : container ? 'docker' : project ? 'node' : undefined,
           startCmd: restore ? project.startCmd : '', buildCmd: restore ? project.buildCmd : '',
-          publishDir: restore ? project.publishDir : '', rootDir: project?.rootDir || '',
+          publishDir: restore ? project.publishDir : '', rootDir: restore ? project.rootDir : '',
           applications: [],
         });
       }}>
@@ -76,7 +76,8 @@ export function DeploymentMachine({ source, project }: { source: Source; project
     </Radio.Group>
   </Form.Item>
   {docker && <Form.Item name="stack" label="Container source" rules={[{ required: true }]}>
-    <Select onChange={() => form.setFieldValue('startCmd', '')} options={[
+    <Select onChange={value => form.setFieldValue('startCmd', value === 'docker-image'
+      ? defaultRegistryImage(form.getFieldValue(project ? 'repoUrl' : 'repo_url') || '') : '')} options={[
       { value: 'docker', label: 'Build from Dockerfile' },
       { value: 'docker-image', label: 'Pull a registry image' },
     ]} />
