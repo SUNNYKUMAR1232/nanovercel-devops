@@ -1,6 +1,6 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import { projectList, serviceHealth } from '../src/projectList.ts'
+import { latestDeployments, projectIconUrls, projectList, serviceHealth } from '../src/projectList.ts'
 
 test('service totals include the control plane once and exclude deleted projects', () => {
   const rows = projectList([{ id: '__control_plane__' }, { deletedAt: '2026-01-01' }, { serviceState: 'failed' }])
@@ -25,4 +25,23 @@ test('project table search matches name or URL and keeps deleted rows hidden', (
   assert.deepEqual(projectList(rows, ' STAGE '), [app])
   assert.deepEqual(projectList(rows, 'events.example'), [app])
   assert.deepEqual(projectList(rows, 'missing'), [])
+})
+
+test('build log uses the newest deployment per project, including running builds', () => {
+  const active = { projectId: 'a', startedAt: '2026-12-03', status: 'running' }
+  const other = { projectId: 'b', startedAt: '2026-12-04' }
+  const latest = latestDeployments([{ projectId: 'a' }, active, other, { projectId: 'a', startedAt: '2026-12-01' }])
+  assert.equal(latest.get('a'), active)
+  assert.equal(latest.get('b'), other)
+  assert.equal(latest.get('c'), undefined)
+})
+
+test('icons use the deployed origin or built-in logo and allow initials as fallback', () => {
+  assert.deepEqual(projectIconUrls({ id: '__control_plane__' }), ['/favicon.svg'])
+  const urls = projectIconUrls({ publicUrl: 'https://app.example:8080/path?q=1' })
+  assert.equal(urls[0], 'https://app.example:8080/favicon.ico')
+  assert.ok(urls.includes('https://app.example:8080/favicon.svg'))
+  for (const publicUrl of [undefined, 'invalid', 'file:///tmp/app']) {
+    assert.deepEqual(projectIconUrls({ publicUrl }), [])
+  }
 })

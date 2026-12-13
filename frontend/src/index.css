@@ -1025,6 +1025,7 @@ body {
   font-weight: 700;
   font-size: 13px;
 }
+.nv-project-monogram img { width: 72%; height: 72%; object-fit: contain; }
 .nv-project-identity button {
   display: block;
   border: 0;
@@ -1056,5 +1057,5 @@ body {
   .nv-project-list tbody tr { grid-template-columns: minmax(0, 1fr) auto; }
   .nv-project-list td:nth-child(2) { max-width: 100px; }
   .nv-project-list td:nth-child(3), .nv-project-list td:nth-child(4) { grid-column: 1 / -1; }
-  .nv-project-monogram { display: none; }
+  .nv-project-monogram { flex-basis: 28px; height: 28px; }
 }
