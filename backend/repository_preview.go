@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -77,8 +78,7 @@ func githubInspection(ctx context.Context, repo, branch, token string) (inspecti
 	}
 	result := inspectRepository(files)
 	for _, name := range names {
-		base := strings.ToLower(url.PathEscape(name))
-		if strings.HasSuffix(base, "compose.yaml") || strings.HasSuffix(base, "compose.yml") || strings.HasSuffix(base, "docker-compose.yaml") || strings.HasSuffix(base, "docker-compose.yml") {
+		if isComposeFileName(path.Base(name)) {
 			data, fetchErr := get("blobs/"+blobs[name], "application/vnd.github.raw+json", 1<<20)
 			if fetchErr == nil {
 				plan := AnalyzeCompose(data)

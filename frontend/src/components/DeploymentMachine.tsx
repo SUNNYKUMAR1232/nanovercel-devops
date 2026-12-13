@@ -14,6 +14,9 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   const machine = Form.useWatch('machineId', form);
   const docker = mode === 'docker';
   const compose = mode === 'compose';
+  const composeFile = Form.useWatch('composeFile', form);
+  const composeOptions = [...new Set(['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml', composeFile].filter((value): value is string => Boolean(value)))]
+    .map(value => ({ value, label: value }));
   // New projects should be able to target any machine visible in the fleet.
   // Existing projects stay scoped to their tenant so a settings edit cannot
   // accidentally move them across workspaces.
@@ -81,8 +84,8 @@ export function DeploymentMachine({ source, project }: { source: Source; project
     ]} />
   </Form.Item>}
   {compose && <Form.Item name="composeFile" label="Compose configuration" initialValue="compose.yaml"
-    extra="The file is validated on the target machine before services start. Use a repository-relative path.">
-    <Select options={["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"].map(value => ({ value, label: value }))} />
+    extra="Detected from the repository when available. You can enter any repository-relative Compose filename, such as compose.release.yaml.">
+    <Select options={composeOptions} />
   </Form.Item>}
   </>;
 }
