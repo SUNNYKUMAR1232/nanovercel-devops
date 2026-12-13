@@ -2,6 +2,7 @@ import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
 import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
+import { defaultRegistryImage } from '../projectBatch';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
@@ -405,18 +406,19 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const openSettings = (project: Project) => {
     setSettingsProject(project);
+    const useRegistryImage = project.stack === 'docker' && !project.startCmd && defaultRegistryImage(project.repoUrl || '');
     settingsForm.setFieldsValue({
       deploymentMode: ['docker', 'docker-image'].includes(project.stack || '') ? 'docker' : 'vm',
       machineId: project.machineId || '__host__',
       repoUrl: project.repoUrl || '',
       branch: project.branch || 'main',
-      stack: project.stack || 'node',
+      stack: useRegistryImage ? 'docker-image' : project.stack || 'node',
       port: project.port || undefined,
       rootDir: project.rootDir || '',
       publishDir: project.publishDir || '',
       apiBackendId: project.apiBackendId || '',
       buildCmd: project.buildCmd || '',
-      startCmd: project.startCmd || '',
+      startCmd: useRegistryImage ? defaultRegistryImage(project.repoUrl || '') : project.startCmd || '',
       healthPath: project.healthPath || '',
       autoDeploy: project.autoDeploy !== false,
       envVars: Object.keys(project.envVars || {}).map((key) => ({ key, value: '' })),

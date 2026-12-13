@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Checkbox, Form, Input, Select, Typography } from 'antd'
 import './repositoryPreview.css'
 
-import type { Application as App } from '../projectBatch'
+import { defaultRegistryImage, type Application as App } from '../projectBatch'
 
 function AppPicker({ apps, value = [], onChange, deploy }: {
   apps: App[], value?: App[], onChange?: (next: App[]) => void, deploy: boolean
@@ -59,6 +59,9 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
           if (data.apps.length > 1) form.setFieldsValue({ applications: match ? [match] : [] })
           else if (match) form.setFieldsValue({ rootDir: match.rootDir, stack: match.stack, publishDir: match.publishDir })
         }
+        if (!settings && form.getFieldValue('deploymentMode') === 'docker' && data.containers?.length) {
+          form.setFieldsValue({ stack: 'docker-image', startCmd: defaultRegistryImage(repo) })
+        }
       } catch (error) {
         if (!controller.signal.aborted) setResult({ key, error: error instanceof Error ? error.message : 'Preview unavailable.' })
       }
@@ -77,7 +80,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
     if (chosen?.issue) throw Error(chosen.issue)
   }
   if (docker) return <>
-    {runtime === 'docker-image' ? <Form.Item name="startCmd" label="Registry image" rules={[{ required: true, whitespace: true, message: 'Enter an image reference' }]}>
+    {runtime === 'docker-image' ? <Form.Item name="startCmd" label="Registry image" extra="Auto-filled from the GitHub repository. Change it for a different registry or tag." rules={[{ required: true, whitespace: true, message: 'Enter an image reference' }]}>
       <Input placeholder="registry.example.com/team/app:1.0" />
     </Form.Item> : !settings && <Form.Item name="rootDir" label="Dockerfile folder" extra="The application should listen on PORT. For a fixed port, set NV_CONTAINER_PORT in settings.">
       <Input placeholder="Repository root" />
