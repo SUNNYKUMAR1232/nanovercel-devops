@@ -15,3 +15,11 @@ export const controlPlane: Project = {
 export function projectList(projects: Project[]) {
   return [controlPlane, ...projects.filter(p => !p.deletedAt && p.id !== controlPlane.id)]
 }
+
+export function serviceHealth(project: Project) {
+  const state = project.serviceState || 'unknown'
+  const code = project.httpCode || 0
+  if (['active', 'static'].includes(state) && code >= 200 && code < 400) return 'live'
+  if (['inactive', 'failed', 'degraded'].includes(state)) return 'error'
+  return 'other'
+}
