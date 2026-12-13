@@ -380,8 +380,7 @@ def render_caddy_config(config):
             if port < 1024 or port > 65535:
                 continue
             blocks.append("{} {{\n  reverse_proxy 127.0.0.1:{}\n}}\n".format(host, port))
-    if not blocks:
-        blocks.append(':80 {\n  respond "No projects are assigned to this machine" 404\n}\n')
+    # This file is imported by the host Caddyfile, which may already own :80.
     return "# Managed by NanoVercel machine agent\n" + "\n".join(blocks)
 
 
