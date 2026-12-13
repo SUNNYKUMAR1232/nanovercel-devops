@@ -175,6 +175,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const initialLoading = loading && !projects.length;
   const tableRef = useRef<HTMLTableElement>(null);
   const hasRows = mode === 'projects' && !initialLoading && filtered.length > 0;
+  const activityRef = useRef<HTMLDivElement>(null);
+  const historyListRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const table = tableRef.current;
     if (!table || !hasRows) return;
@@ -703,6 +705,24 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     error: 'Live updates unavailable',
   }[depLogConnection];
 
+  useLayoutEffect(() => {
+    const roots = [activityRef.current, historyListRef.current].filter(Boolean) as HTMLElement[];
+    if (!roots.length) return;
+    const media = gsap.matchMedia();
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      roots.forEach((root) => {
+        gsap.from(root.querySelectorAll<HTMLElement>('[data-deployment-card]'), {
+          opacity: 0, y: 10, duration: 0.35, stagger: 0.055,
+          ease: 'power2.out', clearProps: 'opacity,transform',
+        });
+        gsap.fromTo(root.querySelectorAll<HTMLElement>('[data-live-progress]'), { scaleX: 0 }, {
+          scaleX: 1, duration: 0.9, stagger: 0.08, ease: 'power2.out', transformOrigin: 'left center',
+        });
+      });
+    });
+    return () => media.revert();
+  }, [active.length, filteredDeployments.length, currentHistoryPage]);
+
   const noMatches = (
     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No projects match your search">
       <Button onClick={() => setSearchText('')}>Clear search</Button>
@@ -718,18 +738,25 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <Tag>{queued} queued</Tag>
           </Space>
         }>
-          <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+          <div ref={activityRef} className="nv-deployment-activity-list">
             {active.map(d => {
               const project = projectMap.get(d.projectId)!;
               const waiting = d.status === 'queued';
+              const stageIndex = deploymentSteps.findIndex((step) => step.stage === d.stage);
+              const progress = waiting ? 8 : Math.max(20, ((stageIndex + 1) / deploymentSteps.length) * 100);
               return (
-                <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', flexWrap: 'wrap' }}>
-                  <div style={{ flex: '1 1 180px', overflowWrap: 'anywhere' }}>
+                <div className="nv-deployment-activity-card" data-deployment-card key={d.id}>
+                  <div className="nv-deployment-activity-copy">
                     <Text strong>{project.name}</Text><br />
                     <Text type="secondary">{machineName({ ...project, machineId: d.machineId || project.machineId })}</Text>
                   </div>
-                  <Tag color={waiting ? 'default' : 'processing'}>{waiting ? 'Queued' : d.stage || 'Running'}</Tag>
-                  {renderDeploymentActions(d)}
+                  <div className="nv-deployment-activity-state">
+                    <Tag color={waiting ? 'default' : 'processing'}>{waiting ? 'Queued' : d.stage || 'Running'}</Tag>
+                    <span className="nv-deployment-progress" aria-label={`${Math.round(progress)}% complete`}>
+                      <span data-live-progress style={{ width: `${progress}%` }} />
+                    </span>
+                  </div>
+                  <div className="nv-deployment-activity-actions">{renderDeploymentActions(d)}</div>
                 </div>
               );
             })}
@@ -821,12 +848,12 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           />
         }
       >
-        <div className="nv-responsive-record-list">
+        <div ref={historyListRef} className="nv-responsive-record-list">
           {loading ? (
             <PageLoader size="panel" label="Loading records" />
           ) : filteredDeployments.length > 0 ? (
             filteredDeployments.slice((currentHistoryPage - 1) * 10, currentHistoryPage * 10).map((deployment) => (
-              <article className="nv-responsive-record" key={deployment.id}>
+              <article className="nv-responsive-record" data-deployment-card key={deployment.id}>
                 <div className="nv-responsive-record-heading">
                   <Text strong className="nv-responsive-record-title">
                     {projectMap.get(deployment.projectId)?.name ||
