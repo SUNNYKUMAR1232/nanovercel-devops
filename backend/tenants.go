@@ -459,16 +459,12 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 			now := time.Now().UTC().Format(time.RFC3339)
 			for i := range appState.Projects {
 				project := &appState.Projects[i]
-				if project.TenantID != machine.TenantID || projectPlacementMachineID(*project) != machine.ID || project.DeletedAt != "" {
+				if project.TenantID != machine.TenantID || projectPlacementMachineID(*project) != machine.ID {
 					continue
 				}
 				project.DeletedAt = now
 				cleanup++
-				appState.Deployments = append([]DeploymentRecord{{
-					ID: "dep_" + randomHex(6), ProjectID: project.ID, Status: "queued", Stage: "queued",
-					StartedAt: now, Trigger: "machine-remove", MachineID: machine.ID, MachineAction: "remove",
-					Log: "Cleanup queued before removing machine.\n",
-				}}, appState.Deployments...)
+				queueProjectRemovalLocked(project.ID, machine.ID)
 			}
 			if cleanup == 0 {
 				filtered := append([]Machine(nil), appState.Machines[:machineIndex]...)
@@ -678,7 +674,9 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 				appState.Machines[i].ServiceStatuses = body.ServiceStatuses
 				appState.Machines[i].ServicesUpdated = now.Format(time.RFC3339)
 			}
-			appState.Machines[i].Status = "connected"
+			if appState.Machines[i].Status != "removing" {
+				appState.Machines[i].Status = "connected"
+			}
 			if publicIP != "" {
 				appState.Machines[i].DetectedIP = publicIP
 			}
@@ -883,7 +881,16 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if project == nil || project.MachineID != dep.MachineID || (project.DeletedAt != "" && dep.MachineAction != "remove") {
+		available := project != nil && project.MachineID == dep.MachineID && project.DeletedAt == ""
+		if dep.MachineAction == "remove" {
+			available = project != nil && project.DeletedAt != "" && projectPlacementMachineID(*project) == dep.MachineID
+			for _, other := range appState.Projects {
+				if other.ID == dep.ProjectID && other.DeletedAt == "" {
+					available = false
+				}
+			}
+		}
+		if !available {
 			dep.Status = "failed"
 			dep.Stage = "failed"
 			dep.FinishedAt = now.Format(time.RFC3339)
@@ -942,7 +949,7 @@ func handleMachineConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, project := range appState.Projects {
 		targetMachineID := projectPlacementMachineID(project)
-		if targetMachineID != machine.ID || project.TenantID != machine.TenantID {
+		if project.DeletedAt != "" || targetMachineID != machine.ID || project.TenantID != machine.TenantID {
 			continue
 		}
 		// Older agents synthesize a subdomain for every route without a host.
@@ -1011,8 +1018,6 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	syncDNS := false
 	projectID := ""
-	cleanupMachineID := ""
-	cleanupProjectID := ""
 	found := false
 	for i := range appState.Deployments {
 		dep := &appState.Deployments[i]
@@ -1061,10 +1066,13 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 				dep.ClaimedAt = ""
 				if body.Status == "ready" {
 					dep.Stage = "done"
-					if dep.MachineAction == "remove" {
-						cleanupMachineID = dep.MachineID
-						cleanupProjectID = dep.ProjectID
+				}
+				if dep.MachineAction == "remove" {
+					stream = getDepStream(dep.ID)
+					if body.Status == "ready" {
+						finishRemovalLocked(machine, dep.ProjectID)
 					}
+					break
 				}
 				for j := range appState.Projects {
 					proj := &appState.Projects[j]
@@ -1113,53 +1121,29 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 			stream.finish(body.Status)
 		}
 	}
-	if cleanupMachineID != "" {
-		mu.Lock()
-		if cleanupProjectID != "" {
-			remainingProjects := make([]Project, 0, len(appState.Projects))
-			for _, project := range appState.Projects {
-				if project.ID != cleanupProjectID {
-					remainingProjects = append(remainingProjects, project)
-				}
-			}
-			appState.Projects = remainingProjects
-			remainingDeployments := make([]DeploymentRecord, 0, len(appState.Deployments))
-			for _, item := range appState.Deployments {
-				if item.ProjectID != cleanupProjectID || item.ID == body.DeploymentID {
-					remainingDeployments = append(remainingDeployments, item)
-				}
-			}
-			appState.Deployments = remainingDeployments
-			syncDNS = true
-		}
-		pending := false
-		for _, dep := range appState.Deployments {
-			if dep.MachineID == cleanupMachineID && dep.MachineAction == "remove" && dep.Status != "ready" && dep.Status != "failed" {
-				pending = true
-				break
-			}
-		}
-		if !pending {
-			remainingProjects := make([]Project, 0, len(appState.Projects))
-			for _, project := range appState.Projects {
-				if projectPlacementMachineID(project) != cleanupMachineID {
-					remainingProjects = append(remainingProjects, project)
-				}
-			}
-			appState.Projects = remainingProjects
-			remainingMachines := make([]Machine, 0, len(appState.Machines))
-			for _, machine := range appState.Machines {
-				if machine.ID != cleanupMachineID {
-					remainingMachines = append(remainingMachines, machine)
-				}
-			}
-			appState.Machines = remainingMachines
-			_ = saveStateLocked()
-			syncDNS = true
-		}
-		mu.Unlock()
-	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// Only an explicit machine removal may unregister the agent.
+func finishRemovalLocked(machine Machine, id string) {
+	for i, p := range appState.Projects {
+		if p.ID != id || p.TenantID != machine.TenantID || p.DeletedAt == "" || projectPlacementMachineID(p) != machine.ID {
+			continue
+		}
+		appState.Projects = slices.Delete(appState.Projects, i, i+1)
+		appState.Deployments = slices.DeleteFunc(appState.Deployments, func(d DeploymentRecord) bool {
+			return d.ProjectID == id && d.MachineID == machine.ID
+		})
+		for _, other := range appState.Projects {
+			if other.MachineID == machine.ID || projectPlacementMachineID(other) == machine.ID {
+				return
+			}
+		}
+		appState.Machines = slices.DeleteFunc(appState.Machines, func(m Machine) bool {
+			return m.ID == machine.ID && m.TenantID == machine.TenantID && m.Status == "removing"
+		})
+		return
+	}
 }
 
 func handleAdminMatrix(w http.ResponseWriter, r *http.Request) {

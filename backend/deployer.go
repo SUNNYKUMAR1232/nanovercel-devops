@@ -842,7 +842,7 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 	var project *Project
 	projectIndex := -1
 	for i, p := range appState.Projects {
-		if p.ID == projectID {
+		if p.ID == projectID && p.DeletedAt == "" {
 			cp := p
 			project = &cp
 			projectIndex = i
@@ -1407,8 +1407,8 @@ func queueProjectRemovalLocked(projectID, machineID string) bool {
 	now := time.Now().UTC().Format(time.RFC3339)
 	appState.Deployments = append([]DeploymentRecord{{
 		ID: "dep_" + randomHex(6), ProjectID: projectID, Status: "queued", Stage: "queued",
-		StartedAt: now, Trigger: "project-trash", MachineID: machineID, MachineAction: "remove",
-		Log: "Project moved to Trash. Cleanup queued before permanent deletion.\n",
+		StartedAt: now, Trigger: "project-purge", MachineID: machineID, MachineAction: "remove",
+		Log: "Permanent deletion requested. Waiting for machine cleanup.\n",
 	}}, appState.Deployments...)
 	return true
 }

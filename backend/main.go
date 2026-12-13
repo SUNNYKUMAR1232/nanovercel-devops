@@ -752,7 +752,7 @@ func main() {
 				return
 			}
 			for _, existing := range appState.Projects {
-				if existing.DeletedAt != "" {
+				if existing.DeletedAt != "" && existing.ID != p.ID {
 					continue
 				}
 				if existing.ID == p.ID {
@@ -1402,7 +1402,6 @@ func main() {
 					break
 				}
 			}
-			queueProjectRemovalLocked(proj.ID, proj.MachineID)
 			projs := append([]Project(nil), appState.Projects...)
 			_ = saveStateLocked()
 			mu.Unlock()
@@ -1410,6 +1409,13 @@ func main() {
 			writeJSON(w, 200, map[string]any{"ok": true, "status": "trashed"})
 		case "restore":
 			mu.Lock()
+			for _, d := range appState.Deployments {
+				if d.ProjectID == proj.ID && d.MachineAction == "remove" && (d.Status == "queued" || d.Status == "running") {
+					mu.Unlock()
+					writeJSON(w, 409, map[string]string{"error": "Cleanup is in progress"})
+					return
+				}
+			}
 			for i := range appState.Projects {
 				if appState.Projects[i].ID == proj.ID {
 					appState.Projects[i].DeletedAt = ""
@@ -1426,15 +1432,24 @@ func main() {
 				writeJSON(w, http.StatusConflict, map[string]string{"error": "Move the project to Trash before permanently deleting it"})
 				return
 			}
-			if proj.MachineID != "" && proj.MachineID != "__host__" {
+			if target := projectPlacementMachineID(*proj); target != "" && target != "__host__" {
 				mu.Lock()
-				queued := queueProjectRemovalLocked(proj.ID, proj.MachineID)
-				_ = saveStateLocked()
-				mu.Unlock()
-				if queued {
-					writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "cleanup_queued"})
-					return
+				defer mu.Unlock()
+				for _, m := range appState.Machines {
+					if m.ID == target && m.TenantID == proj.TenantID {
+						before := appState.Deployments
+						queueProjectRemovalLocked(proj.ID, target)
+						if err := saveStateLocked(); err != nil {
+							appState.Deployments = before
+							writeJSON(w, 500, map[string]string{"error": "Could not save cleanup job"})
+							return
+						}
+						writeJSON(w, 202, map[string]any{"ok": true, "status": "cleanup_queued"})
+						return
+					}
 				}
+				writeJSON(w, 409, map[string]string{"error": "Assigned machine is no longer registered. Remote cleanup cannot be verified."})
+				return
 			}
 			if !isStaticStack(proj.Stack) && proj.ServiceName != "" {
 				_ = exec.Command("systemctl", "stop", proj.ServiceName).Run()

@@ -391,7 +391,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       </Popconfirm>
       <Popconfirm
         title={`Move ${record.name} to Trash?`}
-        description="The service will stop. It will be permanently deleted after 3 days."
+        description="This hides the project. Remote services may keep running until permanent deletion."
         onConfirm={() => onAction(record.id, 'delete')}
         okText="Move to Trash"
         okButtonProps={{ danger: true }}
