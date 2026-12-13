@@ -21,7 +21,7 @@ function AppPicker({ apps, value = [], onChange, deploy }: {
   </div>
 }
 
-type ComposeService = { name: string, image?: string, type?: string, public?: boolean, ports?: string[] }
+type ComposeService = { name: string, image?: string, type?: string, public?: boolean, migration?: boolean, ports?: string[] }
 type Preview = { apps: App[], containers: string[], compose?: { services: ComposeService[], variables: { name: string, hasDefault?: boolean, requirement?: string }[], warnings: string[] }, preflight?: { ready: boolean, checks: { name: string, status: string, message: string }[] } }
 type Result = { key: string, data?: Preview, error?: string }
 
@@ -55,6 +55,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         if (!response.ok || !Array.isArray(data.apps)) throw Error(data.error || 'Preview unavailable.')
         if (controller.signal.aborted) return
         setResult({ key, data })
+        if (!settings && compose && data.compose) form.setFieldsValue({ stack: 'compose', migrationServices: data.compose.services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         if (!settings && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)
           const match = valid.find(app => app.rootDir === '.') || (valid.length === 1 ? valid[0] : undefined)

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
+import json
 from pathlib import Path
 import re
 import shlex
@@ -204,18 +205,25 @@ def compose_file_for(app_dir, configured=None):
 def deploy_compose(project, deployment_id, app_dir, commit):
     config = compose_file_for(app_dir, project.get("composeFile"))
     stack = compose_project_name(project.get("id"))
-    report(deployment_id, "validate", "Validating Compose configuration.\n", commit=commit)
-    docker_cli("compose", "-p", stack, "-f", str(config), "config", "--quiet", timeout=60,
-               deployment_id=deployment_id, report_stage="validate")
-    for service in project.get("migrationServices") or []:
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", str(service)):
-            raise ValueError("invalid migration service name")
-        report(deployment_id, "migrate", "Running migration service {}.\n".format(service), commit=commit)
-        docker_cli("compose", "-p", stack, "-f", str(config), "run", "--rm", str(service), timeout=900,
-                   deployment_id=deployment_id, report_stage="migrate")
-    report(deployment_id, "start", "Starting Compose services.\n", commit=commit)
-    docker_cli("compose", "-p", stack, "-f", str(config), "up", "-d", "--wait", timeout=900,
-               deployment_id=deployment_id, report_stage="start")
+    env_path = Path(app_dir) / ".nanovercel.compose.env"
+    try:
+        with open(env_path, "w", encoding="utf-8") as env_file:
+            os.chmod(env_path, 0o600)
+            for name, value in (project.get("envVars") or {}).items():
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(name)) or "\x00" in str(value): raise ValueError("invalid Compose environment variable")
+                env_file.write("{}={}\n".format(name, json.dumps(str(value))))
+        compose_args = ("compose", "-p", stack, "--env-file", str(env_path), "-f", str(config))
+        report(deployment_id, "validate", "Validating Compose configuration.\n", commit=commit)
+        docker_cli(*compose_args, "config", "--quiet", timeout=60, deployment_id=deployment_id, report_stage="validate")
+        for service in project.get("migrationServices") or []:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", str(service)): raise ValueError("invalid migration service name")
+            report(deployment_id, "migrate", "Running migration service {}.\n".format(service), commit=commit)
+            docker_cli(*compose_args, "run", "--rm", str(service), timeout=900, deployment_id=deployment_id, report_stage="migrate")
+        report(deployment_id, "start", "Starting Compose services.\n", commit=commit)
+        docker_cli(*compose_args, "up", "-d", "--wait", timeout=900, deployment_id=deployment_id, report_stage="start")
+    finally:
+        try: env_path.unlink()
+        except FileNotFoundError: pass
     return stack
 
 

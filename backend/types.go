@@ -24,6 +24,8 @@ type Project struct {
 	EnvVars          map[string]string `json:"envVars"`
 	EncryptedEnvVars map[string]string `json:"encryptedEnvVars,omitempty"`
 	SecretUpdatedAt  string            `json:"secretUpdatedAt,omitempty"`
+	ComposeFile      string            `json:"composeFile,omitempty"`
+	MigrationServices []string         `json:"migrationServices,omitempty"`
 	LastCommit       string            `json:"lastCommit"`
 	LastStatus       string            `json:"lastStatus"`
 	LastDeploy       string            `json:"lastDeploy"`
