@@ -4,6 +4,7 @@ import { CloudServerOutlined, DockerOutlined, ClusterOutlined, ReloadOutlined } 
 import type { useFleet } from '../useFleet';
 import type { Project } from '../types';
 import { controlPlane } from '../projectList';
+import { deploymentWorkspace } from '../projectBatch';
 
 type Source = ReturnType<typeof useFleet>;
 
@@ -14,21 +15,21 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   const machine = Form.useWatch('machineId', form);
   const docker = mode === 'docker';
   const compose = mode === 'compose';
-  // New projects should be able to target any machine visible in the fleet.
-  // Existing projects stay scoped to their tenant so a settings edit cannot
-  // accidentally move them across workspaces.
-  const tenant = project?.tenantId;
+  const tenant = deploymentWorkspace(fleet, project?.tenantId);
   const options = (fleet?.machines ?? [])
     .filter(m => !tenant || m.tenantId === tenant)
     .map(m => ({
       value: m.id, disabled: false,
       label: [m.name, m.publicIp || m.id, m.status === 'connected' ? 'Online' : m.status === 'pending' ? 'Pending (will queue)' : 'Offline (will queue)'].join(' / '),
     }));
-  if (fleet?.includeHost && (!tenant || tenant === 'default')) {
+  const otherWorkspaces = options.length < (fleet?.machines?.length ?? 0);
+  if (fleet?.includeHost && tenant === 'default') {
     options.unshift({ value: '__host__', disabled: docker || compose || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
   }
   const hint = error ? 'Could not load machines. Refresh to retry.'
     : !fleet ? 'Loading machines...'
+    : machine && !options.some(option => option.value === machine) ? 'This machine is no longer available in this workspace. Select another machine.'
+    : otherWorkspaces ? 'Only machines in this workspace are listed. To use another machine, open its workspace or register a machine here under Resources.'
     : !options.some(option => !option.disabled) ? 'Add a machine in Resources before deploying.'
     : 'Offline machines queue deployments until they reconnect.';
   return <>

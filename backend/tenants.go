@@ -387,7 +387,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		mu.RUnlock()
-		writeJSON(w, http.StatusOK, map[string]any{"machines": list, "includeHost": claims.TenantID == "default", "hostDeployable": runtime.GOOS == "linux" && envOr("NANOVERCEL_REMOTE_ONLY", "false") != "true" && claims.TenantID == "default"})
+		writeJSON(w, http.StatusOK, map[string]any{"machines": list, "workspaceId": claims.TenantID, "includeHost": claims.TenantID == "default", "hostDeployable": runtime.GOOS == "linux" && envOr("NANOVERCEL_REMOTE_ONLY", "false") != "true" && claims.TenantID == "default"})
 
 	case http.MethodPost:
 		var body struct {

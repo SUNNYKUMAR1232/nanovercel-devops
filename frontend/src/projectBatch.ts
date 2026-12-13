@@ -1,3 +1,8 @@
+// Older fleet responses expose all workspaces only to the default workspace.
+export function deploymentWorkspace(fleet?: { workspaceId?: string; includeHost: boolean }, projectTenant?: string) {
+  return projectTenant || fleet?.workspaceId || (fleet?.includeHost ? 'default' : undefined)
+}
+
 export type Application = {
   rootDir: string
   framework: string
