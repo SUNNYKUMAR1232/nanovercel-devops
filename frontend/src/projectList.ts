@@ -40,6 +40,14 @@ export function latestDeployments(deployments: DeploymentRecord[]) {
   return latest
 }
 
+export function historyServiceActions(project: Project | undefined, job: DeploymentRecord, jobs: DeploymentRecord[]) {
+  if (!project || project.id !== job.projectId || project.deletedAt || project.id === controlPlane.id ||
+      ['static', 'frontend-static'].includes(project.stack || '') || job.machineAction === 'remove' ||
+      (job.machineId || '') !== (project.activeMachineId || project.machineId || '') ||
+      jobs.some(d => d.projectId === project.id && ['running', 'building', 'queued'].includes(d.status))) return []
+  return ['start', 'restart', 'stop']
+}
+
 export function projectIconUrls(project: Project) {
   if (project.id === controlPlane.id) return ['/favicon.svg']
   if (!project.publicUrl) return []

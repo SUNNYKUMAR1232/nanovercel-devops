@@ -1,7 +1,7 @@
 import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
-import { latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
+import { historyServiceActions, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
@@ -507,8 +507,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     return (
       <Space className="nv-responsive-record-actions" wrap>
         <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(deployment)}>
-          Build Log
+          {deployment.machineAction ? 'Job log' : 'Build log'}
         </Button>
+        {project && historyServiceActions(project, deployment, deployments).map(action => {
+          const label = action[0].toUpperCase() + action.slice(1);
+          return <Popconfirm key={action} title={`${label} ${project.name}?`}
+            description={`This affects the current service on ${machineName({ ...project, machineId: deployment.machineId })}.`}
+            okText={label} okButtonProps={{ danger: action === 'stop' }}
+            onConfirm={() => onAction(project.id, action)}>
+            <Button size="small" danger={action === 'stop'}>{label}</Button>
+          </Popconfirm>;
+        })}
         {managed && cancel && <Popconfirm title="Cancel this job?" description="A running build command may finish before cancellation takes effect."
           onConfirm={() => jobAction('cancel')} okText="Cancel job" cancelText="Keep running">
           <Button size="small" danger disabled={deployment.cancelRequested}>{deployment.cancelRequested ? 'Cancelling' : 'Cancel'}</Button>
@@ -519,7 +528,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         {managed && ['failed', 'cancelled', 'ready', 'success'].includes(deployment.status) &&
           <Popconfirm title="Delete this history record and log?" description="Running services are unaffected." okText="Delete" okButtonProps={{danger:true}}
             onConfirm={() => jobAction('delete-job')}><Button size="small" danger>Delete</Button></Popconfirm>}
-        {managed && !deployment.machineAction && deployment.commit && (
+        {managed && !project.deletedAt && !isActiveDeployment(deployment.status) && !deployment.machineAction && deployment.commit && (
           <Popconfirm
             title={`Rollback ${project?.name || 'project'} to ${deployment.commit.slice(0, 8)}?`}
             description="This checks out that commit, rebuilds, and restarts the service."
@@ -605,7 +614,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       ),
     },
     {
-      title: 'Rollback / Log',
+      title: 'Actions',
       key: 'actions',
       render: (_: unknown, deployment: DeploymentRecord) => renderDeploymentActions(deployment),
     },
@@ -667,7 +676,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                     <Text type="secondary">{machineName({ ...project, machineId: d.machineId || project.machineId })}</Text>
                   </div>
                   <Tag color={waiting ? 'default' : 'processing'}>{waiting ? 'Queued' : d.stage || 'Running'}</Tag>
-                  <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(d)}>Logs</Button>
+                  {renderDeploymentActions(d)}
                 </div>
               );
             })}
