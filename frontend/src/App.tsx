@@ -52,6 +52,7 @@ import {
   HistoryOutlined,
   SafetyCertificateOutlined,
   DatabaseOutlined,
+  CloudDownloadOutlined,
 } from '@ant-design/icons';
 import { Avatar, Card, Dropdown, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -62,6 +63,7 @@ import { DataTable } from './components/DataTable';
 import { TerminalConsole } from './components/TerminalConsole';
 import { githubAuthError } from './githubAuthError';
 import { SecretManagerPage } from './components/SecretManagerPage';
+import { BackupManagerPage } from './components/BackupManagerPage';
 import { EnvFileUpload } from './components/EnvFileUpload';
 import './index.css';
 import './shell.css';
@@ -126,6 +128,7 @@ const pageTitles: Record<string, string> = {
   history: 'Deployment History',
   trash: 'Trash',
   terminal: 'Terminal',
+  backups: 'Project Backups',
   settings: 'Settings',
   ai: 'AI Deploy Assistant',
 };
@@ -137,7 +140,7 @@ type GitHubRepository = {
   private: boolean;
 };
 
-const VALID_TABS = new Set(['overview', 'analytics', 'projects', 'resources', 'history', 'trash', 'terminal', 'settings']);
+const VALID_TABS = new Set(['overview', 'analytics', 'projects', 'resources', 'history', 'trash', 'terminal', 'backups', 'settings']);
 
 const getTabFromHash = (): string => {
   if (typeof window === 'undefined') return 'overview';
@@ -654,6 +657,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     { key: 'history', icon: <HistoryOutlined />, label: 'History' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
     { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
+    { key: 'backups', icon: <CloudDownloadOutlined />, label: 'Project Backups' },
     { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
   ];
 
@@ -856,6 +860,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               />
             )}
             {activeKey === 'terminal' && <TerminalConsole key={JSON.stringify([account, workspace])} scope={JSON.stringify([account, workspace])} source={fleet} />}
+            {activeKey === 'backups' && <BackupManagerPage projects={activeProjects} machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />}
             {activeKey === 'settings' && (
               <Tabs defaultActiveKey={githubTab ? 'github' : 'domains'}
                 items={[
@@ -979,6 +984,15 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                       </span>
                     ),
                     children: <SecretManagerPage />,
+                  },
+                  {
+                    key: 'backups',
+                    label: (
+                      <span>
+                        <CloudDownloadOutlined /> Project Backups
+                      </span>
+                    ),
+                    children: <BackupManagerPage projects={activeProjects} machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />,
                   },
                   {
                     key: 'trash-retention',
