@@ -148,8 +148,32 @@ def probe_local(check):
     return dict(check, code=code, latencyMs=int((time.monotonic() - start) * 1000))
 
 
-def docker_cli(*args, timeout=20, stdin=None):
-    result = subprocess.run(["docker", *args], stdin=stdin, stdout=subprocess.PIPE,
+def docker_cli(*args, timeout=20, stdin=None, deployment_id=None, report_stage="build"):
+    command = ["docker", *args]
+    if deployment_id:
+        process = subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, bufsize=1,
+                                   env={"PATH": os.environ["PATH"], "HOME": "/root"})
+        lines = []
+        started = time.monotonic()
+        try:
+            for raw in iter(process.stdout.readline, b""):
+                line = raw.decode(errors="replace")
+                lines.append(line)
+                report(deployment_id, report_stage, line)
+            return_code = process.wait(timeout=max(1, timeout - int(time.monotonic() - started)))
+        except DeploymentCancelled:
+            process.terminate()
+            process.wait(timeout=10)
+            raise
+        except Exception:
+            process.kill()
+            process.wait(timeout=10)
+            raise
+        if return_code:
+            raise RuntimeError("Docker {} failed: {}".format(args[0], "".join(lines)[-1024:]))
+        return "".join(lines).strip()
+    result = subprocess.run(command, stdin=stdin, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=timeout,
                             env={"PATH": os.environ["PATH"], "HOME": "/root"})
     if result.returncode:
@@ -961,7 +985,7 @@ def deploy_container(project, deployment_id, work_dir, commit):
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}", image):
             raise ValueError("Set Start command to a registry image reference")
         report(deployment_id, "build", "Pulling Docker image.\n")
-        docker_cli("pull", image, timeout=900)
+        docker_cli("pull", image, timeout=900, deployment_id=deployment_id)
     else:
         image = "nv-{}:{}".format(project_id, commit[:12])
         prepare_build_storage(deployment_id)
@@ -970,7 +994,7 @@ def deploy_container(project, deployment_id, work_dir, commit):
             subprocess.run(["runuser", "-u", AGENT_USER, "--", "git", "archive", "--format=tar", "HEAD", "."],
                            cwd=work_dir, stdout=archive, check=True, timeout=120)
             archive.seek(0)
-            docker_cli("build", "-t", image, "-", timeout=1200, stdin=archive)
+            docker_cli("build", "-t", image, "-", timeout=1200, stdin=archive, deployment_id=deployment_id)
     previous = project_containers(project_id)
     if len(previous) > 1:
         raise RuntimeError("Multiple project containers found. Review Docker inventory.")
