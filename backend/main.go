@@ -139,15 +139,25 @@ func resolveWebDir() (string, error) {
 func loadState() {
 	mu.Lock()
 	defer mu.Unlock()
-	_ = os.MkdirAll(filepath.Dir(stateFile), 0o755)
 	data, err := os.ReadFile(stateFile)
+	if err != nil && !os.IsNotExist(err) {
+		log.Fatal("Cannot read control plane state")
+	}
+	if vaultErr := initializeVault(stateFile, data); vaultErr != nil {
+		log.Fatal("Cannot initialize secret vault: ", vaultErr)
+	}
 	if err != nil {
+		if err := os.MkdirAll(filepath.Dir(stateFile), 0o700); err != nil {
+			log.Fatal("Cannot create state directory")
+		}
 		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig(), DNSAuto: defaultDNSAutoConfig()}
-		_ = saveStateLocked()
+		if err := saveStateLocked(); err != nil {
+			log.Fatal("Cannot create initial state")
+		}
 		return
 	}
 	if err := json.Unmarshal(data, &appState); err != nil {
-		appState = State{Projects: []Project{}, Deployments: []DeploymentRecord{}, Incidents: []IncidentRecord{}, Security: defaultSecurityConfig(), DNSAuto: defaultDNSAutoConfig()}
+		log.Fatal("Cannot decode state. Check state integrity and restore the original vault key")
 	}
 	if appState.Incidents == nil {
 		appState.Incidents = []IncidentRecord{}
@@ -170,6 +180,12 @@ func loadState() {
 	normalizeGitHubConfig(&appState.GitHub)
 	ensureDefaultTenantLocked()
 	changed := false
+	for _, project := range appState.Projects {
+		if len(project.EnvVars) > 0 && len(project.EncryptedEnvVars) == 0 {
+			changed = true
+			break
+		}
+	}
 	for i := range appState.Projects {
 		if strings.TrimSpace(appState.Projects[i].Role) == "" {
 			appState.Projects[i].Role = defaultRoleForStack(appState.Projects[i].Stack)
@@ -202,7 +218,9 @@ func loadState() {
 		}
 	}
 	if changed {
-		_ = saveStateLocked()
+		if err := saveStateLocked(); err != nil {
+			log.Fatal("Cannot persist upgraded state")
+		}
 	}
 }
 

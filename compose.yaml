@@ -25,6 +25,7 @@ services:
       NV_LOCAL_AGENT_TOKEN: ${NV_LOCAL_AGENT_TOKEN:-}
       NANOVERCEL_PASSWORD: ${NANOVERCEL_PASSWORD:?Set admin password in .env}
       NANOVERCEL_SECRET: ${NANOVERCEL_SECRET:?Set session signing secret in .env}
+      NANOVERCEL_SECRET_KEY: ${NANOVERCEL_SECRET_KEY:-}
       NANOVERCEL_PUBLIC_IP: ${NANOVERCEL_PUBLIC_IP:-127.0.0.1}
     volumes:
       - state:/var/lib/nanovercel
