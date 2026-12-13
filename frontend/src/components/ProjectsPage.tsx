@@ -1,8 +1,10 @@
 import { RepositoryPreview } from './RepositoryPreview';
 import { PageLoader } from './PageLoader'
 import { tableLoader } from './tableLoader'
-import { projectList } from '../projectList';
-import React, { useEffect, useRef, useState } from 'react';
+import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../projectList';
+import { defaultRegistryImage } from '../projectBatch';
+import { gsap } from 'gsap';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Pagination, Dropdown } from 'antd';
 import {
   PlusOutlined,
@@ -15,7 +17,6 @@ import {
   EllipsisOutlined,
   SearchOutlined,
   LinkOutlined,
-  HistoryOutlined,
   RollbackOutlined,
   SettingOutlined,
   MinusCircleOutlined,
@@ -30,15 +31,17 @@ import type { DeploymentRecord, Project } from '../types';
 const { Text } = Typography;
 
 import { DeploymentMachine } from './DeploymentMachine';
+import { EnvFileUpload } from './EnvFileUpload';
 import type { useFleet } from '../useFleet';
 
 interface ProjectsPageProps {
+  canViewSecrets?: boolean;
   source: ReturnType<typeof useFleet>;
   projects: Project[];
   deployments: DeploymentRecord[];
   loading: boolean;
   onOpenCreate: () => void;
-  onAction: (id: string, action: string, commit?: string) => void;
+  onAction: (id: string, action: string, commit?: string, deploymentId?: string) => void;
   onUpdateProject: (id: string, settings: Record<string, unknown>) => Promise<boolean>;
   onOpenAnalytics: (project: Project) => void;
   onOpenLogs: (project: Project) => void;
@@ -70,7 +73,56 @@ const deployStatusColor = (status: string) => {
   return 'red';
 };
 
+function ProjectSecret({ projectId, name }: { projectId: string, name: string }) {
+  const [value, setValue] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!value) return
+    const timer = window.setTimeout(() => setValue(''), 30000)
+    return () => window.clearTimeout(timer)
+  }, [value])
+  async function reveal() {
+    if (value) return setValue('')
+    setLoading(true)
+    setError('')
+    try {
+      const response = await fetch('/api/projects/secrets/reveal', {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, name }),
+      })
+      if (!response.ok) throw Error()
+      setValue((await response.json()).value)
+    } catch {
+      setError('Only the workspace owner can reveal a saved project secret.')
+    } finally {
+      setLoading(false)
+    }
+  }
+  return <div style={{ marginBlock: 10 }}>
+    <Space wrap><strong>{name}</strong>
+      <Button size="small" loading={loading} onClick={reveal}>{value ? 'Hide' : 'Reveal'}</Button>
+    </Space>
+    <div style={{overflowWrap:'anywhere'}}>{value ? <Typography.Text code copyable>{value}</Typography.Text> : '••••••••••••'}</div>
+    {error && <Typography.Text type="warning">{error}</Typography.Text>}
+  </div>
+}
+
+function ProjectIcon({ project }: { project: Project }) {
+  const [index, setIndex] = useState(0);
+  const src = projectIconUrls(project)[index];
+  return (
+    <span className="nv-project-monogram" aria-hidden="true">
+      {src ? (
+        <img key={src} src={src} alt="" loading="lazy" referrerPolicy="no-referrer"
+          onError={() => setIndex(index + 1)} />
+      ) : project.name.slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
+
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({
+  canViewSecrets,
   projects,
   source,
   deployments,
@@ -97,7 +149,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     const t = setTimeout(() => setDebouncedHistorySearch(historySearch), 250);
     return () => clearTimeout(t);
   }, [historySearch]);
-  const [historyProject, setHistoryProject] = useState<Project | null>(null);
   const [depLogOpen, setDepLogOpen] = useState(false);
   const [depLogLoading, setDepLogLoading] = useState(false);
   const [depLogText, setDepLogText] = useState('');
@@ -106,7 +157,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogStatus, setDepLogStatus] = useState('');
   const [depLogStage, setDepLogStage] = useState('');
   const [depLogConnection, setDepLogConnection] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'complete' | 'error'>('idle');
+  const [secretProject, setSecretProject] = useState<Project | null>(null);
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsForm] = Form.useForm();
   const dockerMode = Form.useWatch('deploymentMode', settingsForm) === 'docker';
@@ -117,13 +170,31 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logGenerationRef = useRef(0);
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
-  const filtered = projectList(projects).filter(
-    (p) =>
-      p.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-      (p.publicUrl || p.host || '').toLowerCase().includes(debouncedSearch.toLowerCase())
-  );
+  const filtered = projectList(projects, debouncedSearch);
+  const trashedProjects = projects.filter((project) => project.deletedAt && project.id !== '__control_plane__');
+  const initialLoading = loading && !projects.length;
+  const tableRef = useRef<HTMLTableElement>(null);
+  const hasRows = mode === 'projects' && !initialLoading && filtered.length > 0;
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!table || !hasRows) return;
+    const media = gsap.matchMedia();
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      const rows = Array.from(table.tBodies[0].rows).slice(0, 12);
+      gsap.from(rows, {
+        opacity: 0, y: 9, duration: 0.32, stagger: 0.035,
+        ease: 'power2.out', clearProps: 'opacity,transform',
+      });
+    });
+    return () => media.revert();
+  }, [hasRows, debouncedSearch]);
 
-  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const projectMap = new Map([...projects, controlPlane].map((p) => [p.id, p]));
+
+  const latestByProject = latestDeployments(deployments);
+  const latestChange = selectedProject ? latestByProject.get(selectedProject.id) : undefined;
+
+  const openProjectChange = (project: Project) => setSelectedProject(project);
 
   const stopDeploymentLog = () => {
     logGenerationRef.current += 1;
@@ -297,19 +368,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const renderProjectStatus = (project: Project) => {
     const state = project.serviceState || 'unknown';
     const code = project.httpCode || 0;
-    const isLive = ['active', 'static'].includes(state) && code >= 200 && code < 400;
-    const color = isLive ? 'green' : ['inactive', 'failed', 'degraded'].includes(state) ? 'red' : 'gold';
+    const status = serviceHealth(project);
+    const isLive = status === 'live';
+    const color = isLive ? 'green' : status === 'error' ? 'red' : 'gold';
     const label = (isLive ? 'LIVE' : state.replaceAll('-', ' ').toUpperCase()) + (code ? ` · ${code}` : '');
     return <Tag color={color}>{label}</Tag>;
   };
 
   const renderProjectActions = (record: Project) => {
+    const latest = latestByProject.get(record.id);
     if (record.id === '__control_plane__') {
       return (
-        <Space className="nv-responsive-record-actions" wrap>
-          <Button size="small" icon={<HistoryOutlined />} onClick={() => setHistoryProject(record)}>
-            History
-          </Button>
+        <Space className="nv-project-actions" wrap>
           <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
             Logs
           </Button>
@@ -321,11 +391,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       );
     }
     return (
-    <Space className="nv-responsive-record-actions" wrap>
-      <Button size="small" icon={<SettingOutlined />} onClick={() => openSettings(record)}>
-        Settings
-      </Button>
-      <Button size="small" type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
+    <Space className="nv-project-actions" wrap>
+      <Button title="Settings" aria-label={`Settings for ${record.name}`} icon={<SettingOutlined />} onClick={() => openSettings(record)} />
+      <Button type="primary" icon={<RocketOutlined />} onClick={() => onAction(record.id, 'deploy')}>
         Deploy
       </Button>
       <Dropdown
@@ -333,22 +401,26 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         placement="bottomRight"
         menu={{
           items: [
-            { key: 'history', label: 'History', icon: <HistoryOutlined /> },
+            ...(canViewSecrets ? [{ key: 'secrets', label: 'Secrets' }] : []),
+            { key: 'optimized-redeploy', label: 'Redeploy (optimized)', icon: <RocketOutlined />, title: 'Redeploy using the optimized image path and automatic cleanup' },
+            { key: 'start', label: 'Start', icon: <RocketOutlined /> },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
             { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
+            { key: 'build-log', label: 'Build log', icon: <BuildOutlined />, disabled: !latest,
+              title: latest ? 'Latest deployment' : 'No deployment recorded yet' },
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
           ],
           onClick: ({ key }) => {
-            if (key === 'history') setHistoryProject(record);
-            if (key === 'restart') onAction(record.id, 'restart');
+            if (key === 'secrets') setSecretProject(record);
+            if (key === 'optimized-redeploy') onAction(record.id, 'optimized-redeploy');
+            if (key === 'start' || key === 'restart') onAction(record.id, key);
             if (key === 'analytics') onOpenAnalytics(record);
+            if (key === 'build-log' && latest) void openDeployLog(latest);
             if (key === 'logs') onOpenLogs(record);
           },
         }}
       >
-        <Button size="small" icon={<EllipsisOutlined />} aria-label={`More actions for ${record.name}`}>
-          More
-        </Button>
+        <Button title="More actions" icon={<EllipsisOutlined />} aria-label={`More actions for ${record.name}`} />
       </Dropdown>
       <Popconfirm
         title={`Stop ${record.name}?`}
@@ -357,20 +429,16 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         okText="Stop"
         okButtonProps={{ danger: true }}
       >
-        <Button size="small" danger icon={<StopOutlined />}>
-          Stop
-        </Button>
+        <Button type="text" danger title="Stop" aria-label={`Stop ${record.name}`} icon={<StopOutlined />} />
       </Popconfirm>
       <Popconfirm
         title={`Move ${record.name} to Trash?`}
-        description="The service will stop. It will be permanently deleted after 3 days."
+        description="This hides the project. Remote services may keep running until permanent deletion."
         onConfirm={() => onAction(record.id, 'delete')}
         okText="Move to Trash"
         okButtonProps={{ danger: true }}
       >
-        <Button size="small" danger icon={<DeleteOutlined />}>
-          Delete
-        </Button>
+        <Button type="text" danger title="Delete" aria-label={`Delete ${record.name}`} icon={<DeleteOutlined />} />
       </Popconfirm>
     </Space>
   );
@@ -378,18 +446,19 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const openSettings = (project: Project) => {
     setSettingsProject(project);
+    const useRegistryImage = project.stack === 'docker' && !project.startCmd && defaultRegistryImage(project.repoUrl || '');
     settingsForm.setFieldsValue({
       deploymentMode: ['docker', 'docker-image'].includes(project.stack || '') ? 'docker' : 'vm',
       machineId: project.machineId || '__host__',
       repoUrl: project.repoUrl || '',
       branch: project.branch || 'main',
-      stack: project.stack || 'node',
+      stack: useRegistryImage ? 'docker-image' : project.stack || 'node',
       port: project.port || undefined,
       rootDir: project.rootDir || '',
       publishDir: project.publishDir || '',
       apiBackendId: project.apiBackendId || '',
       buildCmd: project.buildCmd || '',
-      startCmd: project.startCmd || '',
+      startCmd: useRegistryImage ? defaultRegistryImage(project.repoUrl || '') : project.startCmd || '',
       healthPath: project.healthPath || '',
       autoDeploy: project.autoDeploy !== false,
       envVars: Object.keys(project.envVars || {}).map((key) => ({ key, value: '' })),
@@ -454,8 +523,25 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     }
   };
 
+  const importSettingsEnv = (uploaded: Record<string, string>) => {
+    const current = (settingsForm.getFieldValue('envVars') || []) as Array<{ key?: string; value?: string }>;
+    const rows = [...current];
+    for (const [key, value] of Object.entries(uploaded)) {
+      const existing = rows.find((row) => row.key?.trim() === key);
+      if (existing) existing.value = value;
+      else rows.push({ key, value });
+    }
+    settingsForm.setFieldValue('envVars', rows);
+  };
+
   const renderDeploymentActions = (deployment: DeploymentRecord) => {
     const project = projectMap.get(deployment.projectId);
+    const controls = historyJobControls(project, deployment, deployments);
+    const { services } = controls;
+    const managed = project && project.id !== '__control_plane__' && deployment.machineAction !== 'remove';
+    const cancel = deployment.status === 'queued' || ((deployment.status === 'building' || (deployment.status === 'running' && deployment.canCancel)) &&
+      ['git', 'env', 'build'].includes(deployment.stage || ''));
+    const jobAction = (action: string) => onAction(deployment.projectId, action, undefined, deployment.id);
     const isCurrent =
       project?.lastCommit &&
       deployment.commit &&
@@ -465,9 +551,37 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     return (
       <Space className="nv-responsive-record-actions" wrap>
         <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(deployment)}>
-          Build Log
+          {deployment.machineAction ? 'Job log' : 'Build log'}
         </Button>
-        {deployment.commit && (
+        {!services.length && <span title={controls.reason}>
+          <Button size="small" disabled>Start</Button> <Button size="small" disabled>Stop</Button>
+          <Text type="secondary" style={{display:'block', fontSize:12}}>{controls.reason}</Text>
+        </span>}
+        {project && services.map(action => {
+          const label = action[0].toUpperCase() + action.slice(1);
+          return <Popconfirm key={action} title={`${label} ${project.name}?`}
+            description={`This affects the current service on ${machineName({ ...project, machineId: deployment.machineId })}.`}
+            okText={label} okButtonProps={{ danger: action === 'stop' }}
+            onConfirm={() => onAction(project.id, action)}>
+            <Button size="small" danger={action === 'stop'}>{label}</Button>
+          </Popconfirm>;
+        })}
+        {controls.retryCleanup && project && <Popconfirm title={`Permanently delete ${project.name}?`}
+          description="Retrying cleanup removes project files, containers and volumes from the machine."
+          okText="Retry cleanup" okButtonProps={{danger:true}} onConfirm={() => onAction(project.id, 'purge')}>
+          <Button size="small" danger>Retry cleanup</Button>
+        </Popconfirm>}
+        {((managed && cancel) || (project && deployment.machineAction === 'remove' && deployment.status === 'queued')) && <Popconfirm title="Cancel this job?" description="A running build command may finish before cancellation takes effect."
+          onConfirm={() => jobAction('cancel')} okText="Cancel job" cancelText="Keep running">
+          <Button size="small" danger disabled={deployment.cancelRequested}>{deployment.cancelRequested ? 'Cancelling' : 'Cancel'}</Button>
+        </Popconfirm>}
+        {managed && !project.deletedAt && ['failed', 'cancelled'].includes(deployment.status) &&
+          <Popconfirm title="Retry this job?" description={deployment.machineAction ? deployment.machineAction + ' service' : deployment.commit ? 'Rebuild ' + deployment.commit : 'Use the latest branch revision'}
+            onConfirm={() => jobAction('retry')}><Button size="small" icon={<ReloadOutlined />}>Retry</Button></Popconfirm>}
+        {controls.canDelete &&
+          <Popconfirm title="Delete this history record?" description="Running services are unaffected." okText="Delete" okButtonProps={{danger:true}}
+            onConfirm={() => jobAction('delete-job')}><Button size="small" danger>Delete</Button></Popconfirm>}
+        {managed && !project.deletedAt && !isActiveDeployment(deployment.status) && !deployment.machineAction && deployment.commit && (
           <Popconfirm
             title={`Rollback ${project?.name || 'project'} to ${deployment.commit.slice(0, 8)}?`}
             description="This checks out that commit, rebuilds, and restarts the service."
@@ -487,51 +601,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const machineName = (project: Project) => project.machineId
     ? source.fleet?.machines.find(m => m.id === project.machineId)?.name || project.machineId
     : 'Control plane';
-
-  const columns = [
-    {
-      title: 'Project',
-      dataIndex: 'name',
-      key: 'name',
-      render: (name: string, r: Project) => (
-        <Space direction="vertical" size={0}>
-          <Text strong>{name}</Text>
-          <Text type="secondary">Target: {machineName(r)} / {r.stack?.startsWith('docker') ? 'Docker' : 'VM'}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {r.stack || 'node'} · :{r.port || '--'} {r.lastCommit ? `· ${r.lastCommit}` : ''}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: 'Live URL',
-      key: 'publicUrl',
-      render: (_: unknown, r: Project) =>
-        r.publicUrl ? (
-          <a href={r.publicUrl} target="_blank" rel="noreferrer">
-            <LinkOutlined /> {r.publicUrl}
-          </a>
-        ) : (
-          <Text type="secondary">—</Text>
-        ),
-    },
-    {
-      title: 'Branch',
-      dataIndex: 'branch',
-      key: 'branch',
-      render: (b: string) => <Tag>{b || 'main'}</Tag>,
-    },
-    {
-      title: 'Status',
-      key: 'status',
-      render: (_: unknown, project: Project) => renderProjectStatus(project),
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
-      render: (_: unknown, record: Project) => renderProjectActions(record),
-    },
-  ];
 
   const renderDeployColumns = (showProjectCol: boolean) => [
     ...(showProjectCol
@@ -598,15 +667,12 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       ),
     },
     {
-      title: 'Rollback / Log',
+      title: 'Actions',
       key: 'actions',
       render: (_: unknown, deployment: DeploymentRecord) => renderDeploymentActions(deployment),
     },
   ];
 
-  const historyRows = historyProject
-    ? deployments.filter((d) => d.projectId === historyProject.id)
-    : [];
   const active = deployments.filter(d => projectMap.has(d.projectId) && isActiveDeployment(d.status))
     .sort((a, b) => Number(a.status === 'queued') - Number(b.status === 'queued'));
   const queued = active.filter(d => d.status === 'queued').length;
@@ -637,9 +703,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     error: 'Live updates unavailable',
   }[depLogConnection];
 
+  const noMatches = (
+    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No projects match your search">
+      <Button onClick={() => setSearchText('')}>Clear search</Button>
+    </Empty>
+  );
+
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      {active.length > 0 && (
+      {mode === 'history' && active.length > 0 && (
         <Card size="small" title="Deployment activity" extra={
           <Space size={4}>
             <Tag color="processing">{active.length - queued} running</Tag>
@@ -657,86 +729,81 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                     <Text type="secondary">{machineName({ ...project, machineId: d.machineId || project.machineId })}</Text>
                   </div>
                   <Tag color={waiting ? 'default' : 'processing'}>{waiting ? 'Queued' : d.stage || 'Running'}</Tag>
-                  <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(d)}>Logs</Button>
+                  {renderDeploymentActions(d)}
                 </div>
               );
             })}
           </div>
         </Card>
       )}
-      {mode === 'projects' && <Card
-        extra={
-          <Space wrap>
-            <Input
-              allowClear
-              prefix={<SearchOutlined />}
-              placeholder="Filter projects..."
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              style={{ width: 220 }}
-            />
-            <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
-              New Project
-            </Button>
-          </Space>
-        }
-      >
-        <div className="nv-responsive-record-list">
-          {loading ? (
-            <PageLoader size="panel" label="Loading records" />
-          ) : filtered.length > 0 ? (
-            filtered.map((project) => (
-              <article className="nv-responsive-record" key={project.id}>
-                <div className="nv-responsive-record-heading">
-                  <div className="nv-responsive-record-copy">
-                    <Text strong className="nv-responsive-record-title">{project.name}</Text>
-                    <Text type="secondary">
-                      {project.stack || 'node'} · :{project.port || '--'}
-                      {project.lastCommit ? ` · ${project.lastCommit}` : ''}
-                    </Text>
-                  </div>
-                  {renderProjectStatus(project)}
-                </div>
-                <div className="nv-responsive-record-meta">
-                  <Tag>{project.branch || 'main'}</Tag>
-                  <Tag>Target: {machineName(project)} / {project.stack?.startsWith('docker') ? 'Docker' : 'VM'}</Tag>
-                  {project.publicUrl ? (
-                    <a className="nv-responsive-record-url" href={project.publicUrl} target="_blank" rel="noreferrer">
-                      <LinkOutlined /> {project.publicUrl}
-                    </a>
-                  ) : (
-                    <Text type="secondary">No public URL</Text>
-                  )}
-                </div>
-                {renderProjectActions(project)}
-              </article>
-            ))
-          ) : (
-            <Empty description="No projects deployed yet">
-              <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
-                Deploy Your First Project
-              </Button>
-            </Empty>
+      {mode === 'projects' && <Card>
+        <div className="nv-project-list-tools">
+          <Input allowClear prefix={<SearchOutlined />} aria-label="Search projects"
+            placeholder="Search by name or URL" value={searchText} onChange={e => setSearchText(e.target.value)} />
+          <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>New Project</Button>
+        </div>
+        <div className="nv-project-list">
+          {initialLoading ? <PageLoader size="panel" label="Loading projects" /> : !filtered.length ? noMatches : (
+            <table ref={tableRef} aria-label="Projects" aria-busy={loading}>
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  <th>Status</th>
+                  <th>Source</th>
+                  <th>Runtime</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(project => (
+                  <tr key={project.id}>
+                    <th scope="row">
+                      <div className="nv-project-identity">
+                        <ProjectIcon key={project.publicUrl} project={project} />
+                        <div>
+                          <button className="nv-project-name-link" onClick={() => openProjectChange(project)}>{project.name}</button>
+                          {project.publicUrl ? (
+                            <a href={project.publicUrl} title={project.publicUrl} target="_blank" rel="noreferrer">
+                              <LinkOutlined /> {project.publicUrl.replace(/^https?:\/\//, '')}
+                            </a>
+                          ) : <Text type="secondary">No public URL</Text>}
+                        </div>
+                      </div>
+                    </th>
+                    <td>{renderProjectStatus(project)}</td>
+                    <td>
+                      <div><BranchesOutlined /> {project.branch || 'main'}</div>
+                      <code title={project.lastCommit}>{project.lastCommit?.slice(0, 8) || 'No commit'}</code>
+                    </td>
+                    <td>
+                      <div><CloudServerOutlined /> {machineName(project)}</div>
+                      <Text type="secondary">
+                        {project.stack?.startsWith('docker') ? 'Docker' : 'VM'} &middot; {project.stack || 'node'} &middot; :{project.port || '--'}
+                      </Text>
+                    </td>
+                    <td>{renderProjectActions(project)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
-        <Table
-          className="nv-responsive-desktop-table"
-          rowKey="id"
-          loading={tableLoader(loading)}
-          dataSource={filtered}
-          columns={columns}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          locale={{
-            emptyText: (
-              <Empty description="No projects deployed yet">
-                <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>
-                  Deploy Your First Project
-                </Button>
-              </Empty>
-            ),
-          }}
-        />
+      </Card>}
+      {mode === 'projects' && trashedProjects.length > 0 && <Card className="nv-project-trash" title={`Trash (${trashedProjects.length})`}>
+        <Text type="secondary">Projects in Trash remain recoverable until permanently deleted.</Text>
+        <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
+          {trashedProjects.map((project) => (
+            <div key={project.id} className="nv-trash-row">
+              <div><Text strong>{project.name}</Text><br /><Text type="secondary">Moved to Trash {new Date(project.deletedAt || '').toLocaleString()}</Text></div>
+              <Space wrap>
+                <Button size="small" onClick={() => onAction(project.id, 'restore')}>Restore</Button>
+                <Popconfirm title={`Permanently delete ${project.name}?`} description="This removes the project record and queued machine cleanup cannot be undone." okText="Delete permanently" okButtonProps={{ danger: true }} onConfirm={() => onAction(project.id, 'purge')}>
+                  <Button size="small" danger icon={<DeleteOutlined />}>Delete permanently</Button>
+                </Popconfirm>
+              </Space>
+            </div>
+          ))}
+        </Space>
       </Card>}
 
       {mode === 'history' && <Card
@@ -818,18 +885,39 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       </Card>}
 
       <Drawer
-        title={historyProject ? `Rollback History — ${historyProject.name}` : 'Rollback History'}
-        open={Boolean(historyProject)}
-        onClose={() => setHistoryProject(null)}
-        width="min(680px, 100vw)"
+        title={selectedProject ? `Latest change — ${selectedProject.name}` : 'Latest change'}
+        open={Boolean(selectedProject)}
+        onClose={() => setSelectedProject(null)}
+        width="min(480px, 100vw)"
       >
-        <Table
-          rowKey="id"
-          dataSource={historyRows}
-          columns={renderDeployColumns(false)}
-          pagination={false}
-          locale={{ emptyText: <Empty description="No deployments for this project yet" /> }}
-        />
+        {selectedProject && <div className="nv-project-change-panel">
+          <div className="nv-project-change-hero">
+            <div className="nv-project-change-mark"><BranchesOutlined /></div>
+            <div><Text type="secondary">LATEST CHANGE ON</Text><strong>{selectedProject.branch || 'main'}</strong></div>
+            {renderProjectStatus(selectedProject)}
+          </div>
+          <div className="nv-project-change-source">
+            <Text type="secondary">Repository</Text>
+            <Text ellipsis={{ tooltip: selectedProject.repoUrl }}>{selectedProject.repoUrl || 'Repository unavailable'}</Text>
+          </div>
+          {latestChange ? <>
+            <div className="nv-project-change-commit">
+              <Text type="secondary">Deployed commit</Text>
+              <code>{latestChange.commit || selectedProject.lastCommit || 'No commit recorded'}</code>
+            </div>
+            <div className="nv-project-change-grid">
+              <div><Text type="secondary">Status</Text><Tag color={deployStatusColor(latestChange.status)}>{latestChange.status}</Tag></div>
+              <div><Text type="secondary">Changed</Text><strong>{latestChange.startedAt ? new Date(latestChange.startedAt).toLocaleString() : '—'}</strong></div>
+              <div><Text type="secondary">Trigger</Text><strong>{latestChange.trigger || 'manual'}</strong></div>
+              <div><Text type="secondary">Machine</Text><strong>{machineName({ ...selectedProject, machineId: latestChange.machineId || selectedProject.machineId })}</strong></div>
+            </div>
+            {latestChange.summary && <div className="nv-project-change-summary"><Text type="secondary">Change summary</Text><p>{latestChange.summary}</p></div>}
+            <Space wrap>
+              <Button icon={<FileTextOutlined />} onClick={() => openDeployLog(latestChange)}>Open deployment log</Button>
+              {selectedProject.publicUrl && <Button type="primary" icon={<LinkOutlined />} href={selectedProject.publicUrl} target="_blank">Open live site</Button>}
+            </Space>
+          </> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deployment change recorded yet" />}
+        </div>}
       </Drawer>
 
       <Drawer
@@ -894,6 +982,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           </div>
         )}
       </Drawer>
+
+      {canViewSecrets && secretProject && <Drawer open title={`Secrets — ${secretProject.name}`} onClose={() => setSecretProject(null)}>
+        {Object.keys(secretProject.envVars ?? {}).length ? <>
+          <Text type="secondary">Revealed values hide after 30 seconds.</Text>
+          {Object.keys(secretProject.envVars ?? {}).sort().map(name =>
+            <ProjectSecret key={secretProject.id + ':' + name} name={name} projectId={secretProject.id} />)}
+        </> : <Empty description="No saved project secrets" />}
+      </Drawer>}
 
       <Drawer
         title={settingsProject ? `Project Settings — ${settingsProject.name}` : 'Project Settings'}
@@ -962,8 +1058,12 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <Switch checkedChildren="On" unCheckedChildren="Off" />
           </Form.Item>
           <Text type="secondary">
-            Secret values are never shown. Leave a value blank to keep it unchanged, or remove a variable to delete it.
+            Leave a value blank to keep it unchanged, or remove a variable to delete it.
           </Text>
+          <Space direction="vertical" size={4} style={{ marginTop: 12, marginBottom: 4 }}>
+            <EnvFileUpload onParsed={importSettingsEnv} />
+            <Text type="secondary">Upload a local .env file to add or update project secrets. Values are read in your browser.</Text>
+          </Space>
           <Form.List name="envVars">
             {(fields, { add, remove }) => (
               <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>

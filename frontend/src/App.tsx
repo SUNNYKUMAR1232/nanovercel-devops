@@ -52,6 +52,7 @@ import {
   HistoryOutlined,
   SafetyCertificateOutlined,
   DatabaseOutlined,
+  CloudDownloadOutlined,
 } from '@ant-design/icons';
 import { Avatar, Card, Dropdown, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
@@ -62,6 +63,8 @@ import { DataTable } from './components/DataTable';
 import { TerminalConsole } from './components/TerminalConsole';
 import { githubAuthError } from './githubAuthError';
 import { SecretManagerPage } from './components/SecretManagerPage';
+import { BackupManagerPage } from './components/BackupManagerPage';
+import { EnvFileUpload } from './components/EnvFileUpload';
 import './index.css';
 import './shell.css';
 
@@ -125,6 +128,7 @@ const pageTitles: Record<string, string> = {
   history: 'Deployment History',
   trash: 'Trash',
   terminal: 'Terminal',
+  backups: 'Project Backups',
   settings: 'Settings',
   ai: 'AI Deploy Assistant',
 };
@@ -136,7 +140,7 @@ type GitHubRepository = {
   private: boolean;
 };
 
-const VALID_TABS = new Set(['overview', 'analytics', 'projects', 'resources', 'history', 'trash', 'terminal', 'settings']);
+const VALID_TABS = new Set(['overview', 'analytics', 'projects', 'resources', 'history', 'trash', 'terminal', 'backups', 'settings']);
 
 const getTabFromHash = (): string => {
   if (typeof window === 'undefined') return 'overview';
@@ -197,6 +201,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
   const [deployOnCreate, setDeployOnCreate] = useState(true);
   const [hookChoice, setHookChoice] = useState<boolean>();
   const [domainChoice, setDomainChoice] = useState<boolean>();
+  const creatingCompose = Form.useWatch("deploymentMode", createForm) === "compose";
   const repoInput = Form.useWatch('repo_url', createForm) as string | undefined;
   const nameInput = Form.useWatch('name', createForm) as string | undefined;
   const applications = (Form.useWatch('applications', createForm) as Application[] | undefined) || [];
@@ -482,19 +487,23 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
 
 
 
-  const handleProjectAction = async (id: string, action: string) => {
+  const handleProjectAction = async (id: string, action: string, commit?: string, deploymentId?: string) => {
     try {
       const res = await fetch('/api/projects/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: id, action }),
+        body: JSON.stringify({ projectId: id, action, commit, deploymentId }),
       });
       if (res.ok) {
-        message.success(action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
+        if (action === 'cancel') message.info('Cancellation requested. Check History for completion.')
+        else if (action === 'delete-job') message.success('Job removed from history')
+        else if (res.status === 202 && ['start','stop','restart'].includes(action)) message.info('Service action queued. Check History for the result.')
+        else if (action === 'purge' && res.status === 202) message.info('Cleanup queued. The project stays in Trash until the machine confirms deletion.')
+        else message.success(action === 'optimized-redeploy' ? 'Optimized redeploy queued' : action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
         fetchDashboardData();
         return true;
       } else {
-        message.error(`Failed to ${action} project`);
+        message.error((await res.json().catch(() => null))?.error || `Failed to ${action} project`);
       }
     } catch {
       message.error('Action request failed');
@@ -523,20 +532,42 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; startCmd?: string; applications?: Application[]; stack?: string; rootDir?: string; publishDir?: string }) => {
+  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; startCmd?: string; applications?: Application[]; stack?: string; rootDir?: string; publishDir?: string; envVars?: Array<{ key?: string; value?: string }> }) => {
     if (creating) return;
     setCreating(true);
     try {
       const apps = values.applications || [];
       const names = applicationNames(values.name, apps);
+      const envVars: Record<string, string> = {};
+      for (const entry of values.envVars || []) {
+        const key = entry.key?.trim() || '';
+        const value = entry.value || '';
+        if (key || value) {
+          if (!key || !value) throw new Error('Every environment variable needs a name and value.');
+          if (Object.prototype.hasOwnProperty.call(envVars, key)) throw new Error(`Duplicate environment variable: ${key}`);
+          envVars[key] = value;
+        }
+      }
+      const compose = values.stack === 'compose';
+      const service = createForm.getFieldValue('composePublicService');
+      const mapping = createForm.getFieldValue('composePorts')?.[service];
+      const port = Number(mapping?.split(':').at(-2));
       const results = await createApplications(names.map((name, index) => {
         const app = apps[index] || values;
         return {
+          ...(compose && {
+            generatedSecrets: createForm.getFieldValue('secretNames') ?? [],
+            composeFile: createForm.getFieldValue('composeFile'),
+            composePublicService: service,
+            migrationServices: createForm.getFieldValue('migrationServices'),
+            port: port > 0 && port <= 65535 ? port : undefined,
+          }),
           name, repoUrl: values.repo_url, branch: values.branch,
           stack: app.stack, startCmd: app.stack === 'docker-image' ? values.startCmd : undefined, rootDir: app.rootDir, publishDir: app.publishDir,
           host: useSubdomain || apps.length > 1 ? '' : values.domain,
           autoDeploy: deployOnCreate, autoWebhook: installHook, autoSubdomain: useSubdomain,
           machineId: values.machineId === '__host__' ? '' : values.machineId,
+          envVars,
         };
       }));
       const failures: number[] = [];
@@ -642,6 +673,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     { key: 'history', icon: <HistoryOutlined />, label: 'History' },
     { key: 'trash', icon: <DeleteOutlined />, label: `Trash (${trashedProjects.length})` },
     { key: 'terminal', icon: <CodeOutlined />, label: 'Terminal' },
+    { key: 'backups', icon: <CloudDownloadOutlined />, label: 'Project Backups' },
     { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
   ];
 
@@ -774,6 +806,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             )}
             {activeKey === 'projects' && (
               <ProjectsPage
+                canViewSecrets={admin || role === 'owner'}
                 projects={activeProjects}
                 deployments={deployments}
                 loading={loading}
@@ -792,7 +825,8 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             )}
             {activeKey === 'history' && (
               <ProjectsPage
-                projects={activeProjects}
+                canViewSecrets={admin || role === 'owner'}
+                projects={projects}
                 deployments={deployments}
                 loading={loading}
                 onOpenCreate={() => setCreateOpen(true)}
@@ -844,6 +878,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               />
             )}
             {activeKey === 'terminal' && <TerminalConsole key={JSON.stringify([account, workspace])} scope={JSON.stringify([account, workspace])} source={fleet} />}
+            {activeKey === 'backups' && <BackupManagerPage machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />}
             {activeKey === 'settings' && (
               <Tabs defaultActiveKey={githubTab ? 'github' : 'domains'}
                 items={[
@@ -969,6 +1004,15 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                     children: <SecretManagerPage />,
                   },
                   {
+                    key: 'backups',
+                    label: (
+                      <span>
+                        <CloudDownloadOutlined /> Project Backups
+                      </span>
+                    ),
+                    children: <BackupManagerPage machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />,
+                  },
+                  {
                     key: 'trash-retention',
                     label: (
                       <span>
@@ -1086,11 +1130,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           </Form.Item>
           </section>
           <div className="nv-create-pair">
-            <Form.Item name="name" label="Project name" rules={[{ required: true, whitespace: true, message: 'Enter a project name' },
-              { validator: async () => {
-                const slug = String(createForm.getFieldValue('name') || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-                if (!slug || (useSubdomain && slug.length > 63)) throw new Error('Use a valid project name' + (useSubdomain ? ' up to 63 characters' : ''));
-              } }]}>
+            <Form.Item name="name" label="Project name" rules={[{ required: true, whitespace: true, message: 'Enter a project name' }]}>
               <Input placeholder="my-app" />
             </Form.Item>
             <Form.Item name="branch" label="Branch" initialValue="main">
@@ -1099,6 +1139,45 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           </div>
           <DeploymentMachine source={fleet} />
           <RepositoryPreview deploy={deployOnCreate} />
+          {creatingCompose && <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
+            Automatically configure HTTPS domain {rootDomain ? '(' + rootDomain + ')' : '(set a main domain in Settings)'}
+          </Checkbox>}
+          <section className="nv-env-upload-section">
+            <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 8 }}>
+              <Text strong>Environment variables</Text>
+              <Space wrap>
+                <EnvFileUpload onParsed={(uploaded) => {
+                  const current = (createForm.getFieldValue('envVars') || []) as Array<{ key?: string; value?: string }>;
+                  const rows = [...current];
+                  for (const [key, value] of Object.entries(uploaded)) {
+                    const existing = rows.find((row) => row.key?.trim() === key);
+                    if (existing) existing.value = value;
+                    else rows.push({ key, value });
+                  }
+                  createForm.setFieldValue('envVars', rows);
+                }} />
+                <Text type="secondary">Upload .env to use its values for this deployment. Read locally in your browser.</Text>
+              </Space>
+              <Form.List name="envVars">
+                {(fields, { add, remove }) => (
+                  <Space direction="vertical" style={{ width: '100%' }}>
+                    {fields.map((field) => (
+                      <Space key={field.key} align="start" wrap style={{ width: '100%' }}>
+                        <Form.Item {...field} name={[field.name, 'key']} style={{ width: 210, maxWidth: '100%', marginBottom: 0 }}>
+                          <Input placeholder="VARIABLE_NAME" autoComplete="off" />
+                        </Form.Item>
+                        <Form.Item {...field} name={[field.name, 'value']} style={{ width: 250, maxWidth: '100%', marginBottom: 0 }}>
+                          <Input.Password placeholder="Value" autoComplete="new-password" />
+                        </Form.Item>
+                        <Button danger type="text" icon={<DeleteOutlined />} aria-label="Remove environment variable" onClick={() => remove(field.name)} />
+                      </Space>
+                    ))}
+                    <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ key: '', value: '' })}>Add environment variable</Button>
+                  </Space>
+                )}
+              </Form.List>
+            </Space>
+          </section>
           {batch && <div className="nv-batch-targets" aria-live="polite">
             <strong>Projects to create</strong>
             {batchNames.map((name, index) => <div key={name}><code>{applications[index].rootDir}</code> → {name}{useSubdomain ? '.' + rootDomain : ''}</div>)}
@@ -1114,10 +1193,10 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               <strong>Auto deploy</strong>
               <Text type="secondary">{deployOnCreate ? 'Deploy now and on changes to this branch.' : 'Deploy manually from Projects.'}</Text>
             </Checkbox>
-            <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
+            {!creatingCompose && <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
               <strong>Set up subdomain</strong>
-              <Text type="secondary">{!rootDomain ? 'Add a main domain in Settings first.' : useSubdomain ? batch ? 'Create one subdomain per selected app.' : <><code>{projectSlug || 'my-app'}.{rootDomain}</code> · Point DNS to the selected machine.</> : 'Use a custom domain below or leave it blank.'}</Text>
-            </Checkbox>
+              <Text type="secondary">{!rootDomain ? 'Add a main domain in Settings first.' : useSubdomain ? batch ? 'Each app gets a subdomain with a suffix if needed.' : <><code>{projectSlug || 'my-app'}.{rootDomain}</code> · A suffix is added if the name is taken.</> : 'Use a custom domain below or leave it blank.'}</Text>
+            </Checkbox>}
           </fieldset>
           {!batch && !useSubdomain && <Form.Item name="domain" label="Custom domain (optional)" style={{marginTop:14}}>
             <Input placeholder="app.example.com" />

@@ -53,6 +53,9 @@ export interface MetricSample {
 }
 
 export interface DeploymentRecord {
+  machineAction?: string;
+  canCancel?: boolean;
+  cancelRequested?: boolean;
   machineId?: string;
   id: string;
   projectId: string;

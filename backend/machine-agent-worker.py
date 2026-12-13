@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
+import json
 from pathlib import Path
 import re
 import shlex
@@ -33,6 +34,7 @@ package_lock = threading.Lock()
 proxy_lock = threading.Lock()
 slot_available = threading.Event()
 active_job_lock = threading.Lock()
+claim_gate = threading.Lock()
 stop_event = threading.Event()
 
 
@@ -147,8 +149,32 @@ def probe_local(check):
     return dict(check, code=code, latencyMs=int((time.monotonic() - start) * 1000))
 
 
-def docker_cli(*args, timeout=20, stdin=None):
-    result = subprocess.run(["docker", *args], stdin=stdin, stdout=subprocess.PIPE,
+def docker_cli(*args, timeout=20, stdin=None, deployment_id=None, report_stage="build"):
+    command = ["docker", *args]
+    if deployment_id:
+        process = subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, bufsize=1,
+                                   env={"PATH": os.environ["PATH"], "HOME": "/root"})
+        lines = []
+        started = time.monotonic()
+        try:
+            for raw in iter(process.stdout.readline, b""):
+                line = raw.decode(errors="replace")
+                lines.append(line)
+                report(deployment_id, report_stage, line)
+            return_code = process.wait(timeout=max(1, timeout - int(time.monotonic() - started)))
+        except DeploymentCancelled:
+            process.terminate()
+            process.wait(timeout=10)
+            raise
+        except Exception:
+            process.kill()
+            process.wait(timeout=10)
+            raise
+        if return_code:
+            raise RuntimeError("Docker {} failed: {}".format(args[0], "".join(lines)[-1024:]))
+        return "".join(lines).strip()
+    result = subprocess.run(command, stdin=stdin, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=timeout,
                             env={"PATH": os.environ["PATH"], "HOME": "/root"})
     if result.returncode:
@@ -157,6 +183,52 @@ def docker_cli(*args, timeout=20, stdin=None):
 
 
 STACK_ROOT = Path("/etc/nanovercel/stacks")
+
+def compose_project_name(project_id):
+    value = str(project_id or "").lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", value):
+        raise ValueError("invalid Compose project name")
+    return "nv-" + value
+
+
+def compose_file_for(app_dir, configured=None):
+    root = Path(app_dir).resolve()
+    candidate = (root / (configured or "compose.yaml")).resolve()
+    if root not in candidate.parents or not re.fullmatch(
+            r"(?:docker-)?compose(?:\.[a-z0-9_-]+)?\.ya?ml", candidate.name.lower()):
+        raise ValueError("invalid Compose configuration path")
+    if not candidate.is_file():
+        raise ValueError("Compose configuration was not found")
+    return candidate
+
+
+def deploy_compose(project, deployment_id, app_dir, commit):
+    config = compose_file_for(app_dir, project.get("composeFile"))
+    stack = compose_project_name(project.get("id"))
+    env_path = Path(app_dir) / ".nanovercel.compose.env"
+    try:
+        with open(env_path, "w", encoding="utf-8") as env_file:
+            os.chmod(env_path, 0o600)
+            for name, value in (project.get("envVars") or {}).items():
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(name)) or "\x00" in str(value): raise ValueError("invalid Compose environment variable")
+                env_file.write("{}={}\n".format(name, json.dumps(str(value))))
+        compose_args = ("compose", "-p", stack, "--env-file", str(env_path), "-f", str(config))
+        report(deployment_id, "validate", "Validating Compose configuration.\n", commit=commit)
+        docker_cli(*compose_args, "config", "--quiet", timeout=60, deployment_id=deployment_id, report_stage="validate")
+        for service in project.get("migrationServices") or []:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", str(service)): raise ValueError("invalid migration service name")
+            report(deployment_id, "migrate", "Running migration service {}.\n".format(service), commit=commit)
+            docker_cli(*compose_args, "run", "--rm", str(service), timeout=900, deployment_id=deployment_id, report_stage="migrate")
+        report(deployment_id, "start", "Starting Compose services.\n", commit=commit)
+        docker_cli(*compose_args, "up", "-d", "--wait", timeout=900, deployment_id=deployment_id, report_stage="start")
+        health = docker_cli(*compose_args, "ps", "--services", "--status", "running", timeout=60,
+                            deployment_id=deployment_id, report_stage="verify")
+        if not health.strip(): raise RuntimeError("Compose stack started without a running service")
+        report(deployment_id, "verify", "Compose services are running.\n", commit=commit)
+    finally:
+        try: env_path.unlink()
+        except FileNotFoundError: pass
+    return stack
 
 
 def approved_stacks():
@@ -188,14 +260,44 @@ def docker_inventory():
             container["usage"] = usage.get(container["id"], "")
     except (RuntimeError, ValueError, subprocess.SubprocessError):
         pass
-    return dict(available=True, containers=containers, stacks=approved_stacks(),
+    return dict(available=True, cleanup=True, containers=containers, stacks=approved_stacks(),
                 images=docker_cli("image", "ls", "--format", "{{.Repository}}:{{.Tag}} | {{.Size}}").splitlines(),
                 networks=docker_cli("network", "ls", "--format", "{{.Name}} | {{.Driver}}").splitlines(),
                 volumes=docker_cli("volume", "ls", "--format", "{{.Name}}").splitlines())
 
 
+def clean_docker_storage():
+    # Keep the heartbeat lock free during pruning, but prevent new deployment claims.
+    if not claim_gate.acquire(blocking=False):
+        raise RuntimeError("Checking for deployments. Retry shortly.")
+    try:
+        with active_job_lock:
+            if active_jobs:
+                raise RuntimeError("Wait for active deployments and backups to finish.")
+        rows = docker_cli("ps", "-a", "--no-trunc", "--filter", "status=exited",
+                          "--format", '{{.ID}}|{{.Label "nanovercel.protected"}}')
+        ids = []
+        for row in rows.splitlines():
+            cid, protected = row.split("|", 1)
+            if re.fullmatch("[a-f0-9]{64}", cid) and protected.lower() != "true":
+                ids.append(cid)
+        # No --force or -v. Docker will refuse a container that restarted.
+        if ids:
+            docker_cli("rm", *ids, timeout=180)
+        images = docker_cli("image", "prune", "--all", "--force",
+                            "--filter", "label!=nanovercel.protected=true", timeout=300)
+        cache = docker_cli("builder", "prune", "--all", "--force", timeout=300)
+        return "Removed {} exited containers. Images: {}. Build cache: {}.".format(
+            len(ids), images.splitlines()[-1] if images else "no output",
+            cache.splitlines()[-1] if cache else "no output")
+    finally:
+        claim_gate.release()
+
+
 def docker_action(job):
     action, target = job["action"], job["target"]
+    if action == "cleanup" and target == "unused":
+        return clean_docker_storage()
     if action in ("pull", "remove-image"):
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}", target):
             raise ValueError("Invalid image reference")
@@ -349,8 +451,7 @@ def render_caddy_config(config):
             if port < 1024 or port > 65535:
                 continue
             blocks.append("{} {{\n  reverse_proxy 127.0.0.1:{}\n}}\n".format(host, port))
-    if not blocks:
-        blocks.append(':80 {\n  respond "No projects are assigned to this machine" 404\n}\n')
+    # This file is imported by the host Caddyfile, which may already own :80.
     return "# Managed by NanoVercel machine agent\n" + "\n".join(blocks)
 
 
@@ -421,6 +522,10 @@ def apply_machine_config():
     print("Caddy routes synchronized for {} project(s).".format(len(config.get("projects") or [])), flush=True)
 
 
+class DeploymentCancelled(Exception):
+    pass
+
+
 def report(deployment_id, stage, log="", status="", commit="", imported_env=None):
     payload = {
         "deploymentId": deployment_id,
@@ -432,9 +537,14 @@ def report(deployment_id, stage, log="", status="", commit="", imported_env=None
     if imported_env:
         payload["importedEnvVars"] = imported_env
     try:
-        api_post("/api/machines/jobs/report", payload)
+        response = api_post("/api/machines/jobs/report", payload)
     except Exception as error:
+        if stage == "systemd" and not status:
+            raise
         print("Could not report deployment progress: {}".format(error), file=sys.stderr, flush=True)
+        return
+    if response and response.get("cancelled"):
+        raise DeploymentCancelled()
 
 
 def counters(path):
@@ -869,18 +979,45 @@ def launch_vm(project, app_dir, work_dir, deployment_id, prefix):
         docker_cli("rm", previous[0])
 
 
+cache_cleanup_lock = threading.Lock()
+
+
+def prepare_build_storage(deployment_id):
+    # Docker and containerd can store layers on separate filesystems.
+    with cache_cleanup_lock:
+        paths = [p for p in ("/var/lib/docker", "/var/lib/containerd") if os.path.isdir(p)]
+        try:
+            for path in paths or ["/"]:
+                usage = shutil.disk_usage(path)
+                if usage.free >= 4 * 1024**3 and usage.used < usage.total * 0.85:
+                    continue
+                report(deployment_id, "build", (
+                    "Low disk space on {} ({:.1f} GiB free). Removing dangling Docker "
+                    "build cache older than seven days.\n").format(path, usage.free / 1024**3))
+                docker_cli("builder", "prune", "--force", "--filter", "until=168h", timeout=120)
+                remaining = shutil.disk_usage(path).free
+                report(deployment_id, "build", "After cleanup: {:.1f} GiB free on {}.\n".format(
+                    remaining / 1024**3, path))
+                break
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            report(deployment_id, "build", "Storage check or cache cleanup failed. Continuing build.\n")
+
+
 def deploy_container(project, deployment_id, work_dir, commit):
     project_id = project["id"]
     port = int(project["port"])
     if not 1024 <= port <= 65535:
         raise ValueError("Invalid Docker host port")
     variables = dict(project.get("envVars") or {})
+    example_keys = load_repository_env_example(work_dir)
     if not variables:
         imported = load_repository_env(work_dir)
         if imported:
             variables.update(imported)
             project["envVars"] = variables
             report(deployment_id, "env", "Imported environment variables from the committed .env file on first deployment.\n", commit=commit, imported_env=imported)
+        elif example_keys:
+            report(deployment_id, "env", "Detected .env.example keys: {}. Set their values in Project Settings before deploying.\n".format(", ".join(example_keys)), commit=commit)
     # Keep the public/project port independent from the port the process uses
     # inside the image.  Dockerfiles commonly expose 3000 while users choose a
     # different host port (for example 3003).  Prefer an explicit override,
@@ -889,20 +1026,22 @@ def deploy_container(project, deployment_id, work_dir, commit):
     if not 1 <= internal <= 65535:
         raise ValueError("Invalid NV_CONTAINER_PORT")
     variables.setdefault("PORT", str(internal))
+    ensure_env_example(work_dir, variables)
     if project["stack"] == "docker-image":
         image = project.get("startCmd", "").strip()
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}", image):
             raise ValueError("Set Start command to a registry image reference")
         report(deployment_id, "build", "Pulling Docker image.\n")
-        docker_cli("pull", image, timeout=900)
+        docker_cli("pull", image, timeout=900, deployment_id=deployment_id)
     else:
         image = "nv-{}:{}".format(project_id, commit[:12])
+        prepare_build_storage(deployment_id)
         report(deployment_id, "build", "Building Dockerfile from committed files.\n", commit=commit)
         with tempfile.TemporaryFile() as archive:
             subprocess.run(["runuser", "-u", AGENT_USER, "--", "git", "archive", "--format=tar", "HEAD", "."],
                            cwd=work_dir, stdout=archive, check=True, timeout=120)
             archive.seek(0)
-            docker_cli("build", "-t", image, "-", timeout=1200, stdin=archive)
+            docker_cli("build", "-t", image, "-", timeout=1200, stdin=archive, deployment_id=deployment_id)
     previous = project_containers(project_id)
     if len(previous) > 1:
         raise RuntimeError("Multiple project containers found. Review Docker inventory.")
@@ -1012,8 +1151,16 @@ def verify_project_health(project):
 
 
 def load_repository_env(work_dir):
-    """Read a committed .env once, without overriding dashboard-managed values."""
-    path = os.path.join(work_dir, ".env")
+    """Read real values from a committed .env once."""
+    return parse_env_file(os.path.join(work_dir, ".env"), require_value=True)
+
+
+def load_repository_env_example(work_dir):
+    """Read only variable names from .env.example; placeholders are never secrets."""
+    return sorted(parse_env_file(os.path.join(work_dir, ".env.example"), require_value=False))
+
+
+def parse_env_file(path, require_value):
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
@@ -1034,9 +1181,77 @@ def load_repository_env(work_dir):
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
             value = value[1:-1]
-        if value and "\x00" not in value:
+        if (value or not require_value) and "\x00" not in value:
             values[key] = value
     return values
+
+
+def ensure_env_example(work_dir, variables):
+    """Create a local, non-secret .env.example when a project lacks one."""
+    path = Path(work_dir) / ".env.example"
+    if path.exists() or not variables:
+        return False
+    try:
+        lines = ["# Generated by NanoVercel; fill values in Project Settings."]
+        lines.extend("{}=".format(key) for key in sorted(variables)
+                     if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key))
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.chmod(path, 0o644)
+        return True
+    except OSError:
+        return False
+
+
+def run_project_backup(job):
+    """Create a private, machine-local archive for one deployed project."""
+    project = job.get("project") or {}
+    project_id = project.get("id", "")
+    if not valid_project_id(project_id):
+        raise ValueError("invalid project ID")
+    app_dir = os.path.realpath(os.path.join(APP_ROOT, project_id))
+    app_root = os.path.realpath(APP_ROOT) + os.sep
+    if not app_dir.startswith(app_root) or not os.path.isdir(app_dir):
+        raise ValueError("project directory is not available on this machine")
+    backup_root = Path("/var/lib/nanovercel/backups/projects") / project_id
+    backup_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    archive = backup_root / (project_id + "-" + stamp + ".tar.gz")
+    temporary = backup_root / ("." + archive.name + ".tmp")
+    excludes = [".git", "node_modules", ".next/cache", "dist", "build", ".venv", "coverage"]
+    command = ["tar", "--create", "--gzip", "--file", str(temporary)]
+    for item in excludes:
+        command.append("--exclude=" + item)
+    command.extend(["--directory", app_dir, "."])
+    try:
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, archive)
+        retention = max(1, min(100, int(job.get("retention") or 14)))
+        archives = sorted((path for path in backup_root.glob("*.tar.gz") if path.is_file()), key=lambda path: path.stat().st_mtime, reverse=True)
+        for old in archives[retention:]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        size = archive.stat().st_size
+        if size < 1024 * 1024:
+            size_text = "{:.1f} KB".format(size / 1024)
+        else:
+            size_text = "{:.2f} MB".format(size / (1024 * 1024))
+        api_post("/api/machines/backups/report", {
+            "backupId": job.get("backupId") or job.get("deploymentId"),
+            "status": "ready", "name": archive.name, "size": size_text,
+        })
+    except Exception as error:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        api_post("/api/machines/backups/report", {
+            "backupId": job.get("backupId") or job.get("deploymentId"),
+            "status": "failed", "error": str(error)[:1024],
+        })
+        raise
 
 
 def detect_dockerfile_port(work_dir, fallback):
@@ -1112,6 +1327,23 @@ def run_job(job):
     project_id = project.get("id", "")
     commit = ""
     try:
+        action = job.get("action")
+        if action in ("start", "stop", "restart"):
+            if not valid_project_id(project_id):
+                raise ValueError("invalid project ID")
+            report(deployment_id, "systemd", "Service action: {}\n".format(action))
+            if project.get("stack") in ("docker", "docker-image"):
+                containers = project_containers(project_id)
+                if len(containers) != 1:
+                    raise RuntimeError("Expected one project container. Check Resources.")
+                docker_action({"action": action, "target": containers[0]})
+            else:
+                subprocess.run(["systemctl", action, "nv-" + project_id + ".service"], check=True, timeout=90)
+            report(deployment_id, "done", "Service action completed.\n", status="ready")
+            return
+        if job.get("action") == "backup":
+            run_project_backup(job)
+            return
         if job.get("action") == "remove":
             remove_project(project, deployment_id)
             return
@@ -1146,6 +1378,9 @@ def run_job(job):
             stack = project.get("stack") or "node"
             with package_lock:
                 ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
+        if stack == "compose":
+            deploy_compose(project, deployment_id, os.path.realpath(app_dir), commit)
+            return
         root_dir = safe_relative_path(project.get("rootDir"), ".")
         work_dir = os.path.realpath(os.path.join(app_dir, root_dir))
         if not work_dir.startswith(os.path.realpath(app_dir) + os.sep) and work_dir != os.path.realpath(app_dir):
@@ -1187,6 +1422,8 @@ def run_job(job):
         launch_vm(project, app_dir, work_dir, deployment_id, prefix)
         report(deployment_id, "proxy", "Machine domain and TLS routes synchronized.\n", commit=commit)
         report(deployment_id, "done", "=== Deployment succeeded on selected machine ===\n", status="ready", commit=commit)
+    except DeploymentCancelled:
+        return
     except Exception as error:
         report(deployment_id, "failed", "ERROR: {}\n".format(error), status="failed", commit=commit)
         print("Deployment {} failed: {}".format(deployment_id, error), file=sys.stderr, flush=True)
@@ -1275,18 +1512,27 @@ def execute_claim(job):
         run_job(job)
     finally:
         with active_job_lock:
-            active_jobs.pop(job["deploymentId"], None)
+            active_jobs.pop(job.get("deploymentId") or job.get("backupId"), None)
         slot_available.set()
 
 
 def fill_slots(pool, limit):
+    if not claim_gate.acquire(blocking=False):
+        return
+    try:
+        claim_slots(pool, limit)
+    finally:
+        claim_gate.release()
+
+
+def claim_slots(pool, limit):
     while not stop_event.is_set():
         with active_job_lock:
             busy = [project for project, _ in active_jobs.values()]
             serial = any(not parallel for _, parallel in active_jobs.values())
         if serial or len(busy) >= memory_slots(limit):
             return
-        response = api_post("/api/machines/jobs/claim", {"busyProjects": busy})
+        response = api_post("/api/machines/jobs/claim", {"busyProjects": busy, "jobControls": True})
         job = response.get("job")
         if not job:
             return
@@ -1294,7 +1540,7 @@ def fill_slots(pool, limit):
         with active_job_lock:
             if project_id in busy:
                 raise RuntimeError("Duplicate project lease")
-            active_jobs[job["deploymentId"]] = (project_id, response.get("parallel"))
+            active_jobs[job.get("deploymentId") or job.get("backupId")] = (project_id, response.get("parallel"))
         pool.submit(execute_claim, job)
         if not response.get("parallel"):
             return

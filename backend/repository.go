@@ -30,12 +30,19 @@ type appChoice struct {
 	Dependencies []string `json:"dependencies,omitempty"`
 }
 type inspection struct {
-	Apps       []appChoice `json:"apps"`
-	Containers []string    `json:"containers"`
+	ComposeFile string               `json:"composeFile,omitempty"`
+	Apps        []appChoice          `json:"apps"`
+	Containers  []string             `json:"containers"`
+	Compose     *ComposePlan         `json:"compose,omitempty"`
+	Preflight   *DeploymentPreflight `json:"preflight,omitempty"`
 }
 
 var rootPattern = regexp.MustCompile(`^[a-zA-Z0-9._@+ /-]+$`)
 var markers = []string{"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "requirements.txt", "pyproject.toml", "main.py", "app.py", "manage.py", "go.mod", "main.go", "server.js", "index.js", "index.html", "Dockerfile", "compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
+
+func isComposeFileName(name string) bool {
+	return regexp.MustCompile(`^(?:docker-)?compose(?:\.[a-z0-9_-]+)?\.ya?ml$`).MatchString(strings.ToLower(name))
+}
 
 func manifestPath(name string) bool {
 	if len(name) > 512 || !rootPattern.MatchString(name) || !filepath.IsLocal(name) || path.Clean(name) != name {
@@ -46,7 +53,8 @@ func manifestPath(name string) bool {
 			return false
 		}
 	}
-	return slices.Contains(markers, path.Base(name)) || strings.HasPrefix(path.Base(name), "Dockerfile.")
+	base := path.Base(name)
+	return slices.Contains(markers, base) || strings.HasPrefix(base, "Dockerfile.") || isComposeFileName(base)
 }
 
 func collectRepository(files []string, read func(string) ([]byte, error)) (repositoryFiles, error) {
@@ -111,7 +119,7 @@ func inspectRepository(files repositoryFiles) inspection {
 		has := func(s string) bool { return slices.Contains(list, s) }
 		c := appChoice{Root: dir}
 		for _, name := range list {
-			if strings.HasPrefix(name, "Dockerfile") || strings.HasPrefix(name, "compose.") || strings.HasPrefix(name, "docker-compose.") {
+			if strings.HasPrefix(name, "Dockerfile") || isComposeFileName(name) {
 				result.Containers = append(result.Containers, path.Join(dir, name))
 			}
 			if strings.HasPrefix(name, "dep:") {

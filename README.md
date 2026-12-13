@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Deploy GitHub projects to your own Linux servers.</strong></p>
 <p align="center">Manage builds, domains, machine health and traffic from one self-hosted dashboard.</p>
-<p align="center"><a href="docs/docker.md">Docker setup</a> | <a href="docs/quickstart.md">Quickstart</a> · <a href="docs/README.md">Documentation</a> · <a href="docs/deploy.md">First deployment</a> · <a href="docs/assistant.md">AI assistant</a></p>
+<p align="center"><a href="docs/default-installation.md">Default installation</a> | <a href="docs/docker.md">Docker setup</a> | <a href="docs/quickstart.md">Quickstart</a> · <a href="docs/README.md">Documentation</a> · <a href="docs/deploy.md">First deployment</a> · <a href="docs/assistant.md">AI assistant</a></p>
 
 ## From repository to running service
 

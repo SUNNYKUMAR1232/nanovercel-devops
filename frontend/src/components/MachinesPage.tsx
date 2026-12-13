@@ -115,6 +115,9 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
           <small>{m.provider === 'primary' ? m.hostname || controlPlane.host : providers[m.provider] || m.provider}{m.publicIp && ' / ' + m.publicIp}</small>
           <Space size={4} wrap>
             <Tag color={online ? 'success' : m.status === 'pending' ? 'processing' : 'default'}>{labels[m.status] || m.status}</Tag>
+            {online && (m.diskPctNum ?? 0) >= 85 && (
+              <Tag color="error" role="alert">Low disk space · {m.diskPctNum}% used</Tag>
+            )}
             {m.provider === 'primary' ? <Tag color="purple">Control plane</Tag> : <Tag>VM</Tag>}
           </Space>
           </div>
@@ -135,7 +138,7 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
       <Collapse ghost expandIconPlacement="end" destroyOnHidden className="machine-docker-branch"
         defaultActiveKey={m.id === '__host__' ? ['docker'] : []}
         items={[{ key: 'docker', label: <span className="machine-branch-title"><DockerOutlined />Docker containers</span>,
-          children: <MachineDocker id={m.id} /> }]} />
+          children: <MachineDocker id={m.id} name={m.name} /> }]} />
       </section>
     })}
     <Drawer size={620} open={!!current} title={current?.name} onClose={() => setSelected('')} destroyOnHidden>

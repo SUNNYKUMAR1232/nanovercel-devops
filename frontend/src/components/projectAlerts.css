@@ -7,7 +7,8 @@
   overflow: hidden;
   border: 1px solid;
   border-radius: 16px;
-  box-shadow: 0 16px 48px #06091a22;
+  box-shadow: 0 20px 60px #06091a40;
+  background: var(--nv-card, #11131a);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -23,7 +24,14 @@
   flex-wrap: wrap;
   padding: 16px 12px 12px 18px;
 }
-.nv-inbox header strong { font-size: 16px; letter-spacing: -.35px }
+.nv-inbox-header { background: linear-gradient(135deg, #1b1d32, #121522); }
+.nv-inbox-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.nv-inbox-title > div { display: grid; gap: 1px; min-width: 0; }
+.nv-inbox-title strong { font-size: 16px; letter-spacing: -.35px }
+.nv-inbox-title .ant-typography { font-size: 11px; white-space: nowrap; }
+.nv-inbox-title-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: #a5b4fc; background: #6366f11f; border: 1px solid #818cf833; }
+.nv-inbox-header-actions { display: flex; align-items: center; gap: 5px; }
+.nv-inbox-header-actions > .ant-badge { margin-right: 3px; }
 .nv-inbox footer { padding-block: 10px; border-top: 1px solid; font-size: 12px }
 .nv-inbox-tabs { margin: 0 14px 12px; padding: 3px; border-radius: 10px; gap: 3px }
 .nv-inbox-tabs button, .nv-inbox-item {
@@ -66,10 +74,24 @@
 .nv-inbox-heading time { font-size: 11px; font-variant-numeric: tabular-nums }
 .nv-inbox-project { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .nv-inbox-detail { overflow-wrap: anywhere; font-size: 12px }
+.nv-inbox-live { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; color: #60a5fa; font-size: 12px; font-weight: 600; text-decoration: none; }
+.nv-inbox-live:hover { text-decoration: underline; text-underline-offset: 3px; }
+.nv-inbox-live svg { flex: none; }
+.nv-inbox-live { white-space: nowrap; text-overflow: ellipsis; }
+.nv-inbox-commit { color: #8b93aa; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
 .nv-inbox-link { justify-content: flex-start; gap: 6px; margin-top: 3px; font-size: 12px; font-weight: 500 }
 .nv-inbox-item:hover .nv-inbox-link { text-decoration: underline; text-underline-offset: 3px }
 .nv-inbox-empty { display: grid; gap: 6px; padding: 38px 18px; text-align: center; justify-items: center }
 .nv-inbox-empty strong { font-size: 15px; margin-top: 6px }
+.nv-toast-copy { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.nv-toast-copy > span { color: var(--ant-color-text-secondary); }
+.nv-toast-copy > a { color: #60a5fa; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.nv-toast-copy > small { color: var(--ant-color-text-tertiary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.nv-deployment-toast { width: min(390px, calc(100vw - 32px)); border-radius: 14px !important; border: 1px solid var(--ant-color-border-secondary); box-shadow: 0 18px 48px #05071166; }
+.nv-deployment-toast .ant-notification-notice-message { margin-bottom: 7px; font-weight: 700; letter-spacing: -.15px; }
+.nv-deployment-toast .ant-notification-notice-description { margin-inline-start: 0 !important; }
+.nv-deployment-toast .ant-notification-notice-btn { margin-top: 9px; margin-inline-start: 0; padding-inline: 0; font-weight: 600; }
+.nv-toast-title { display: inline-block; }
 @media (pointer: coarse), (max-width: 600px), (max-height: 480px) {
   .nv-inbox .ant-btn, .nv-inbox-tabs button { min-height: 44px }
   .nv-inbox .ant-btn-icon-only { min-width: 44px }
@@ -81,6 +103,7 @@
     max-height: min(640px, 100vh - 32px);
     max-height: min(640px, 100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     overflow-y: auto;
+    border-radius: 14px;
   }
   .nv-inbox header, .nv-inbox footer { padding: 5px 6px 5px 14px; gap: 2px }
   .nv-inbox header strong { margin-right: auto; font-size: 15px }
@@ -88,6 +111,8 @@
   .nv-inbox-list { min-height: 76px }
   .nv-inbox-empty { padding: clamp(12px, 5dvh, 36px) 14px }
   .nv-inbox-project { white-space: normal; overflow-wrap: anywhere }
+  .nv-inbox-title .ant-typography { white-space: normal; }
+  .nv-inbox-live { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (max-width: 390px) {
   .nv-inbox-item { padding-left: 10px; gap: 8px }

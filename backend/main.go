@@ -359,6 +359,7 @@ func stackDefaults(stack string, port int) (string, string) {
 func main() {
 	loadState()
 	startStateBackupScheduler()
+	startProjectBackupScheduler()
 	if os.Getenv("GOCACHE") == "" {
 		_ = os.Setenv("GOCACHE", "/tmp/go-build")
 	}
@@ -525,7 +526,7 @@ func main() {
 				projsSnapshot = append(projsSnapshot, p)
 			}
 		}
-		rawDeps := append([]DeploymentRecord(nil), appState.Deployments...)
+		rawDeps := visibleHistory(claims, projsSnapshot, appState.Deployments)
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
 		mainDomain, mainDomainSSL := getTenantMainDomainLocked(claims.TenantID)
 		dnsAutoSnap := appState.DNSAuto
@@ -667,15 +668,11 @@ func main() {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid project domain"})
 				return
 			}
-			if p.ID == "" {
-				p.ID = sanitizeProjectID(p.Name)
-			} else {
-				p.ID = sanitizeProjectID(p.ID)
-			}
-			if p.ID == "" {
-				writeJSON(w, 400, map[string]string{"error": "Invalid project ID (must contain alphanumeric or hyphen)"})
+			if p.Name == "" {
+				writeJSON(w, 400, map[string]string{"error": "Project name is required"})
 				return
 			}
+			p.ID = newProjectID()
 			role, err := normalizeRole(p.Role, p.Stack)
 			if err != nil {
 				writeJSON(w, 400, map[string]string{"error": err.Error()})
@@ -714,6 +711,10 @@ func main() {
 			if p.EnvVars == nil {
 				p.EnvVars = map[string]string{}
 			}
+			if err := generateMissingSecrets(&p); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
 			validatedEnvVars, err := applyProjectEnvironmentChanges(nil, p.EnvVars, nil, false)
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -751,12 +752,12 @@ func main() {
 				return
 			}
 			for _, existing := range appState.Projects {
-				if existing.DeletedAt != "" {
+				if existing.DeletedAt != "" && existing.ID != p.ID {
 					continue
 				}
 				if existing.ID == p.ID {
 					mu.Unlock()
-					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID already exists"})
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID collision. Retry creation."})
 					return
 				}
 				if projectUsesPort(p) && projectUsesPort(existing) && existing.Port == p.Port {
@@ -771,11 +772,12 @@ func main() {
 				p.TenantID = "default"
 			}
 			p.OwnerUserID = claims.UserID
+			p.SubdomainLabel = allocateProjectLabel(p, appState.Projects)
 			if p.AutoSubdomain != nil && *p.AutoSubdomain {
 				root, _ := getTenantMainDomainLocked(p.TenantID)
-				if p.Host != "" || !isValidDomain(root) || !isValidDomain(p.ID+"."+root) || len(p.ID) > 63 {
+				if p.Host != "" || !isValidDomain(root) || !isValidDomain(p.SubdomainLabel+"."+root) {
 					mu.Unlock()
-					writeJSON(w, 400, map[string]string{"error": "Automatic subdomains require a valid workspace domain, a project ID up to 63 characters and no custom domain."})
+					writeJSON(w, 400, map[string]string{"error": "Automatic subdomains require a valid workspace domain and no custom domain."})
 					return
 				}
 			}
@@ -1311,6 +1313,8 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manualDeployRequired": true})
 	}))
+	mux.HandleFunc("/api/projects/secrets/reveal", requireAuth(revealProjectSecret))
+	mux.HandleFunc("/api/projects/secrets/rotate", requireAuth(handleProjectSecretRotation))
 
 	mux.HandleFunc("/api/projects/action", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -1318,12 +1322,26 @@ func main() {
 			return
 		}
 		var body struct {
-			ProjectID string `json:"projectId"`
-			Action    string `json:"action"` // deploy | rollback | restart | stop | start | db-seed
-			Commit    string `json:"commit"`
+			ProjectID    string `json:"projectId"`
+			Action       string `json:"action"` // deploy | rollback | restart | stop | start | db-seed
+			DeploymentID string `json:"deploymentId"`
+			Commit       string `json:"commit"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
+			return
+		}
+		claims, ok := getRequestClaims(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+			return
+		}
+		if body.ProjectID == "__control_plane__" {
+			if body.Action != "delete-job" || !canManagePanelHistory(claims) {
+				writeJSON(w, 403, map[string]string{"error": "Control plane action unavailable"})
+				return
+			}
+			controlDeployment(w, Project{ID: body.ProjectID}, body.DeploymentID, body.Action)
 			return
 		}
 		mu.RLock()
@@ -1340,18 +1358,26 @@ func main() {
 			writeJSON(w, 404, map[string]string{"error": "Project not found"})
 			return
 		}
-		claims, ok := getRequestClaims(r)
-		if !ok {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
-			return
-		}
 		if !tenantOwnsProject(claims, *proj) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
 			return
 		}
 		switch body.Action {
-		case "deploy":
-			rec, err := startAsyncDeploy(proj.ID, "manual", "")
+		case "cancel", "retry", "delete-job", "start", "stop", "restart":
+			if claims.Role != "owner" && (proj.Stack == "docker" || proj.Stack == "docker-image") {
+				writeJSON(w, 403, map[string]string{"error": "Docker controls require workspace owner access"})
+				return
+			}
+		}
+		switch body.Action {
+		case "cancel", "retry", "delete-job":
+			controlDeployment(w, *proj, body.DeploymentID, body.Action)
+		case "deploy", "optimized-redeploy":
+			trigger := "manual"
+			if body.Action == "optimized-redeploy" {
+				trigger = "optimized-redeploy"
+			}
+			rec, err := startAsyncDeploy(proj.ID, trigger, "")
 			if err != nil {
 				writeJSON(w, 404, map[string]string{"error": err.Error()})
 				return
@@ -1369,6 +1395,14 @@ func main() {
 			}
 			writeJSON(w, http.StatusAccepted, map[string]any{"deployment": rec})
 		case "restart", "start", "stop":
+			if proj.DeletedAt != "" || proj.ID == "__control_plane__" {
+				writeJSON(w, 409, map[string]string{"error": "Project unavailable"})
+				return
+			}
+			if projectPlacementMachineID(*proj) != "" {
+				queueRuntimeAction(w, *proj, body.Action)
+				return
+			}
 			if isStaticStack(proj.Stack) {
 				if body.Action == "restart" || body.Action == "start" {
 					mu.RLock()
@@ -1384,7 +1418,23 @@ func main() {
 				writeJSON(w, 200, map[string]any{"ok": true, "output": "Static SPA has no systemd process to stop"})
 				return
 			}
+			if proj.ServiceName != "nv-"+proj.ID {
+				writeJSON(w, 409, map[string]string{"error": "Unmanaged service"})
+				return
+			}
 			out, err := exec.Command("systemctl", body.Action, proj.ServiceName).CombinedOutput()
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": string(out)})
+				return
+			}
+			mu.Lock()
+			for i, p := range appState.Projects {
+				if p.ID == proj.ID && p.TenantID == proj.TenantID {
+					appState.Projects[i].LastStatus = runtimeStatus(body.Action)
+				}
+			}
+			err = saveStateLocked()
+			mu.Unlock()
 			writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
 		case "delete":
 			if !isStaticStack(proj.Stack) && proj.ServiceName != "" {
@@ -1404,6 +1454,13 @@ func main() {
 			writeJSON(w, 200, map[string]any{"ok": true, "status": "trashed"})
 		case "restore":
 			mu.Lock()
+			for _, d := range appState.Deployments {
+				if d.ProjectID == proj.ID && d.MachineAction == "remove" && (d.Status == "queued" || d.Status == "running") {
+					mu.Unlock()
+					writeJSON(w, 409, map[string]string{"error": "Cleanup is in progress"})
+					return
+				}
+			}
 			for i := range appState.Projects {
 				if appState.Projects[i].ID == proj.ID {
 					appState.Projects[i].DeletedAt = ""
@@ -1416,6 +1473,29 @@ func main() {
 			_ = syncCaddyfile(projs)
 			writeJSON(w, 200, map[string]any{"ok": true, "status": "restored"})
 		case "purge":
+			if proj.DeletedAt == "" {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Move the project to Trash before permanently deleting it"})
+				return
+			}
+			if target := projectPlacementMachineID(*proj); target != "" && target != "__host__" {
+				mu.Lock()
+				defer mu.Unlock()
+				for _, m := range appState.Machines {
+					if m.ID == target && m.TenantID == proj.TenantID {
+						before := appState.Deployments
+						queueProjectRemovalLocked(proj.ID, target)
+						if err := saveStateLocked(); err != nil {
+							appState.Deployments = before
+							writeJSON(w, 500, map[string]string{"error": "Could not save cleanup job"})
+							return
+						}
+						writeJSON(w, 202, map[string]any{"ok": true, "status": "cleanup_queued"})
+						return
+					}
+				}
+				writeJSON(w, 409, map[string]string{"error": "Assigned machine is no longer registered. Remote cleanup cannot be verified."})
+				return
+			}
 			if !isStaticStack(proj.Stack) && proj.ServiceName != "" {
 				_ = exec.Command("systemctl", "stop", proj.ServiceName).Run()
 				_ = exec.Command("systemctl", "disable", proj.ServiceName).Run()
@@ -1697,6 +1777,8 @@ func main() {
 		invalidateHostCaches()
 		writeJSON(w, 201, map[string]any{"backup": b, "backups": listBackups()})
 	}))
+	mux.HandleFunc("/api/backups/projects", handleProjectBackups)
+	mux.HandleFunc("/api/machines/backups/report", handleProjectBackupReport)
 
 	mux.HandleFunc("/api/backups/download", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Base(r.URL.Query().Get("name"))

@@ -9,6 +9,11 @@ export type Application = {
   issue?: string
 }
 
+export function defaultRegistryImage(repoUrl: string) {
+  const match = repoUrl.trim().match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/i)
+  return match ? `ghcr.io/${match[1].toLowerCase()}/${match[2].toLowerCase()}:latest` : ''
+}
+
 export function applicationNames(name: string, apps: Application[]) {
   if (apps.length < 2) return [name.trim()]
   const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')

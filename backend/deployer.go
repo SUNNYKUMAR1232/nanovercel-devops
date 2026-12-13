@@ -842,7 +842,7 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 	var project *Project
 	projectIndex := -1
 	for i, p := range appState.Projects {
-		if p.ID == projectID {
+		if p.ID == projectID && p.DeletedAt == "" {
 			cp := p
 			project = &cp
 			projectIndex = i
@@ -880,7 +880,7 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 	// build a stale backlog and the newest request is the one that runs.
 	for i := range appState.Deployments {
 		existing := &appState.Deployments[i]
-		if existing.ProjectID != projectID || existing.MachineID != machineID {
+		if existing.ProjectID != projectID || existing.MachineID != machineID || existing.MachineAction != "" {
 			continue
 		}
 		switch existing.Status {
@@ -1297,6 +1297,23 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	}
 
 	// Stage 4: systemd
+	mu.Lock()
+	for i := range appState.Deployments {
+		d := &appState.Deployments[i]
+		if d.ID == depID {
+			if d.CancelRequested {
+				d.CancelRequested = false
+				mu.Unlock()
+				appendLog("Deployment cancelled before launch.")
+				updateRecord("cancelled", "cancelled", commit, time.Now().UTC().Format(time.RFC3339), true)
+				stream.finish("cancelled")
+				return
+			}
+			d.Stage = "systemd"
+			break
+		}
+	}
+	mu.Unlock()
 	if status != "failed" {
 		updateRecord("systemd", "", commit, "", true)
 		if err := writeEnvFile(*proj); err != nil {
@@ -1387,7 +1404,30 @@ func deleteProject(projectID string) error {
 		_ = os.RemoveAll(removed.AppDir)
 	}
 	_ = os.RemoveAll(filepath.Join(staticPublishRoot, removed.ID))
-	go autoDeleteProjectDNS(removed.ID)
+	if autoSubdomainEnabled(*removed) {
+		go autoDeleteProjectDNS(removed.dnsLabel())
+	}
 	_ = syncCaddyfile(remaining)
 	return nil
+}
+
+// queueProjectRemovalLocked creates one idempotent cleanup job for a trashed
+// project. The caller must hold mu. The machine agent removes containers,
+// volumes and project files before the control plane purges metadata.
+func queueProjectRemovalLocked(projectID, machineID string) bool {
+	if strings.TrimSpace(machineID) == "" || machineID == "__host__" {
+		return false
+	}
+	for _, dep := range appState.Deployments {
+		if dep.ProjectID == projectID && dep.MachineID == machineID && dep.MachineAction == "remove" && dep.Status != "failed" && dep.Status != "ready" && dep.Status != "cancelled" {
+			return true
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	appState.Deployments = append([]DeploymentRecord{{
+		ID: "dep_" + randomHex(6), ProjectID: projectID, Status: "queued", Stage: "queued",
+		StartedAt: now, Trigger: "project-purge", MachineID: machineID, MachineAction: "remove",
+		Log: "Permanent deletion requested. Waiting for machine cleanup.\n",
+	}}, appState.Deployments...)
+	return true
 }

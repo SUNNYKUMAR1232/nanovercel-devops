@@ -45,6 +45,20 @@ func TestDockerAuditFlow(t *testing.T) {
 	send("one", "owner", "remove", 403)
 	poll("first", "", false)
 	send("one", "owner", "invalid", 400)
+	send("one", "owner", "start", 202)
+	containerID := target
+	target = appState.DockerHistory["a"][0].ID
+	send("one", "owner", "delete-job", 409)
+	send("two", "owner", "cancel-job", 404)
+	send("one", "owner", "cancel-job", 204)
+	cancelledID := target
+	target = containerID
+	if strings.Contains(poll("first", "", false), cancelledID) {
+		t.Fatal("cancelled job dispatched")
+	}
+	target = cancelledID
+	send("one", "owner", "delete-job", 204)
+	target = containerID
 	send("one", "owner", "logs", 202)
 	send("one", "owner", "logs", 409)
 	id := appState.DockerHistory["a"][0].ID
@@ -77,11 +91,15 @@ func TestDockerAuditFlow(t *testing.T) {
 }
 
 func TestDockerTargets(t *testing.T) {
-	report := dockerReport{Stacks: []string{"site"}}
+	if _, code := dockerTarget("cleanup", "unused", dockerReport{}); code == 200 {
+		t.Fatal("cleanup accepted for an older agent")
+	}
+	report := dockerReport{Stacks: []string{"site"}, Cleanup: true}
 	for _, tc := range []struct {
 		action, target string
 		status         int
 	}{
+		{"cleanup", "unused", 200}, {"cleanup", "volumes", 400},
 		{"stack-up", "site", 200}, {"stack-up", "other", 400}, {"pull", "example/site:v1", 200},
 		{"remove-volume", "-a", 400}, {"create-network", "network", 200}, {"start", "name", 400},
 	} {

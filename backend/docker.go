@@ -32,6 +32,7 @@ type dockerContainer struct {
 	Stack     string `json:"stack"`
 }
 type dockerReport struct {
+	Cleanup    bool              `json:"cleanup"`
 	Updated    time.Time         `json:"updated"`
 	Available  bool              `json:"available"`
 	Containers []dockerContainer `json:"containers"`
@@ -59,6 +60,10 @@ var dockerImage = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}$")
 
 func dockerTarget(action, target string, report dockerReport) (string, int) {
 	switch action {
+	case "cleanup":
+		if target == "unused" && report.Cleanup {
+			return "Docker storage", 200
+		}
 	case "start", "stop", "restart", "remove", "logs":
 		if !dockerID.MatchString(target) {
 			return "", 400
@@ -91,7 +96,7 @@ func dockerTarget(action, target string, report dockerReport) (string, int) {
 func dockerPending(a dockerAction) bool { return a.Status == "queued" || a.Status == "running" }
 
 func dockerTimeout(a dockerAction) time.Duration {
-	if a.Status == "running" && (a.Action == "pull" || a.Action == "stack-up") {
+	if a.Status == "running" && (a.Action == "pull" || a.Action == "stack-up" || a.Action == "cleanup") {
 		return 17 * time.Minute
 	}
 	return 2 * time.Minute
@@ -162,6 +167,33 @@ func handleDocker(w http.ResponseWriter, r *http.Request) {
 				out = dockerOutput{}
 			}
 			writeJSON(w, 200, map[string]any{"online": online, "report": rep, "history": rows, "output": out})
+			return
+		}
+		if req.Action == "cancel-job" || req.Action == "delete-job" {
+			for i, row := range rows {
+				if row.ID != req.Target {
+					continue
+				}
+				switch {
+				case req.Action == "cancel-job" && row.Status == "queued":
+					rows[i].Status, rows[i].Updated = "cancelled", now
+				case req.Action == "delete-job" && !dockerPending(row):
+					rows = append(rows[:i], rows[i+1:]...)
+				default:
+					w.WriteHeader(409)
+					return
+				}
+				if !saveDocker(id, rows) {
+					w.WriteHeader(500)
+					return
+				}
+				if dockerOutputs[id].ID == row.ID {
+					delete(dockerOutputs, id)
+				}
+				w.WriteHeader(204)
+				return
+			}
+			w.WriteHeader(404)
 			return
 		}
 		if !online || (len(rows) > 0 && dockerPending(rows[0])) {

@@ -606,35 +606,24 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 			parts := strings.Split(strings.TrimSuffix(repo, ".git"), "/")
 			name = parts[len(parts)-1]
 		}
-		id := sanitizeProjectID(name)
+		id := newProjectID()
 		stack := strings.TrimSpace(body.Stack)
 		if stack == "" {
 			stack = "node"
 		}
 		port := body.Port
-		normRepo := strings.TrimSuffix(strings.ToLower(repo), ".git")
-		mu.Lock()
-		var existingID string
-		for _, ex := range appState.Projects {
-			if ex.ID == id || strings.TrimSuffix(strings.ToLower(strings.TrimSpace(ex.RepoURL)), ".git") == normRepo {
-				existingID = ex.ID
-				break
-			}
+		claims, ok := getRequestClaims(r)
+		if !ok || claims.TenantID != "default" || claims.UserID != "admin" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Local AI deployment requires the control plane administrator"})
+			return
 		}
-		if existingID != "" {
-			mu.Unlock()
-			rec, err := startAsyncDeploy(existingID, "ai-assistant", "")
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		mu.Lock()
+		for _, ex := range appState.Projects {
+			if ex.ID == id {
+				mu.Unlock()
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID collision. Retry creation."})
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":           true,
-				"deploymentId": rec.ID,
-				"projectId":    existingID,
-				"message":      fmt.Sprintf("Project %s already exists — triggered deploy %s", existingID, rec.ID),
-			})
-			return
 		}
 		if port <= 0 && !isStaticStack(stack) {
 			used := map[int]bool{}
@@ -654,6 +643,8 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		}
 		p := Project{
 			ID:          id,
+			TenantID:    claims.TenantID,
+			OwnerUserID: claims.UserID,
 			Name:        name,
 			RepoURL:     repo,
 			Branch:      "main",
@@ -668,6 +659,7 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 			EnvVars:     map[string]string{},
 			AutoHeal:    true,
 		}
+		p.SubdomainLabel = allocateProjectLabel(p, appState.Projects)
 		appState.Projects = append(appState.Projects, p)
 		projs := append([]Project(nil), appState.Projects...)
 		hasMain := sanitizeDomain(appState.MainDomain) != ""

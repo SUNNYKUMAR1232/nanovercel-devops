@@ -1,6 +1,6 @@
 import { Button, Form, Radio, Select } from 'antd';
 import './deploymentMode.css';
-import { CloudServerOutlined, DockerOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CloudServerOutlined, DockerOutlined, ClusterOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { useFleet } from '../useFleet';
 import type { Project } from '../types';
 import { controlPlane } from '../projectList';
@@ -13,6 +13,7 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   const mode = Form.useWatch('deploymentMode', form);
   const machine = Form.useWatch('machineId', form);
   const docker = mode === 'docker';
+  const compose = mode === 'compose';
   // New projects should be able to target any machine visible in the fleet.
   // Existing projects stay scoped to their tenant so a settings edit cannot
   // accidentally move them across workspaces.
@@ -24,7 +25,7 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       label: [m.name, m.publicIp || m.id, m.status === 'connected' ? 'Online' : m.status === 'pending' ? 'Pending (will queue)' : 'Offline (will queue)'].join(' / '),
     }));
   if (fleet?.includeHost && (!tenant || tenant === 'default')) {
-    options.unshift({ value: '__host__', disabled: docker || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
+    options.unshift({ value: '__host__', disabled: docker || compose || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
   }
   const hint = error ? 'Could not load machines. Refresh to retry.'
     : !fleet ? 'Loading machines...'
@@ -45,12 +46,12 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   <Form.Item name="deploymentMode" label="Run application" initialValue="vm" className="nv-mode">
     <Radio.Group className="nv-mode-options" aria-label="Deployment mode"
       onChange={e => {
-        const container = e.target.value === 'docker';
+        const container = e.target.value === 'docker' || e.target.value === 'compose';
         if (container && machine === '__host__') form.setFieldValue('machineId', undefined);
-        const originalDocker = project?.stack === 'docker' || project?.stack === 'docker-image';
+        const originalDocker = project?.stack === 'docker' || project?.stack === 'docker-image' || project?.stack === 'compose';
         const restore = project && originalDocker === container;
         form.setFieldsValue({
-          stack: restore ? project.stack : container ? 'docker' : project ? 'node' : undefined,
+          stack: restore ? project.stack : e.target.value === 'compose' ? 'compose' : container ? 'docker' : project ? 'node' : undefined,
           startCmd: restore ? project.startCmd : '', buildCmd: restore ? project.buildCmd : '',
           publishDir: restore ? project.publishDir : '', rootDir: project?.rootDir || '',
           applications: [],
@@ -58,13 +59,18 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       }}>
       <Radio value="vm">
         <CloudServerOutlined />
-        <strong>Directly on VM</strong>
+        <strong>Native VM</strong>
         <small>Use the native system runtime.</small>
       </Radio>
       <Radio value="docker">
         <DockerOutlined />
-        <strong>Docker container</strong>
+        <strong>Docker</strong>
         <small>Build a Dockerfile or pull an image.</small>
+      </Radio>
+      <Radio value="compose">
+        <ClusterOutlined />
+        <strong>Compose</strong>
+        <small>Run a multi-service application stack.</small>
       </Radio>
     </Radio.Group>
   </Form.Item>
@@ -74,5 +80,6 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       { value: 'docker-image', label: 'Pull a registry image' },
     ]} />
   </Form.Item>}
+
   </>;
 }

@@ -7,6 +7,28 @@ import (
 	"testing"
 )
 
+func TestRandomProjectIdentity(t *testing.T) {
+	projects := []Project{{ID: "stagepass", DeletedAt: "yesterday"}}
+	if host, _ := effectiveProjectHost(projects[0], "example.org", true); host != "stagepass.example.org" {
+		t.Fatal("legacy URL changed", host)
+	}
+	seen := map[string]bool{}
+	for _, machine := range []string{"aws", "oracle", "aws"} {
+		p := Project{ID: newProjectID(), Name: "Stagepass", MachineID: machine}
+		p.SubdomainLabel = allocateProjectLabel(p, projects)
+		host, _ := effectiveProjectHost(p, "example.org", true)
+		if !strings.HasPrefix(p.ID, "prj-") || len(p.ID) != 28 || seen[p.ID] ||
+			!strings.HasPrefix(host, "stagepass-") || seen[host] || !isValidDomain(host) {
+			t.Fatalf("unexpected project identity %q %q", p.ID, host)
+		}
+		seen[p.ID], seen[host] = true, true
+		projects = append(projects, p)
+	}
+	if label := allocateProjectLabel(Project{Name: "My App"}, nil); label != "my-app" {
+		t.Fatal(label)
+	}
+}
+
 func TestProjectAutomationOptions(t *testing.T) {
 	var p Project
 	if err := json.Unmarshal([]byte(`{"id":"demo","autoDeploy":false,"autoWebhook":false,"autoSubdomain":false}`), &p); err != nil {

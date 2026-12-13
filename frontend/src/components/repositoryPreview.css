@@ -13,3 +13,12 @@
 .nv-app-picker .ant-checkbox-wrapper { display: flex; width: 100%; padding-block: 5px }
 .nv-app-picker > div:has(:checked) { background: #7885ff14; border-color: #7885ff99 }
 .nv-batch-targets { margin-bottom: 14px; font-size: 13px; display: grid; gap: 6px }
+.nv-compose-review { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border: 1px solid #8589bf45; border-radius: 9px }
+.nv-compose-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px }
+.nv-compose-services > div, .nv-compose-vars span { padding: 7px; border-radius: 7px; background: #8589bf12 }
+.nv-compose-services span, .nv-compose-services small { display: block; opacity: .75; font-size: 12px }
+.nv-compose-vars { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px }
+.nv-preflight-ready, .nv-preflight-blocked { padding: 8px; border-radius: 7px; font-weight: 600 }
+.nv-preflight-ready { background: #35b56a18; color: #1d7a45 }
+.nv-preflight-blocked { background: #ff4d4f18; color: #a61d24 }
+.nv-preflight-blocked div { margin-top: 3px; font-weight: 400 }

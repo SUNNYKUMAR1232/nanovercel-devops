@@ -18,6 +18,14 @@ class HealthTest(unittest.TestCase):
         self.check.__globals__["time"] = clock
         self.project = {"port": 3000, "healthPath": "/ready"}
 
+    def test_last_project_removal_leaves_no_caddy_site(self):
+        render = self.check.__globals__["render_caddy_config"]
+        config = {"mainDomain": "example.org", "projects": [{"id": "app", "port": 3000}]}
+        self.assertIn("app.example.org {", render(config))
+        config["projects"].clear()
+        self.assertFalse([line for line in render(config).splitlines()
+                          if line.strip() and not line.startswith("#")])
+
     @patch("http.client.HTTPConnection")
     def test_local_report_stays_on_loopback(self, connect):
         probe = self.check.__globals__["probe_local"]

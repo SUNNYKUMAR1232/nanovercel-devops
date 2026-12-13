@@ -459,16 +459,12 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 			now := time.Now().UTC().Format(time.RFC3339)
 			for i := range appState.Projects {
 				project := &appState.Projects[i]
-				if project.TenantID != machine.TenantID || projectPlacementMachineID(*project) != machine.ID || project.DeletedAt != "" {
+				if project.TenantID != machine.TenantID || projectPlacementMachineID(*project) != machine.ID {
 					continue
 				}
 				project.DeletedAt = now
 				cleanup++
-				appState.Deployments = append([]DeploymentRecord{{
-					ID: "dep_" + randomHex(6), ProjectID: project.ID, Status: "queued", Stage: "queued",
-					StartedAt: now, Trigger: "machine-remove", MachineID: machine.ID, MachineAction: "remove",
-					Log: "Cleanup queued before removing machine.\n",
-				}}, appState.Deployments...)
+				queueProjectRemovalLocked(project.ID, machine.ID)
 			}
 			if cleanup == 0 {
 				filtered := append([]Machine(nil), appState.Machines[:machineIndex]...)
@@ -678,7 +674,9 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 				appState.Machines[i].ServiceStatuses = body.ServiceStatuses
 				appState.Machines[i].ServicesUpdated = now.Format(time.RFC3339)
 			}
-			appState.Machines[i].Status = "connected"
+			if appState.Machines[i].Status != "removing" {
+				appState.Machines[i].Status = "connected"
+			}
 			if publicIP != "" {
 				appState.Machines[i].DetectedIP = publicIP
 			}
@@ -768,6 +766,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token        string   `json:"token"`
 		BusyProjects []string `json:"busyProjects"`
+		JobControls  bool     `json:"jobControls"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -820,6 +819,55 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			dep.ClaimedAt = ""
 		}
 	}
+	for i := range appState.BackupJobs {
+		backup := &appState.BackupJobs[i]
+		if backup.MachineID != appState.Machines[machineIndex].ID || backup.Status != "running" {
+			continue
+		}
+		started, err := time.Parse(time.RFC3339, backup.StartedAt)
+		if err != nil || now.Sub(started) > 30*time.Minute {
+			backup.Status = "queued"
+			backup.StartedAt = ""
+		}
+	}
+	// Backups use the same authenticated machine poll, but have their own
+	// queue so they never appear as deployments in project history.
+	for i := len(appState.BackupJobs) - 1; i >= 0; i-- {
+		backup := &appState.BackupJobs[i]
+		if backup.MachineID != appState.Machines[machineIndex].ID || backup.Status != "queued" || busy[backup.ProjectID] {
+			continue
+		}
+		var project *Project
+		for j := range appState.Projects {
+			if appState.Projects[j].ID == backup.ProjectID && appState.Projects[j].TenantID == appState.Machines[machineIndex].TenantID && appState.Projects[j].DeletedAt == "" && projectPlacementMachineID(appState.Projects[j]) == backup.MachineID {
+				cp := appState.Projects[j]
+				project = &cp
+				break
+			}
+		}
+		if project == nil {
+			backup.Status = "failed"
+			backup.Error = "Project is unavailable to this machine."
+			backup.FinishedAt = now.Format(time.RFC3339)
+			continue
+		}
+		backup.Status = "running"
+		backup.StartedAt = now.Format(time.RFC3339)
+		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
+		project.TenantID = ""
+		project.EnvVars = nil
+		if err := saveStateLocked(); err != nil {
+			backup.Status = "queued"
+			backup.StartedAt = ""
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save backup lease"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"job":      map[string]any{"deploymentId": backup.ID, "backupId": backup.ID, "action": "backup", "retention": backup.Retention, "project": *project},
+			"parallel": true,
+		})
+		return
+	}
 	// Records are newest first. Claim the oldest eligible project first.
 	for i := len(appState.Deployments) - 1; i >= 0; i-- {
 		dep := &appState.Deployments[i]
@@ -834,7 +882,27 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if project == nil || project.MachineID != dep.MachineID || (project.DeletedAt != "" && dep.MachineAction != "remove") {
+		available := project != nil && project.MachineID == dep.MachineID && project.DeletedAt == ""
+		if dep.MachineAction != "" && dep.MachineAction != "remove" {
+			available = body.JobControls && project != nil && project.DeletedAt == "" && projectPlacementMachineID(*project) == dep.MachineID
+			if !body.JobControls {
+				dep.Log += "Update the NanoVercel machine agent to enable service controls.\n"
+			}
+		}
+		if dep.CancelRequested {
+			dep.Status = "cancelled"
+			dep.FinishedAt = now.Format(time.RFC3339)
+			continue
+		}
+		if dep.MachineAction == "remove" {
+			available = project != nil && project.DeletedAt != "" && projectPlacementMachineID(*project) == dep.MachineID
+			for _, other := range appState.Projects {
+				if other.ID == dep.ProjectID && other.DeletedAt == "" {
+					available = false
+				}
+			}
+		}
+		if !available {
 			dep.Status = "failed"
 			dep.Stage = "failed"
 			dep.FinishedAt = now.Format(time.RFC3339)
@@ -842,19 +910,23 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dep.Status = "running"
+		dep.CanCancel = body.JobControls && dep.MachineAction == ""
 		dep.detection = nil
 		dep.Stage = "git"
 		dep.ClaimedAt = now.Format(time.RFC3339)
 		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
 		project.WebhookKey = ""
 		project.TenantID = ""
+		if dep.MachineAction != "" {
+			project.EnvVars = nil
+		}
 		if err := saveStateLocked(); err != nil {
 			dep.Status, dep.Stage, dep.ClaimedAt = "queued", "queued", ""
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save job lease"})
 			return
 		}
 		job := MachineDeploymentJob{
-			InspectRepository: automaticBuild(*project),
+			InspectRepository: dep.MachineAction == "" && automaticBuild(*project),
 			DeploymentID:      dep.ID, Action: dep.MachineAction,
 			TargetCommit: dep.Commit,
 			Project:      *project,
@@ -893,7 +965,7 @@ func handleMachineConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, project := range appState.Projects {
 		targetMachineID := projectPlacementMachineID(project)
-		if targetMachineID != machine.ID || project.TenantID != machine.TenantID {
+		if project.DeletedAt != "" || targetMachineID != machine.ID || project.TenantID != machine.TenantID {
 			continue
 		}
 		// Older agents synthesize a subdomain for every route without a host.
@@ -903,6 +975,9 @@ func handleMachineConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		project.MachineID = targetMachineID
+		if project.SubdomainLabel != "" {
+			project.Host, project.DomainSSL = effectiveProjectHost(project, mainDomain, mainSSL)
+		}
 		for _, dep := range appState.Deployments {
 			if dep.ProjectID == project.ID && dep.MachineID == machine.ID && dep.Status == "running" && dep.Stage == "systemd" {
 				dep.detection.commit(&project)
@@ -962,7 +1037,7 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	syncDNS := false
 	projectID := ""
-	cleanupMachineID := ""
+	cancelled := false
 	found := false
 	for i := range appState.Deployments {
 		dep := &appState.Deployments[i]
@@ -971,6 +1046,13 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 		}
 		found = true
 		projectID = dep.ProjectID
+		if dep.CancelRequested && dep.CanCancel {
+			cancelled = true
+			body.Status = "cancelled"
+			body.Log = "Deployment cancelled before launch.\n"
+			dep.CancelRequested = false
+			dep.FinishedAt = now
+		}
 		dep.ClaimedAt = now
 		if body.Stage != "" {
 			dep.Stage = body.Stage
@@ -1011,13 +1093,23 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 				dep.ClaimedAt = ""
 				if body.Status == "ready" {
 					dep.Stage = "done"
-					if dep.MachineAction == "remove" {
-						cleanupMachineID = dep.MachineID
+				}
+				if dep.MachineAction == "remove" {
+					stream = getDepStream(dep.ID)
+					if body.Status == "ready" {
+						finishRemovalLocked(machine, dep.ProjectID)
 					}
+					break
 				}
 				for j := range appState.Projects {
 					proj := &appState.Projects[j]
 					if proj.ID == dep.ProjectID {
+						if dep.MachineAction != "" {
+							if body.Status == "ready" {
+								proj.LastStatus = runtimeStatus(dep.MachineAction)
+							}
+							break
+						}
 						if body.Status == "ready" {
 							dep.detection.commit(proj)
 						}
@@ -1058,40 +1150,33 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 		if body.Log != "" {
 			stream.publish(body.Log)
 		}
-		if body.Status == "ready" || body.Status == "failed" {
+		if cancelled || body.Status == "ready" || body.Status == "failed" {
 			stream.finish(body.Status)
 		}
 	}
-	if cleanupMachineID != "" {
-		mu.Lock()
-		pending := false
-		for _, dep := range appState.Deployments {
-			if dep.MachineID == cleanupMachineID && dep.MachineAction == "remove" && dep.Status != "ready" && dep.Status != "failed" {
-				pending = true
-				break
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "cancelled": cancelled})
+}
+
+// Only an explicit machine removal may unregister the agent.
+func finishRemovalLocked(machine Machine, id string) {
+	for i, p := range appState.Projects {
+		if p.ID != id || p.TenantID != machine.TenantID || p.DeletedAt == "" || projectPlacementMachineID(p) != machine.ID {
+			continue
+		}
+		appState.Projects = slices.Delete(appState.Projects, i, i+1)
+		appState.Deployments = slices.DeleteFunc(appState.Deployments, func(d DeploymentRecord) bool {
+			return d.ProjectID == id && d.MachineID == machine.ID
+		})
+		for _, other := range appState.Projects {
+			if other.MachineID == machine.ID || projectPlacementMachineID(other) == machine.ID {
+				return
 			}
 		}
-		if !pending {
-			remainingProjects := make([]Project, 0, len(appState.Projects))
-			for _, project := range appState.Projects {
-				if projectPlacementMachineID(project) != cleanupMachineID {
-					remainingProjects = append(remainingProjects, project)
-				}
-			}
-			appState.Projects = remainingProjects
-			remainingMachines := make([]Machine, 0, len(appState.Machines))
-			for _, machine := range appState.Machines {
-				if machine.ID != cleanupMachineID {
-					remainingMachines = append(remainingMachines, machine)
-				}
-			}
-			appState.Machines = remainingMachines
-			_ = saveStateLocked()
-			syncDNS = true
-		}
-		mu.Unlock()
+		appState.Machines = slices.DeleteFunc(appState.Machines, func(m Machine) bool {
+			return m.ID == machine.ID && m.TenantID == machine.TenantID && m.Status == "removing"
+		})
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func handleAdminMatrix(w http.ResponseWriter, r *http.Request) {

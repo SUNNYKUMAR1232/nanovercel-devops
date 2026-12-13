@@ -3,7 +3,7 @@ import { Badge, Button, Modal, Popover, Typography, notification, theme } from '
 import { CheckOutlined, ClearOutlined, CloseOutlined } from '@ant-design/icons'
 import './projectAlerts.css'
 import { gsap } from 'gsap'
-import { ArrowRightOutlined, BellOutlined, CheckCircleFilled, CloseCircleFilled, WarningFilled } from '@ant-design/icons'
+import { ArrowRightOutlined, BellOutlined, CheckCircleFilled, CloseCircleFilled, LinkOutlined, WarningFilled } from '@ant-design/icons'
 import type { MetricsPayload } from '../types'
 
 type Event = {
@@ -12,33 +12,43 @@ type Event = {
   title: string
   time: string
   detail: string
+  liveUrl?: string
+  commit?: string
   type: 'success' | 'error' | 'warning'
   target: 'history' | 'projects'
 }
 
 function projectEvents(metrics: MetricsPayload) {
-  const names = new Map(metrics.projects?.filter(p => !p.deletedAt).map(p => [p.id, p.name]))
+  const projects = new Map(metrics.projects?.filter(p => !p.deletedAt).map(p => [p.id, p]))
   const events: Event[] = []
   for (const d of metrics.deployments ?? []) {
-    const name = names.get(d.projectId)
+    if (d.machineAction) continue
+    const project = projects.get(d.projectId)
+    const name = project?.name
     if (!name || !['ready', 'success', 'failed', 'error'].includes(d.status)) continue
     const failed = d.status === 'failed' || d.status === 'error'
     events.push({
       id: 'deploy-' + d.id, time: d.finishedAt || d.startedAt, target: 'history',
       project: name, title: failed ? 'Deployment failed' : 'Deployment ready',
       type: failed ? 'error' : 'success',
-      detail: failed ? 'Check the build logs in deployment history.' : 'Deployment is ready.',
+      detail: failed ? 'Check the build logs in deployment history.' : project?.publicUrl ? 'Live URL is ready.' : 'Deployment is ready.',
+      liveUrl: !failed ? project?.publicUrl : undefined,
+      commit: d.commit,
     })
   }
   for (const i of metrics.incidents ?? []) {
-    const name = names.get(i.projectId)
+    const name = projects.get(i.projectId)?.name
     if (!name) continue
     events.push({
       id: 'incident-' + i.projectId + '-' + i.timestamp, time: i.timestamp, target: 'projects',
       type: 'warning', project: name, title: 'Health check failed', detail: [i.message, i.action].filter(Boolean).join(' · '),
     })
   }
-  return events.sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 30)
+  const unique = new Map<string, Event>()
+  for (const event of events.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))) {
+    if (!unique.has(event.id)) unique.set(event.id, event)
+  }
+  return Array.from(unique.values()).slice(0, 30)
 }
 
 function motionAllowed() {
@@ -105,21 +115,26 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
       { keyframes: { rotation: [0, -22, 19, -12, 7, 0], easeEach: 'sine.inOut' }, duration: 0.65 },
     ) : null
     for (const event of incoming.slice(0, 3).reverse()) {
-      api[event.type]({ key: event.id, title: <span ref={animateTitle} style={{ display: 'inline-block' }}>{event.title}</span>,
-        description: <div style={{ overflowWrap: 'anywhere' }}><strong>{event.project}</strong><br />{event.detail}</div>, placement: 'bottomRight' })
+      const failed = event.type === 'error'
+      api[event.type]({ key: event.id, className: 'nv-deployment-toast', title: <span ref={animateTitle} className="nv-toast-title">{event.title}</span>,
+        description: <div className="nv-toast-copy"><strong>{event.project}</strong><span>{event.detail}</span>{event.liveUrl && <a href={event.liveUrl} target="_blank" rel="noreferrer">{event.liveUrl} <ArrowRightOutlined /></a>}{event.commit && <small>Commit {event.commit.slice(0, 8)}</small>}</div>,
+        btn: failed ? <Button size="small" type="link" onClick={() => { api.destroy(event.id); navigate('history') }}>View build log <ArrowRightOutlined /></Button> : undefined,
+        placement: compact ? 'top' : 'bottomRight', duration: failed ? 0 : 5 })
     }
     return () => { ring?.revert() }
   }, [events, api, inbox])
 
   function update(changes: Partial<Inbox>) {
-    const value = { ...inbox, ...changes }
-    setInbox(value)
-    try { localStorage.setItem(storageKey, JSON.stringify(value)) } catch { /* Session only */ }
+    setInbox((current) => {
+      const value = { ...current, ...changes }
+      try { localStorage.setItem(storageKey, JSON.stringify(value)) } catch { /* Session only */ }
+      return value
+    })
   }
 
   function dismiss(ids: string[]) {
     setUndo(ids)
-    update({ hidden: [...inbox.hidden, ...ids].slice(-500) })
+    update({ hidden: Array.from(new Set([...inbox.hidden, ...ids])).slice(-500) })
     ids.forEach(id => api.destroy(id))
   }
 
@@ -127,11 +142,11 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
   const rows = issuesOnly ? issues : visible
   const content = (
     <section className="nv-inbox" aria-label="Project notifications" style={{ color: token.colorText, borderColor: token.colorBorderSecondary }}>
-      <header>
-        <strong><BellOutlined style={{color: token.colorPrimaryText}} /> Notifications</strong>
-        <Button type="text" size="small" disabled={!unread} icon={!compact && <CheckOutlined />}
-          onClick={() => update({ read: events.map(e => e.id) })}>Mark all read</Button>
-        {compact && <Button type="text" aria-label="Close notifications" icon={<CloseOutlined />} onClick={() => setOpen(false)} />}
+      <header className="nv-inbox-header">
+        <div className="nv-inbox-title"><span className="nv-inbox-title-icon"><BellOutlined /></span><div><strong>Notifications</strong><Typography.Text type="secondary">Deployment activity & health</Typography.Text></div></div>
+        <div className="nv-inbox-header-actions"><Badge count={unread} showZero size="small" /><Button type="text" size="small" disabled={!unread} title="Read notifications stay in All until cleared" icon={!compact && <CheckOutlined />}
+          onClick={() => update({ read: Array.from(new Set([...inbox.read, ...visible.map(e => e.id)])).slice(-500) })}>Mark all read</Button>
+        {compact && <Button type="text" aria-label="Close notifications" icon={<CloseOutlined />} onClick={() => setOpen(false)} />}</div>
       </header>
       <div className="nv-inbox-tabs" style={{ background: token.colorFillTertiary }}>
         {[false, true].map(filter => <button key={String(filter)} aria-pressed={filter === issuesOnly}
@@ -171,7 +186,9 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
                   <time style={{color:token.colorTextSecondary}}>{timestamp}</time>
                 </span>
                 <span className="nv-inbox-project" style={{color:token.colorTextSecondary}}>{event.project}</span>
-                {event.type === 'warning' && event.detail && <span className="nv-inbox-detail" title={event.detail}>{event.detail}</span>}
+                {event.detail && <span className="nv-inbox-detail" title={event.detail}>{event.detail}</span>}
+                {event.liveUrl && <a className="nv-inbox-live" href={event.liveUrl} target="_blank" rel="noreferrer" onClick={(click) => click.stopPropagation()}><LinkOutlined /> {event.liveUrl}</a>}
+                {event.commit && <span className="nv-inbox-commit">Commit {event.commit.slice(0, 8)}</span>}
                 <span className="nv-inbox-link" style={{color:token.colorPrimaryText}}>
                   {event.target === 'history' ? 'View history' : 'View projects'} <ArrowRightOutlined />
                 </span>
@@ -186,7 +203,7 @@ export function ProjectAlerts({ scope, metrics, navigate }: { scope: string; met
         <span role="status">{undo.length ? <>{undo.length} cleared <Button type="link" size="small" onClick={() => {
           update({hidden: inbox.hidden.filter(id => !undo.includes(id))})
           setUndo([])
-        }}>Undo</Button></> : unread + ' unread'}</span>
+        }}>Undo</Button></> : unread ? `${unread} unread` : 'All read'}</span>
         <Button size="small" type="text" disabled={!rows.length} icon={<ClearOutlined />}
           onClick={() => dismiss(rows.map(e => e.id))}>{issuesOnly ? 'Clear issues' : 'Clear all'}</Button>
       </footer>
