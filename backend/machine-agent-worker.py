@@ -194,8 +194,8 @@ def compose_project_name(project_id):
 def compose_file_for(app_dir, configured=None):
     root = Path(app_dir).resolve()
     candidate = (root / (configured or "compose.yaml")).resolve()
-    if root not in candidate.parents or candidate.name not in {
-            "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}:
+    if root not in candidate.parents or not re.fullmatch(
+            r"(?:docker-)?compose(?:\.[a-z0-9_-]+)?\.ya?ml", candidate.name.lower()):
         raise ValueError("invalid Compose configuration path")
     if not candidate.is_file():
         raise ValueError("Compose configuration was not found")

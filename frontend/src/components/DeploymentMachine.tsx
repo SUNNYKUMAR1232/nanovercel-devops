@@ -25,7 +25,7 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       label: [m.name, m.publicIp || m.id, m.status === 'connected' ? 'Online' : m.status === 'pending' ? 'Pending (will queue)' : 'Offline (will queue)'].join(' / '),
     }));
   if (fleet?.includeHost && (!tenant || tenant === 'default')) {
-    options.unshift({ value: '__host__', disabled: docker || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
+    options.unshift({ value: '__host__', disabled: docker || compose || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
   }
   const hint = error ? 'Could not load machines. Refresh to retry.'
     : !fleet ? 'Loading machines...'
@@ -59,17 +59,17 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       }}>
       <Radio value="vm">
         <CloudServerOutlined />
-        <strong>Directly on VM</strong>
+        <strong>Native VM</strong>
         <small>Use the native system runtime.</small>
       </Radio>
       <Radio value="docker">
         <DockerOutlined />
-        <strong>Docker container</strong>
+        <strong>Docker</strong>
         <small>Build a Dockerfile or pull an image.</small>
       </Radio>
       <Radio value="compose">
         <ClusterOutlined />
-        <strong>Docker Compose</strong>
+        <strong>Compose</strong>
         <small>Run a multi-service application stack.</small>
       </Radio>
     </Radio.Group>
@@ -80,9 +80,6 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       { value: 'docker-image', label: 'Pull a registry image' },
     ]} />
   </Form.Item>}
-  {compose && <Form.Item name="composeFile" label="Compose configuration" initialValue="compose.yaml"
-    extra="The file is validated on the target machine before services start. Use a repository-relative path.">
-    <Select options={["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"].map(value => ({ value, label: value }))} />
-  </Form.Item>}
+
   </>;
 }

@@ -24,5 +24,12 @@ class ComposeSafetyTest(unittest.TestCase):
             self.assertEqual(worker["compose_file_for"](root), config.resolve())
             with self.assertRaises(ValueError): worker["compose_file_for"](root, "../compose.yaml")
 
+    def test_release_compose_filename_is_supported(self):
+        worker = self.load()
+        with tempfile.TemporaryDirectory() as root:
+            config = Path(root) / "compose.release.yaml"
+            config.write_text("services: {}")
+            self.assertEqual(worker["compose_file_for"](root, "compose.release.yaml"), config.resolve())
+
 
 if __name__ == "__main__": unittest.main()
