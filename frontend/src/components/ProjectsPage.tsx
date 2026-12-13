@@ -35,6 +35,7 @@ import { EnvFileUpload } from './EnvFileUpload';
 import type { useFleet } from '../useFleet';
 
 interface ProjectsPageProps {
+  canViewSecrets?: boolean;
   source: ReturnType<typeof useFleet>;
   projects: Project[];
   deployments: DeploymentRecord[];
@@ -72,7 +73,7 @@ const deployStatusColor = (status: string) => {
   return 'red';
 };
 
-function GeneratedSecret({ projectId, name }: { projectId: string, name: string }) {
+function ProjectSecret({ projectId, name }: { projectId: string, name: string }) {
   const [value, setValue] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -93,7 +94,7 @@ function GeneratedSecret({ projectId, name }: { projectId: string, name: string 
       if (!response.ok) throw Error()
       setValue((await response.json()).value)
     } catch {
-      setError('Only the workspace owner can reveal a saved generated secret.')
+      setError('Only the workspace owner can reveal a saved project secret.')
     } finally {
       setLoading(false)
     }
@@ -121,6 +122,7 @@ function ProjectIcon({ project }: { project: Project }) {
 }
 
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({
+  canViewSecrets,
   projects,
   source,
   deployments,
@@ -155,6 +157,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogStatus, setDepLogStatus] = useState('');
   const [depLogStage, setDepLogStage] = useState('');
   const [depLogConnection, setDepLogConnection] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'complete' | 'error'>('idle');
+  const [secretProject, setSecretProject] = useState<Project | null>(null);
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
@@ -398,6 +401,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         placement="bottomRight"
         menu={{
           items: [
+            ...(canViewSecrets ? [{ key: 'secrets', label: 'Secrets' }] : []),
             { key: 'optimized-redeploy', label: 'Redeploy (optimized)', icon: <RocketOutlined />, title: 'Redeploy using the optimized image path and automatic cleanup' },
             { key: 'start', label: 'Start', icon: <RocketOutlined /> },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
@@ -407,6 +411,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
           ],
           onClick: ({ key }) => {
+            if (key === 'secrets') setSecretProject(record);
             if (key === 'optimized-redeploy') onAction(record.id, 'optimized-redeploy');
             if (key === 'start' || key === 'restart') onAction(record.id, key);
             if (key === 'analytics') onOpenAnalytics(record);
@@ -978,6 +983,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         )}
       </Drawer>
 
+      {canViewSecrets && secretProject && <Drawer open title={`Secrets — ${secretProject.name}`} onClose={() => setSecretProject(null)}>
+        {Object.keys(secretProject.envVars ?? {}).length ? <>
+          <Text type="secondary">Revealed values hide after 30 seconds.</Text>
+          {Object.keys(secretProject.envVars ?? {}).sort().map(name =>
+            <ProjectSecret key={secretProject.id + ':' + name} name={name} projectId={secretProject.id} />)}
+        </> : <Empty description="No saved project secrets" />}
+      </Drawer>}
+
       <Drawer
         title={settingsProject ? `Project Settings — ${settingsProject.name}` : 'Project Settings'}
         open={Boolean(settingsProject)}
@@ -1051,11 +1064,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <EnvFileUpload onParsed={importSettingsEnv} />
             <Text type="secondary">Upload a local .env file to add or update project secrets. Values are read in your browser.</Text>
           </Space>
-          {!!settingsProject?.generatedSecrets?.length && <section>
-            <strong>Generated secrets</strong>
-            <div>Revealed values hide after 30 seconds.</div>
-            {settingsProject.generatedSecrets.map(name => <GeneratedSecret key={settingsProject.id + ':' + name} name={name} projectId={settingsProject.id} />)}
-          </section>}
           <Form.List name="envVars">
             {(fields, { add, remove }) => (
               <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>

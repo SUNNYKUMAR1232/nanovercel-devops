@@ -36,12 +36,8 @@ function ComposeAutomation({variables}: {variables: NonNullable<Preview['compose
   const required = variables.filter(v=>v.requirement === ':?').map(v=>v.name)
   const secrets = required.filter(name=>/(^|_)(PASSWORD|SECRET)$/i.test(name))
   const entries = Form.useWatch('envVars',form) ?? []
-  const generate = Form.useWatch('generateSecrets',form)
-  const missing = required.filter(name=>!(generate && secrets.includes(name)) && !entries.some((entry:{key?:string,value?:string})=>entry?.key?.trim()===name && entry.value))
+  const missing = required.filter(name=>!secrets.includes(name) && !entries.some((entry:{key?:string,value?:string})=>entry?.key?.trim()===name && entry.value))
   return <>
-    {!!secrets.length && <Form.Item name="generateSecrets" valuePropName="checked" initialValue={true} preserve={false}>
-      <Checkbox>Automatically generate missing secrets ({secrets.join(', ')})</Checkbox>
-    </Form.Item>}
     {!!missing.length && <Typography.Text type="warning">Required environment variables · {missing.join(', ')}</Typography.Text>}
   </>
 }

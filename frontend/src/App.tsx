@@ -556,7 +556,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         const app = apps[index] || values;
         return {
           ...(compose && {
-            generatedSecrets: createForm.getFieldValue('generateSecrets') ? createForm.getFieldValue('secretNames') : [],
+            generatedSecrets: createForm.getFieldValue('secretNames') ?? [],
             composeFile: createForm.getFieldValue('composeFile'),
             composePublicService: service,
             migrationServices: createForm.getFieldValue('migrationServices'),
@@ -806,6 +806,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             )}
             {activeKey === 'projects' && (
               <ProjectsPage
+                canViewSecrets={admin || role === 'owner'}
                 projects={activeProjects}
                 deployments={deployments}
                 loading={loading}
@@ -824,6 +825,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             )}
             {activeKey === 'history' && (
               <ProjectsPage
+                canViewSecrets={admin || role === 'owner'}
                 projects={projects}
                 deployments={deployments}
                 loading={loading}

@@ -1110,7 +1110,6 @@ func main() {
 					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 					return
 				}
-				candidate.keepGeneratedSecrets(envVars)
 				candidate.EnvVars = envVars
 			}
 			deployChanged := original.RepoURL != candidate.RepoURL ||
@@ -1281,7 +1280,6 @@ func main() {
 					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 					return
 				}
-				appState.Projects[i].keepGeneratedSecrets(envVars)
 				appState.Projects[i].EnvVars = envVars
 				cp := appState.Projects[i]
 				target = &cp
@@ -1315,7 +1313,7 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manualDeployRequired": true})
 	}))
-	mux.HandleFunc("/api/projects/secrets/reveal", requireAuth(revealGeneratedSecret))
+	mux.HandleFunc("/api/projects/secrets/reveal", requireAuth(revealProjectSecret))
 	mux.HandleFunc("/api/projects/secrets/rotate", requireAuth(handleProjectSecretRotation))
 
 	mux.HandleFunc("/api/projects/action", requireAuth(func(w http.ResponseWriter, r *http.Request) {

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 )
 
@@ -35,22 +34,11 @@ func generateMissingSecrets(p *Project) error {
 			p.EnvVars = map[string]string{}
 		}
 		p.EnvVars[name] = hex.EncodeToString(raw[:])
-		p.GeneratedSecrets = append(p.GeneratedSecrets, name)
 	}
 	return nil
 }
 
-func (p *Project) keepGeneratedSecrets(next map[string]string) {
-	var kept []string
-	for _, name := range p.GeneratedSecrets {
-		if next[name] != "" && next[name] == p.EnvVars[name] {
-			kept = append(kept, name)
-		}
-	}
-	p.GeneratedSecrets = kept
-}
-
-func revealGeneratedSecret(w http.ResponseWriter, r *http.Request) {
+func revealProjectSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	claims, ok := getRequestClaims(r)
 	if !ok || claims.Role != "owner" || claims.TenantID == "" {
@@ -67,15 +55,16 @@ func revealGeneratedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var value string
+	var found bool
 	mu.Lock()
 	for _, p := range appState.Projects {
-		if p.ID == body.ProjectID && p.DeletedAt == "" && claims.TenantID == p.TenantID && slices.Contains(p.GeneratedSecrets, body.Name) {
-			value = p.EnvVars[body.Name]
+		if p.ID == body.ProjectID && p.DeletedAt == "" && claims.TenantID == p.TenantID {
+			value, found = p.EnvVars[body.Name]
 			break
 		}
 	}
 	mu.Unlock()
-	if value == "" {
+	if !found {
 		w.WriteHeader(404)
 		return
 	}
