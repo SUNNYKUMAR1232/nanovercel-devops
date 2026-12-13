@@ -44,6 +44,8 @@ func (s *State) UnmarshalJSON(data []byte) error {
 				return fmt.Errorf("decrypt project secrets: %w", err)
 			}
 			project.EnvVars = plain
+			// The live map is authoritative. Never re-save stale ciphertext after deletion.
+			project.EncryptedEnvVars = nil
 		}
 	}
 	*s = State(decoded)

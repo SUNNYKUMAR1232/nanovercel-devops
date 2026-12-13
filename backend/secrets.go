@@ -10,8 +10,14 @@ import (
 	"strings"
 )
 
+// Initialized once before state loading. Keep the key out of child process environments.
+var localVaultKey []byte
+
 func secretVaultKey() ([]byte, error) {
 	value := strings.TrimSpace(os.Getenv("NANOVERCEL_SECRET_KEY"))
+	if value == "" && len(localVaultKey) == sha256.Size {
+		return localVaultKey, nil
+	}
 	if len(value) < 32 {
 		return nil, errors.New("NANOVERCEL_SECRET_KEY must contain at least 32 characters")
 	}

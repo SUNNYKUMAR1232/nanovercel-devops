@@ -4,6 +4,19 @@
 
 <p align="center"><strong>Deploy GitHub projects to your own Linux servers.</strong></p>
 <p align="center">Manage builds, domains, machine health and traffic from one self-hosted dashboard.</p>
+
+### Project encryption key
+
+On first startup NanoVercel creates a private 32-byte key beside the state file
+(`/var/lib/nanovercel/state.json.vault-key` by default, on the Compose state volume).
+Leave `NANOVERCEL_SECRET_KEY` blank for this behavior. Existing installations using
+an explicit key must keep that same value (at least 32 characters).
+This key is separate from the session signing secret.
+
+Before upgrading, back up state and securely store the matching key separately.
+Legacy project environment values are encrypted on startup. To restore or roll back,
+use the matching state and key together. State snapshots alone omit the generated key.
+If encrypted data cannot be opened, startup stops. Restore the original key before retrying.
 <p align="center"><a href="docs/default-installation.md">Default installation</a> | <a href="docs/docker.md">Docker setup</a> | <a href="docs/quickstart.md">Quickstart</a> · <a href="docs/README.md">Documentation</a> · <a href="docs/deploy.md">First deployment</a> · <a href="docs/assistant.md">AI assistant</a></p>
 
 ## From repository to running service
