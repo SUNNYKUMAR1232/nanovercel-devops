@@ -31,13 +31,15 @@ export function MachineReview({ plan, projects, close, report, troubleshoot }: {
     : plan.text.toLowerCase().split(/\s+/).includes(p.name.toLowerCase()))
   const [selected, setSelected] = useState<string>()
   const project = selected !== undefined ? available.find(p => p.id === selected) : matches.length === 1 ? matches[0] : undefined
-  const tenant = project?.tenantId || (fleet?.includeHost ? 'default' : undefined)
+  // Keep existing projects tenant-scoped, but let a new deployment choose
+  // from every machine returned by the fleet endpoint.
+  const tenant = project?.tenantId
   const machines = (fleet?.machines || []).filter(m => !deploy || !tenant || m.tenantId === tenant)
     .map(m => ({
       value: m.id, name: m.name, disabled: !deploy && (m.status !== 'connected' || !m.terminalConfigured),
       label: m.name + ' · ' + (m.publicIp || m.id) + ' · ' + (!deploy && !m.terminalConfigured ? 'Terminal unavailable' : m.status),
     }))
-  if (fleet?.includeHost && (!deploy || tenant === 'default')) machines.unshift({
+  if (fleet?.includeHost && (!deploy || !tenant || tenant === 'default')) machines.unshift({
     value: '__host__', name: 'control plane', disabled: !fleet.hostDeployable || (deploy && (project?.stack || stack).startsWith('docker')),
     label: fleet.hostDeployable ? 'Control plane · local' : 'Control plane · Agent required',
   })
