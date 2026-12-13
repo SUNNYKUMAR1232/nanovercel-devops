@@ -6,6 +6,8 @@ func TestAnalyzeCompose(t *testing.T) {
 	p := AnalyzeCompose([]byte(`services:
   db:
     image: postgres:16
+    volumes:
+      - db-data:/var/lib/postgresql/data
     environment:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
   web:

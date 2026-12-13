@@ -20,3 +20,13 @@ func TestEvaluateComposePreflightAcceptsConfiguredSecret(t *testing.T) {
 		t.Fatalf("expected ready result: %+v", result)
 	}
 }
+
+func TestEvaluateComposePreflightChecksStatefulVolume(t *testing.T) {
+	plan := AnalyzeCompose([]byte("services:\n  db:\n    image: postgres:16"))
+	result := EvaluateComposePreflight(plan, nil)
+	for _, check := range result.Checks {
+		if check.Name == "volume:db" && check.Status != "warning" {
+			t.Fatalf("expected volume warning: %+v", check)
+		}
+	}
+}

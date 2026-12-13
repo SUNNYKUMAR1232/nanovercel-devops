@@ -16,6 +16,7 @@ type ComposeService struct {
 	Name, Image, Type string
 	Public            bool
 	Migration         bool     `json:"migration,omitempty"`
+	Persistent        bool     `json:"persistent,omitempty"`
 	Ports, DependsOn  []string `json:"ports,omitempty"`
 }
 type ComposeVariable struct {
@@ -65,6 +66,9 @@ func AnalyzeCompose(data []byte) ComposePlan {
 		if strings.HasPrefix(line, "ports:") {
 			s.Public = true
 			inDependsOn = false
+		}
+		if strings.HasPrefix(line, "volumes:") {
+			s.Persistent = true
 		}
 		if strings.HasPrefix(line, "depends_on:") {
 			inDependsOn = true

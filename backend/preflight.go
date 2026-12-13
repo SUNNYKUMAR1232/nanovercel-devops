@@ -36,5 +36,14 @@ func EvaluateComposePreflight(plan ComposePlan, values map[string]string) Deploy
 	for _, warning := range plan.Warnings {
 		out.Checks = append(out.Checks, PreflightCheck{"security", "warning", warning})
 	}
+	for _, service := range plan.Services {
+		if service.Type == "postgresql" || service.Type == "mysql" || service.Type == "mongodb" {
+			status, message := "warning", "Stateful service has no declared persistent volume."
+			if service.Persistent {
+				status, message = "passed", "Stateful service has a declared volume."
+			}
+			out.Checks = append(out.Checks, PreflightCheck{"volume:" + service.Name, status, message})
+		}
+	}
 	return out
 }
