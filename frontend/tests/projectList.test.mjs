@@ -18,3 +18,11 @@ test('live requires a running or static service and a successful response or red
   }
   assert.equal(serviceHealth({}), 'other')
 })
+
+test('project table search matches name or URL and keeps deleted rows hidden', () => {
+  const app = { id: 'app', name: 'Stagepass', publicUrl: 'https://events.example' }
+  const rows = [app, { ...app, id: 'old', deletedAt: '2026-01-01' }]
+  assert.deepEqual(projectList(rows, ' STAGE '), [app])
+  assert.deepEqual(projectList(rows, 'events.example'), [app])
+  assert.deepEqual(projectList(rows, 'missing'), [])
+})

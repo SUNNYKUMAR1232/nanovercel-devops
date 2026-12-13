@@ -12,8 +12,14 @@ export const controlPlane: Project = {
   port: 9090,
 };
 
-export function projectList(projects: Project[]) {
-  return [controlPlane, ...projects.filter(p => !p.deletedAt && p.id !== controlPlane.id)]
+export function projectList(projects: Project[], search = '') {
+  const rows = [controlPlane, ...projects.filter(p => !p.deletedAt && p.id !== controlPlane.id)]
+  const query = search.trim().toLowerCase()
+  if (!query) return rows
+  return rows.filter(p =>
+    p.name.toLowerCase().includes(query) ||
+    (p.publicUrl || p.host || '').toLowerCase().includes(query)
+  )
 }
 
 export function serviceHealth(project: Project) {
