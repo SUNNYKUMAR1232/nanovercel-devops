@@ -951,6 +951,9 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save job lease"})
 			return
 		}
+		if dep.MachineAction == "remove" {
+			ensureRemovalStream(*dep)
+		}
 		job := MachineDeploymentJob{
 			InspectRepository: dep.MachineAction == "" && automaticBuild(*project),
 			DeploymentID:      dep.ID, Action: dep.MachineAction,

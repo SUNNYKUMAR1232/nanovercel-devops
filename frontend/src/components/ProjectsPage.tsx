@@ -58,6 +58,14 @@ const defaultSteps = [
   { stage: 'done', title: 'Complete', description: 'Ready to serve', icon: <CheckCircleOutlined /> },
 ];
 
+const purgeSteps = [
+  { ...defaultSteps[0], stage: 'queued', title: 'Queued', description: 'Wait for machine' },
+  { ...defaultSteps[3], title: 'Runtime', description: 'Remove services' },
+  { ...defaultSteps[2], title: 'Files', description: 'Remove project files' },
+  { ...defaultSteps[4], title: 'Proxy', description: 'Sync routes' },
+  { ...defaultSteps[5], description: 'Cleanup finished' },
+];
+
 const composeSteps = [
   defaultSteps[0],
   { ...defaultSteps[1], stage: 'validate', title: 'Validate', description: 'Check configuration' },
@@ -307,6 +315,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         if (generation !== logGenerationRef.current || logStreamRef.current !== source) return;
         source.close();
         logStreamRef.current = null;
+        if (statusPollRef.current !== null) window.clearInterval(statusPollRef.current);
+        statusPollRef.current = null;
         setDepLogConnection('polling');
         let logRefreshInFlight = false;
         let failedSnapshots = 0;
@@ -316,10 +326,18 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           try {
             const logRes = await fetch(`/api/deployments/log?id=${encodeURIComponent(dep.id)}`);
             const logData = await logRes.json().catch(() => ({}));
+            if (generation !== logGenerationRef.current) return;
+            if (logRes.status === 404 && dep.trigger === 'project-purge') {
+              if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
+              recoveryPollRef.current = null;
+              setDepLogStatus('unknown');
+              setDepLogConnection('error');
+              setDepLogText((current) => current + '\nCleanup record unavailable. Refresh Projects to check whether deletion finished.');
+              return;
+            }
             if (!logRes.ok || !logData.deployment) {
               throw new Error(logData.error || 'Unable to reconnect to deployment logs');
             }
-            if (generation !== logGenerationRef.current) return;
             const latest = logData.deployment as DeploymentRecord & { log?: string };
             setSelectedDeployment(latest);
             setDepLogStatus(latest.status);
@@ -745,7 +763,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const historyEmptyDescription = debouncedHistorySearch
     ? 'No deployments match your search'
     : 'No deployments recorded yet';
-  const deploymentSteps = projectMap.get(selectedDeployment?.projectId ?? '')?.stack === 'compose' ? composeSteps : defaultSteps;
+  const deploymentSteps = selectedDeployment?.trigger === 'project-purge'
+    ? purgeSteps
+    : projectMap.get(selectedDeployment?.projectId ?? '')?.stack === 'compose' ? composeSteps : defaultSteps;
   const activeStepIndex = isSuccessfulDeployment(depLogStatus)
     ? deploymentSteps.length - 1
     : Math.max(0, deploymentSteps.findIndex((step) => step.stage === depLogStage));

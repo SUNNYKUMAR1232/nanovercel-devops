@@ -11,6 +11,31 @@ class ComposeSafetyTest(unittest.TestCase):
         with patch.dict(os.environ, NANOVERCEL_AGENT_TOKEN="dummy", NANOVERCEL_AGENT_SERVER="https://example.invalid"):
             return runpy.run_path(str(Path(__file__).with_name("machine-agent-worker.py")))
 
+    def test_purge_targets_compose_and_skips_missing_unit(self):
+        remove = self.load()["remove_project"]
+        cid = "a" * 64
+        docker = Mock(side_effect=["", cid, ""])
+        report = Mock()
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+                remove.__globals__, APP_ROOT=root, SYSTEMD_UNIT_ROOT=root,
+                docker_cli=docker, report=report, sync_machine_config=Mock()), \
+                patch("shutil.which", return_value="docker"), patch("subprocess.run") as run:
+            remove({"id": "app", "stack": "compose"}, "job")
+            self.assertEqual(docker.call_args_list[1].args[-1], "label=com.docker.compose.project=nv-app")
+            docker.assert_called_with("rm", "-f", cid, timeout=90)
+            run.assert_not_called()
+            self.assertEqual(report.call_args.kwargs["status"], "ready")
+
+    def test_purge_rejects_invalid_inventory_before_deleting_files(self):
+        remove = self.load()["remove_project"]
+        docker = Mock(side_effect=["", "--all"])
+        with patch.dict(remove.__globals__, docker_cli=docker, report=Mock()), \
+                patch("shutil.which", return_value="docker"), patch("shutil.rmtree") as delete:
+            with self.assertRaisesRegex(RuntimeError, "inventory"):
+                remove({"id": "app", "stack": "compose"}, "job")
+            delete.assert_not_called()
+            self.assertEqual(docker.call_count, 2)
+
     def test_controls_skip_migrations_and_one_offs(self):
         control = self.load()["compose_control"]
         rows = "a" * 64 + " web False\n" + "b" * 64 + " migrate False\n" + "c" * 64 + " web True"
