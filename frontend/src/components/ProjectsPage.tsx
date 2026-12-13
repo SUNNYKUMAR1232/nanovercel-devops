@@ -25,7 +25,6 @@ import {
   CheckCircleOutlined,
 } from '@ant-design/icons';
 import type { DeploymentRecord, Project } from '../types';
-import { gsap } from 'gsap';
 
 const { Text } = Typography;
 
@@ -108,7 +107,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogConnection, setDepLogConnection] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'complete' | 'error'>('idle');
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  const projectHeroRef = useRef<HTMLElement | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsForm] = Form.useForm();
   const dockerMode = Form.useWatch('deploymentMode', settingsForm) === 'docker';
@@ -119,24 +117,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logGenerationRef = useRef(0);
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
-  const [health, setHealth] = useState<'all' | ReturnType<typeof serviceHealth>>('all');
-  useEffect(() => {
-    const hero = projectHeroRef.current;
-    if (!hero || mode !== 'projects') return;
-    const media = gsap.matchMedia();
-    media.add('(prefers-reduced-motion: no-preference)', () => {
-      gsap.from(hero.children, { y: 8, opacity: 0, duration: 0.28, stagger: 0.05, clearProps: 'opacity,transform' });
-    });
-    return () => media.revert();
-  }, [mode]);
-
-  const services = projectList(projects);
-  const filters = [
-    ['all', 'All services'], ['live', 'Live'], ['error', 'Needs attention'], ['other', 'Other'],
-  ] as const;
-  const matchesHealth = (project: Project, key: typeof health) =>
-    key === 'all' || serviceHealth(project) === key;
-  const filtered = services.filter(p => matchesHealth(p, health)).filter(
+  const filtered = projectList(projects).filter(
     (p) =>
       p.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
       (p.publicUrl || p.host || '').toLowerCase().includes(debouncedSearch.toLowerCase())
@@ -669,32 +650,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   }[depLogConnection];
 
   const noMatches = (
-    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No services match your filters">
-      <Button onClick={() => { setSearchText(''); setHealth('all'); }}>Clear filters</Button>
+    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No projects match your search">
+      <Button onClick={() => setSearchText('')}>Clear search</Button>
     </Empty>
   );
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      {mode === 'projects' && (
-        <section ref={projectHeroRef} className="nv-service-overview" aria-label="Project command center">
-          <div className="nv-service-toolbar">
-            <h2>Project command center</h2>
-            <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>New Project</Button>
-          </div>
-          <div className="nv-service-filters" role="group" aria-label="Filter by service health">
-            {filters.map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={health === key} onClick={() => setHealth(key)}>
-                <span>{label}</span>
-                <strong>{loading ? '...' : services.filter(p => matchesHealth(p, key)).length}</strong>
-              </button>
-            ))}
-          </div>
-          <Input allowClear prefix={<SearchOutlined />} aria-label="Search services"
-            placeholder="Search by name or URL" value={searchText} onChange={e => setSearchText(e.target.value)} />
-        </section>
-      )}
-      {active.length > 0 && (
+      {mode === 'history' && active.length > 0 && (
         <Card size="small" title="Deployment activity" extra={
           <Space size={4}>
             <Tag color="processing">{active.length - queued} running</Tag>
@@ -720,6 +683,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         </Card>
       )}
       {mode === 'projects' && <Card>
+        <div className="nv-project-list-tools">
+          <Input allowClear prefix={<SearchOutlined />} aria-label="Search projects"
+            placeholder="Search by name or URL" value={searchText} onChange={e => setSearchText(e.target.value)} />
+          <Button type="primary" icon={<PlusOutlined />} onClick={onOpenCreate}>New Project</Button>
+        </div>
         <div className="nv-responsive-record-list">
           {loading ? (
             <PageLoader size="panel" label="Loading records" />
