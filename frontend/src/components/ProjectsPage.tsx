@@ -15,7 +15,6 @@ import {
   EllipsisOutlined,
   SearchOutlined,
   LinkOutlined,
-  HistoryOutlined,
   RollbackOutlined,
   SettingOutlined,
   MinusCircleOutlined,
@@ -98,7 +97,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     const t = setTimeout(() => setDebouncedHistorySearch(historySearch), 250);
     return () => clearTimeout(t);
   }, [historySearch]);
-  const [historyProject, setHistoryProject] = useState<Project | null>(null);
   const [depLogOpen, setDepLogOpen] = useState(false);
   const [depLogLoading, setDepLogLoading] = useState(false);
   const [depLogText, setDepLogText] = useState('');
@@ -308,9 +306,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     if (record.id === '__control_plane__') {
       return (
         <Space className="nv-responsive-record-actions" wrap>
-          <Button size="small" icon={<HistoryOutlined />} onClick={() => setHistoryProject(record)}>
-            History
-          </Button>
           <Button size="small" icon={<FileTextOutlined />} onClick={() => onOpenLogs(record)}>
             Logs
           </Button>
@@ -334,13 +329,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         placement="bottomRight"
         menu={{
           items: [
-            { key: 'history', label: 'History', icon: <HistoryOutlined /> },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
             { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
           ],
           onClick: ({ key }) => {
-            if (key === 'history') setHistoryProject(record);
             if (key === 'restart') onAction(record.id, 'restart');
             if (key === 'analytics') onOpenAnalytics(record);
             if (key === 'logs') onOpenLogs(record);
@@ -616,9 +609,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     },
   ];
 
-  const historyRows = historyProject
-    ? deployments.filter((d) => d.projectId === historyProject.id)
-    : [];
   const active = deployments.filter(d => projectMap.has(d.projectId) && isActiveDeployment(d.status))
     .sort((a, b) => Number(a.status === 'queued') - Number(b.status === 'queued'));
   const queued = active.filter(d => d.status === 'queued').length;
@@ -828,21 +818,6 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           locale={{ emptyText: <Empty description={historyEmptyDescription} /> }}
         />
       </Card>}
-
-      <Drawer
-        title={historyProject ? `Rollback History — ${historyProject.name}` : 'Rollback History'}
-        open={Boolean(historyProject)}
-        onClose={() => setHistoryProject(null)}
-        width="min(680px, 100vw)"
-      >
-        <Table
-          rowKey="id"
-          dataSource={historyRows}
-          columns={renderDeployColumns(false)}
-          pagination={false}
-          locale={{ emptyText: <Empty description="No deployments for this project yet" /> }}
-        />
-      </Drawer>
 
       <Drawer
         title={depLogTitle}
