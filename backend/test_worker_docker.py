@@ -1,5 +1,6 @@
 import os
 import runpy
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -53,6 +54,21 @@ class DockerTests(unittest.TestCase):
         data = self.agent["docker_inventory"]()
         self.assertEqual(data["containers"][0]["usage"], "2% CPU")
         self.assertEqual(data["containers"][0]["stack"], "group")
+
+    def test_env_detection_imports_values_and_reads_example_keys(self):
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root)
+            (work / ".env").write_text("DATABASE_URL=postgres://db\nEMPTY=\n", encoding="utf-8")
+            (work / ".env.example").write_text("DATABASE_URL=\nJWT_SECRET=change-me\n", encoding="utf-8")
+            self.assertEqual(self.agent["load_repository_env"](root), {"DATABASE_URL": "postgres://db"})
+            self.assertEqual(self.agent["load_repository_env_example"](root), ["DATABASE_URL", "JWT_SECRET"])
+
+    def test_env_example_is_generated_without_values(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertTrue(self.agent["ensure_env_example"](root, {"JWT_SECRET": "secret", "PORT": "3000"}))
+            content = (Path(root) / ".env.example").read_text(encoding="utf-8")
+            self.assertIn("JWT_SECRET=", content)
+            self.assertNotIn("JWT_SECRET=secret", content)
 
     @patch("os.path.isfile", return_value=True)
     @patch("subprocess.run")
