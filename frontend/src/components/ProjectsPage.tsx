@@ -6,7 +6,7 @@ import { controlPlane, historyJobControls, latestDeployments, projectIconUrls, p
 import { deploymentModeForStack } from '../deploymentMode';
 import { gsap } from 'gsap';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Card, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Dropdown } from 'antd';
+import { Card, Tag, Button, Space, Input, InputNumber, Select, Empty, Popconfirm, Typography, Drawer, Form, Switch, Dropdown, Alert } from 'antd';
 import {
   PlusOutlined,
   RocketOutlined,
@@ -29,6 +29,8 @@ import {
   KeyOutlined,
   PlayCircleOutlined,
   ThunderboltOutlined,
+  EyeOutlined,
+  EyeInvisibleOutlined,
 } from '@ant-design/icons';
 import type { DeploymentRecord, Project } from '../types';
 
@@ -116,13 +118,32 @@ function ProjectSecret({ projectId, name }: { projectId: string, name: string })
       setLoading(false)
     }
   }
-  return <div style={{ marginBlock: 10 }}>
-    <Space wrap><strong>{name}</strong>
-      <Button size="small" loading={loading} onClick={reveal}>{value ? 'Hide' : 'Reveal'}</Button>
-    </Space>
-    <div style={{overflowWrap:'anywhere'}}>{value ? <Typography.Text code copyable>{value}</Typography.Text> : '••••••••••••'}</div>
-    {error && <Typography.Text type="warning">{error}</Typography.Text>}
-  </div>
+  return (
+    <Card size="small" style={{ marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+        <Space size={6}>
+          <KeyOutlined style={{ opacity: 0.65 }} />
+          <Typography.Text strong code>{name}</Typography.Text>
+        </Space>
+        <Button
+          size="small"
+          type={value ? 'default' : 'primary'}
+          ghost={!value}
+          icon={value ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+          loading={loading}
+          onClick={reveal}
+        >
+          {value ? 'Hide' : 'Reveal'}
+        </Button>
+      </div>
+      <div style={{ overflowWrap: 'anywhere' }}>
+        {value
+          ? <Typography.Text code copyable>{value}</Typography.Text>
+          : <Typography.Text type="secondary" code>••••••••••••</Typography.Text>}
+      </div>
+      {error && <Typography.Text type="warning" style={{ display: 'block', marginTop: 6 }}>{error}</Typography.Text>}
+    </Card>
+  );
 }
 
 function ProjectIcon({ project }: { project: Project }) {
@@ -876,9 +897,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         )}
       </Drawer>
 
-      {canViewSecrets && secretProject && <Drawer open title={`Secrets — ${secretProject.name}`} onClose={() => setSecretProject(null)}>
+      {canViewSecrets && secretProject && <Drawer open title={<Space><KeyOutlined /><span>Secrets — {secretProject.name}</span></Space>} onClose={() => setSecretProject(null)}>
         {Object.keys(secretProject.envVars ?? {}).length ? <>
-          <Text type="secondary">Revealed values hide after 30 seconds.</Text>
+          <Alert
+            type="info"
+            showIcon
+            message="Revealed values automatically hide after 30 seconds."
+            style={{ marginBottom: 16 }}
+          />
           {Object.keys(secretProject.envVars ?? {}).sort().map(name =>
             <ProjectSecret key={secretProject.id + ':' + name} name={name} projectId={secretProject.id} />)}
         </> : <Empty description="No saved project secrets" />}
