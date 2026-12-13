@@ -106,6 +106,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogStage, setDepLogStage] = useState('');
   const [depLogConnection, setDepLogConnection] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'complete' | 'error'>('idle');
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsForm] = Form.useForm();
   const dockerMode = Form.useWatch('deploymentMode', settingsForm) === 'docker';
@@ -123,6 +124,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   );
 
   const projectMap = new Map(projects.map((p) => [p.id, p]));
+
+  const latestChange = selectedProject
+    ? deployments
+      .filter((deployment) => deployment.projectId === selectedProject.id)
+      .sort((a, b) => Date.parse(b.startedAt || '') - Date.parse(a.startedAt || ''))[0]
+    : undefined;
+
+  const openProjectChange = (project: Project) => setSelectedProject(project);
 
   const stopDeploymentLog = () => {
     logGenerationRef.current += 1;
@@ -500,7 +509,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       key: 'name',
       render: (name: string, r: Project) => (
         <Space direction="vertical" size={0}>
-          <Text strong>{name}</Text>
+          <Button type="link" className="nv-project-name-link" onClick={() => openProjectChange(r)}>{name}</Button>
           <Text type="secondary">Target: {machineName(r)} / {r.stack?.startsWith('docker') ? 'Docker' : 'VM'}</Text>
           <Text type="secondary" style={{ fontSize: 12 }}>
             {r.stack || 'node'} · :{r.port || '--'} {r.lastCommit ? `· ${r.lastCommit}` : ''}
@@ -691,7 +700,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
               <article className="nv-responsive-record" key={project.id}>
                 <div className="nv-responsive-record-heading">
                   <div className="nv-responsive-record-copy">
-                    <Text strong className="nv-responsive-record-title">{project.name}</Text>
+                    <Button type="link" className="nv-responsive-record-title nv-project-name-link" onClick={() => openProjectChange(project)}>{project.name}</Button>
                     <Text type="secondary">
                       {project.stack || 'node'} · :{project.port || '--'}
                       {project.lastCommit ? ` · ${project.lastCommit}` : ''}
@@ -818,6 +827,42 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           locale={{ emptyText: <Empty description={historyEmptyDescription} /> }}
         />
       </Card>}
+
+      <Drawer
+        title={selectedProject ? `Latest change — ${selectedProject.name}` : 'Latest change'}
+        open={Boolean(selectedProject)}
+        onClose={() => setSelectedProject(null)}
+        width="min(480px, 100vw)"
+      >
+        {selectedProject && <div className="nv-project-change-panel">
+          <div className="nv-project-change-hero">
+            <div className="nv-project-change-mark"><BranchesOutlined /></div>
+            <div><Text type="secondary">LATEST CHANGE ON</Text><strong>{selectedProject.branch || 'main'}</strong></div>
+            {renderProjectStatus(selectedProject)}
+          </div>
+          <div className="nv-project-change-source">
+            <Text type="secondary">Repository</Text>
+            <Text ellipsis={{ tooltip: selectedProject.repoUrl }}>{selectedProject.repoUrl || 'Repository unavailable'}</Text>
+          </div>
+          {latestChange ? <>
+            <div className="nv-project-change-commit">
+              <Text type="secondary">Deployed commit</Text>
+              <code>{latestChange.commit || selectedProject.lastCommit || 'No commit recorded'}</code>
+            </div>
+            <div className="nv-project-change-grid">
+              <div><Text type="secondary">Status</Text><Tag color={deployStatusColor(latestChange.status)}>{latestChange.status}</Tag></div>
+              <div><Text type="secondary">Changed</Text><strong>{latestChange.startedAt ? new Date(latestChange.startedAt).toLocaleString() : '—'}</strong></div>
+              <div><Text type="secondary">Trigger</Text><strong>{latestChange.trigger || 'manual'}</strong></div>
+              <div><Text type="secondary">Machine</Text><strong>{machineName({ ...selectedProject, machineId: latestChange.machineId || selectedProject.machineId })}</strong></div>
+            </div>
+            {latestChange.summary && <div className="nv-project-change-summary"><Text type="secondary">Change summary</Text><p>{latestChange.summary}</p></div>}
+            <Space wrap>
+              <Button icon={<FileTextOutlined />} onClick={() => openDeployLog(latestChange)}>Open deployment log</Button>
+              {selectedProject.publicUrl && <Button type="primary" icon={<LinkOutlined />} href={selectedProject.publicUrl} target="_blank">Open live site</Button>}
+            </Space>
+          </> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deployment change recorded yet" />}
+        </div>}
+      </Drawer>
 
       <Drawer
         title={depLogTitle}

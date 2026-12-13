@@ -160,6 +160,37 @@ body {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+.nv-project-name-link {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 0;
+  height: auto;
+  justify-content: flex-start;
+  font-weight: 650;
+  text-align: left;
+  white-space: normal;
+}
+.nv-project-name-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.nv-project-change-panel { display: grid; gap: 18px; }
+.nv-project-change-hero { display: flex; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--nv-glass-border); border-radius: 14px; background: linear-gradient(135deg, rgba(99,102,241,.14), rgba(59,130,246,.05)); }
+.nv-project-change-hero > div:nth-child(2) { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.nv-project-change-hero strong { font-size: 18px; overflow-wrap: anywhere; }
+.nv-project-change-mark { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 12px; color: #a5b4fc; background: rgba(99,102,241,.18); font-size: 20px; }
+.nv-project-change-source, .nv-project-change-commit, .nv-project-change-summary { display: grid; gap: 5px; min-width: 0; }
+.nv-project-change-source .ant-typography:not(.ant-typography-secondary) { overflow-wrap: anywhere; }
+.nv-project-change-commit code { padding: 10px 12px; overflow-wrap: anywhere; border: 1px solid var(--nv-glass-border); border-radius: 9px; color: #93c5fd; background: rgba(15,23,42,.55); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.nv-project-change-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.nv-project-change-grid > div { display: grid; gap: 5px; min-width: 0; padding: 11px 12px; border: 1px solid var(--nv-glass-border); border-radius: 10px; }
+.nv-project-change-grid strong { overflow-wrap: anywhere; font-size: 13px; }
+.nv-project-change-summary p { margin: 0; padding: 11px 12px; border-left: 3px solid #6366f1; border-radius: 0 9px 9px 0; background: rgba(99,102,241,.08); overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .nv-project-change-panel { gap: 14px; }
+  .nv-project-change-hero { align-items: flex-start; flex-wrap: wrap; }
+  .nv-project-change-hero > .ant-tag { margin-left: 54px; }
+  .nv-project-change-grid { grid-template-columns: 1fr; }
+  .nv-project-change-panel .ant-space { width: 100%; }
+  .nv-project-change-panel .ant-space-item, .nv-project-change-panel .ant-btn { width: 100%; }
+}
 
 .nv-responsive-record-meta {
   margin-top: 8px;
