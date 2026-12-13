@@ -23,19 +23,20 @@ type ComposeService struct {
 	DependsOn  []string `json:"dependsOn,omitempty"`
 }
 type ComposeVariable struct {
-	Name        string `json:"name"`
-	Default     string `json:"-"`
-	Requirement string `json:"requirement"`
-	HasDefault  bool   `json:"hasDefault"`
+	Name         string `json:"name"`
+	AutoGenerate bool   `json:"autoGenerate,omitempty"`
+	Default      string `json:"-"`
+	Requirement  string `json:"requirement"`
+	HasDefault   bool   `json:"hasDefault"`
 }
 
-var composeVarRE = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|:\?)([^}]*))?\}`)
+var composeVarRE = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|:\?|-|\?)([^}]*))?\}`)
 
 // AnalyzeCompose performs conservative line-based inspection. It never executes Compose
 // or trusts repository-provided commands, making it suitable for pre-deployment review.
 func AnalyzeCompose(data []byte) ComposePlan {
 	var plan ComposePlan
-	seen := map[string]bool{}
+	variables := map[string]ComposeVariable{}
 	current := -1
 	inside := false
 	ports := false
@@ -44,6 +45,23 @@ func AnalyzeCompose(data []byte) ComposePlan {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
+		}
+		for _, m := range composeVarRE.FindAllStringSubmatch(strings.ReplaceAll(line, "$$", ""), -1) {
+			name, op := m[1], m[2]
+			prev, exists := variables[name]
+			// A required use anywhere takes precedence over defaults and bare references.
+			if exists && (prev.Requirement == ":?" || op == "" || (prev.HasDefault && (op == "-" || op == ":-"))) {
+				continue
+			}
+			v := ComposeVariable{Name: name, Requirement: op}
+			switch op {
+			case "?", ":?":
+				v.Requirement = ":?"
+				v.AutoGenerate = canGenerateSecret(name)
+			case "-", ":-":
+				v.HasDefault, v.Default = true, m[3]
+			}
+			variables[name] = v
 		}
 		if raw == line {
 			inside = strings.HasPrefix(line, "services:")
@@ -107,17 +125,6 @@ func AnalyzeCompose(data []byte) ComposePlan {
 		if line != "" && !strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "condition:") {
 			inDependsOn = false
 		}
-		for _, m := range composeVarRE.FindAllStringSubmatch(line, -1) {
-			if !seen[m[1]] {
-				v := ComposeVariable{Name: m[1], Requirement: m[2]}
-				if m[2] == ":-" {
-					v.Default = m[3]
-					v.HasDefault = true
-				}
-				plan.Variables = append(plan.Variables, v)
-				seen[m[1]] = true
-			}
-		}
 		if strings.Contains(line, "privileged: true") || strings.Contains(line, "network_mode: host") || strings.Contains(line, "/var/run/docker.sock") {
 			plan.Warnings = append(plan.Warnings, "Service "+s.Name+" requests elevated host access")
 		}
@@ -125,6 +132,9 @@ func AnalyzeCompose(data []byte) ComposePlan {
 	sort.Slice(plan.Services, func(i, j int) bool { return plan.Services[i].Name < plan.Services[j].Name })
 	for i := range plan.Services {
 		sort.Strings(plan.Services[i].DependsOn)
+	}
+	for _, v := range variables {
+		plan.Variables = append(plan.Variables, v)
 	}
 	sort.Slice(plan.Variables, func(i, j int) bool { return plan.Variables[i].Name < plan.Variables[j].Name })
 	return plan

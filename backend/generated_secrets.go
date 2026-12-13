@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+func canGenerateSecret(name string) bool {
+	upper := strings.ToUpper(name)
+	return upper == "METRICS_TOKEN" || upper == "PASSWORD" || upper == "SECRET" ||
+		strings.HasSuffix(upper, "_PASSWORD") || strings.HasSuffix(upper, "_SECRET")
+}
+
 func generateMissingSecrets(p *Project) error {
 	requested := p.GeneratedSecrets
 	p.GeneratedSecrets = nil
@@ -16,8 +22,7 @@ func generateMissingSecrets(p *Project) error {
 		return errors.New("Too many generated secrets")
 	}
 	for _, name := range requested {
-		upper := strings.ToUpper(name)
-		if !validEnvironmentVariableKey(name) || !(upper == "PASSWORD" || upper == "SECRET" || strings.HasSuffix(upper, "_PASSWORD") || strings.HasSuffix(upper, "_SECRET")) {
+		if !validEnvironmentVariableKey(name) || !canGenerateSecret(name) {
 			return errors.New("Invalid generated secret name")
 		}
 		if p.EnvVars[name] != "" {
