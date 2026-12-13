@@ -201,6 +201,24 @@ def compose_file_for(app_dir, configured=None):
     return candidate
 
 
+def deploy_compose(project, deployment_id, app_dir, commit):
+    config = compose_file_for(app_dir, project.get("composeFile"))
+    stack = compose_project_name(project.get("id"))
+    report(deployment_id, "validate", "Validating Compose configuration.\n", commit=commit)
+    docker_cli("compose", "-p", stack, "-f", str(config), "config", "--quiet", timeout=60,
+               deployment_id=deployment_id, report_stage="validate")
+    for service in project.get("migrationServices") or []:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", str(service)):
+            raise ValueError("invalid migration service name")
+        report(deployment_id, "migrate", "Running migration service {}.\n".format(service), commit=commit)
+        docker_cli("compose", "-p", stack, "-f", str(config), "run", "--rm", str(service), timeout=900,
+                   deployment_id=deployment_id, report_stage="migrate")
+    report(deployment_id, "start", "Starting Compose services.\n", commit=commit)
+    docker_cli("compose", "-p", stack, "-f", str(config), "up", "-d", "--wait", timeout=900,
+               deployment_id=deployment_id, report_stage="start")
+    return stack
+
+
 def approved_stacks():
     result = []
     for config in STACK_ROOT.glob("*/compose.yaml"):
@@ -1348,6 +1366,9 @@ def run_job(job):
             stack = project.get("stack") or "node"
             with package_lock:
                 ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
+        if stack == "compose":
+            deploy_compose(project, deployment_id, os.path.realpath(app_dir), commit)
+            return
         root_dir = safe_relative_path(project.get("rootDir"), ".")
         work_dir = os.path.realpath(os.path.join(app_dir, root_dir))
         if not work_dir.startswith(os.path.realpath(app_dir) + os.sep) and work_dir != os.path.realpath(app_dir):
