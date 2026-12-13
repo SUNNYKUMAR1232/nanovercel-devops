@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Card, Empty, Form, InputNumber, message, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import { Button, Card, Drawer, Empty, Form, InputNumber, message, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from 'antd';
 import { CheckCircleOutlined, CloudDownloadOutlined, CloudServerOutlined, DeleteOutlined, HistoryOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
 import type { MachineRecord, Project } from '../types';
 import './backupManager.css';
@@ -62,11 +62,20 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
   const queuedJobs = jobs.filter((job) => job.status === 'queued' || job.status === 'running').length;
   const latestJob = jobs[0];
   const protectedProjects = useMemo(() => new Set(schedules.map((schedule) => schedule.projectId)).size, [schedules]);
+  const openPolicy = (projectId?: string) => {
+    form.resetFields();
+    form.setFieldsValue({ frequency: 'daily', hour: 2, retention: 14, enabled: true, runNow: false });
+    if (projectId) {
+      const project = projects.find((item) => item.id === projectId);
+      form.setFieldsValue({ projectId, machineId: project?.machineId || (includeHost ? '__host__' : undefined) });
+    }
+    setShowPolicy(true);
+  };
 
   return <div className="nv-backup-page">
     <section className="nv-backup-hero">
       <div><div className="nv-backup-eyebrow"><CloudDownloadOutlined /> DATA PROTECTION</div><Title level={2}>Project backups</Title><Text>Protect each deployed app on the machine where it runs.</Text></div>
-      <Space wrap><Button icon={<ReloadOutlined />} onClick={() => void refresh()} loading={loading}>Refresh</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setShowPolicy(true)}>New policy</Button></Space>
+      <Space wrap><Button icon={<ReloadOutlined />} onClick={() => void refresh()} loading={loading}>Refresh</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => openPolicy()}>New policy</Button></Space>
     </section>
     <div className="nv-backup-stat-grid">
       <Card className="nv-backup-stat"><Text>Protected projects</Text><strong>{protectedProjects}</strong><small>of {projects.length} deployed</small></Card>
@@ -75,14 +84,17 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
       <Card className="nv-backup-stat"><Text>Queue</Text><strong>{queuedJobs}</strong><small>{queuedJobs ? 'waiting for a machine' : 'all machines caught up'}</small></Card>
     </div>
     <div className="nv-backup-layout">
-      <Card className="nv-backup-panel nv-backup-policies" title={<span><CloudServerOutlined /> Protection policies</span>} extra={<Tag color={schedules.length ? 'blue' : 'default'}>{schedules.length} configured</Tag>}>
-        {schedules.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No projects are protected yet"><Button type="primary" icon={<PlusOutlined />} onClick={() => setShowPolicy(true)}>Create first policy</Button></Empty> : <div className="nv-backup-policy-list">
-          {schedules.map((schedule) => <article className="nv-backup-policy" key={schedule.id}>
-            <div className="nv-backup-policy-icon"><CloudDownloadOutlined /></div><div className="nv-backup-policy-main">
-              <div className="nv-backup-policy-title"><strong>{projectName(schedule.projectId)}</strong><Tag color={schedule.enabled ? 'green' : 'default'}>{schedule.enabled ? 'Protected' : 'Paused'}</Tag></div>
-              <div className="nv-backup-policy-meta"><span><CloudServerOutlined /> {machineName(schedule.machineId)}</span><span><HistoryOutlined /> {frequencyLabel(schedule.frequency)} at {String(schedule.hour).padStart(2, '0')}:00 UTC</span><span>Keep {schedule.retention} versions</span></div><Text type="secondary">Next backup {formatDate(schedule.nextRun)}</Text>
-            </div><Popconfirm title="Remove this backup policy?" description="Future backups will stop, but existing archives remain on the machine." onConfirm={() => void remove(schedule.id)}><Button type="text" danger icon={<DeleteOutlined />} aria-label={`Remove backup policy for ${projectName(schedule.projectId)}`} /></Popconfirm>
-          </article>)}
+      <Card className="nv-backup-panel nv-backup-policies" title={<span><CloudServerOutlined /> Project protection</span>} extra={<Tag color={schedules.length ? 'blue' : 'default'}>{protectedProjects}/{projects.length} protected</Tag>}>
+        {projects.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deployed projects yet" /> : <div className="nv-backup-project-grid">
+          {projects.map((project) => {
+            const policy = schedules.find((schedule) => schedule.projectId === project.id);
+            return <article className={`nv-backup-project-card ${policy ? 'is-protected' : 'is-unprotected'}`} key={project.id}>
+              <div className="nv-backup-project-card-top"><div className="nv-backup-project-mark"><CloudDownloadOutlined /></div><Tag color={policy?.enabled ? 'green' : policy ? 'orange' : 'default'}>{policy?.enabled ? 'Protected' : policy ? 'Paused' : 'Needs policy'}</Tag></div>
+              <strong className="nv-backup-project-name">{project.name}</strong>
+              <Text type="secondary"><CloudServerOutlined /> {machineName(policy?.machineId || project.machineId || (includeHost ? '__host__' : ''))}</Text>
+              {policy ? <><div className="nv-backup-project-plan"><HistoryOutlined /> {frequencyLabel(policy.frequency)} · {String(policy.hour).padStart(2, '0')}:00 UTC</div><Text type="secondary">Next run {formatDate(policy.nextRun)}</Text><div className="nv-backup-project-actions"><Popconfirm title="Remove this backup policy?" description="Existing archives remain on the machine." onConfirm={() => void remove(policy.id)}><Button size="small" danger type="text" icon={<DeleteOutlined />}>Remove</Button></Popconfirm></div></> : <Button className="nv-backup-project-cta" type="dashed" icon={<PlusOutlined />} onClick={() => openPolicy(project.id)}>Protect project</Button>}
+            </article>;
+          })}
         </div>}
       </Card>
       <Card className="nv-backup-panel nv-backup-next" title={<span><CheckCircleOutlined /> Latest activity</span>}>
@@ -92,7 +104,7 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
     <Card className="nv-backup-panel" title={<span><PlayCircleOutlined /> Backup activity</span>} extra={<Text type="secondary">Most recent 20 runs</Text>}>
       <Table<BackupJob> rowKey="id" loading={loading} dataSource={jobs.slice(0, 20)} pagination={false} locale={{ emptyText: 'No backup runs yet' }} columns={[{ title: 'Project', render: (_, record) => <Text strong>{projectName(record.projectId)}</Text> }, { title: 'Machine', render: (_, record) => machineName(record.machineId) }, { title: 'Queued', render: (_, record) => formatDate(record.queuedAt) }, { title: 'Status', render: (_, record) => <Tag color={record.status === 'ready' ? 'green' : record.status === 'failed' ? 'red' : 'processing'}>{record.status}</Tag> }, { title: 'Archive', render: (_, record) => record.name ? `${record.name} · ${record.size || 'size unavailable'}` : record.error || 'Waiting for machine' }]} />
     </Card>
-    {showPolicy && <Card className="nv-backup-panel nv-backup-policy-form" title={<span><SettingOutlined /> New protection policy</span>} extra={<Button type="text" onClick={() => setShowPolicy(false)}>Close</Button>}>
+    <Drawer className="nv-backup-policy-drawer" title={<span><SettingOutlined /> New protection policy</span>} open={showPolicy} onClose={() => setShowPolicy(false)} width={440} footer={null}>
       <Text type="secondary">The policy is pinned to the project’s current deployment machine. Offline machines will run it when they reconnect.</Text>
       <Form form={form} layout="vertical" onFinish={save} initialValues={{ frequency: 'daily', hour: 2, retention: 14, enabled: true, runNow: false }} style={{ marginTop: 18 }}>
         <div className="nv-backup-form-grid">
@@ -103,6 +115,6 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
         </div>
         <div className="nv-backup-form-footer"><Space wrap><Form.Item name="enabled" valuePropName="checked" noStyle><Switch checkedChildren="Enabled" unCheckedChildren="Paused" /></Form.Item><Form.Item name="runNow" valuePropName="checked" noStyle><Switch checkedChildren="Run now" unCheckedChildren="Schedule only" /></Form.Item></Space><Button type="primary" htmlType="submit" loading={saving}>Save policy</Button></div>
       </Form>
-    </Card>}
+    </Drawer>
   </div>;
 };
