@@ -17,7 +17,8 @@ type ComposeService struct {
 	Public            bool
 	Migration         bool     `json:"migration,omitempty"`
 	Persistent        bool     `json:"persistent,omitempty"`
-	Ports, DependsOn  []string `json:"ports,omitempty"`
+	Ports             []string `json:"ports,omitempty"`
+	DependsOn         []string `json:"dependsOn,omitempty"`
 }
 type ComposeVariable struct {
 	Name, Default, Requirement string
