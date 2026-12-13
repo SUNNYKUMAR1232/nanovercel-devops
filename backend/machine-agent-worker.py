@@ -33,6 +33,7 @@ package_lock = threading.Lock()
 proxy_lock = threading.Lock()
 slot_available = threading.Event()
 active_job_lock = threading.Lock()
+claim_gate = threading.Lock()
 stop_event = threading.Event()
 
 
@@ -188,14 +189,44 @@ def docker_inventory():
             container["usage"] = usage.get(container["id"], "")
     except (RuntimeError, ValueError, subprocess.SubprocessError):
         pass
-    return dict(available=True, containers=containers, stacks=approved_stacks(),
+    return dict(available=True, cleanup=True, containers=containers, stacks=approved_stacks(),
                 images=docker_cli("image", "ls", "--format", "{{.Repository}}:{{.Tag}} | {{.Size}}").splitlines(),
                 networks=docker_cli("network", "ls", "--format", "{{.Name}} | {{.Driver}}").splitlines(),
                 volumes=docker_cli("volume", "ls", "--format", "{{.Name}}").splitlines())
 
 
+def clean_docker_storage():
+    # Keep the heartbeat lock free during pruning, but prevent new deployment claims.
+    if not claim_gate.acquire(blocking=False):
+        raise RuntimeError("Checking for deployments. Retry shortly.")
+    try:
+        with active_job_lock:
+            if active_jobs:
+                raise RuntimeError("Wait for active deployments and backups to finish.")
+        rows = docker_cli("ps", "-a", "--no-trunc", "--filter", "status=exited",
+                          "--format", '{{.ID}}|{{.Label "nanovercel.protected"}}')
+        ids = []
+        for row in rows.splitlines():
+            cid, protected = row.split("|", 1)
+            if re.fullmatch("[a-f0-9]{64}", cid) and protected.lower() != "true":
+                ids.append(cid)
+        # No --force or -v. Docker will refuse a container that restarted.
+        if ids:
+            docker_cli("rm", *ids, timeout=180)
+        images = docker_cli("image", "prune", "--all", "--force",
+                            "--filter", "label!=nanovercel.protected=true", timeout=300)
+        cache = docker_cli("builder", "prune", "--all", "--force", timeout=300)
+        return "Removed {} exited containers. Images: {}. Build cache: {}.".format(
+            len(ids), images.splitlines()[-1] if images else "no output",
+            cache.splitlines()[-1] if cache else "no output")
+    finally:
+        claim_gate.release()
+
+
 def docker_action(job):
     action, target = job["action"], job["target"]
+    if action == "cleanup" and target == "unused":
+        return clean_docker_storage()
     if action in ("pull", "remove-image"):
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}", target):
             raise ValueError("Invalid image reference")
@@ -869,6 +900,30 @@ def launch_vm(project, app_dir, work_dir, deployment_id, prefix):
         docker_cli("rm", previous[0])
 
 
+cache_cleanup_lock = threading.Lock()
+
+
+def prepare_build_storage(deployment_id):
+    # Docker and containerd can store layers on separate filesystems.
+    with cache_cleanup_lock:
+        paths = [p for p in ("/var/lib/docker", "/var/lib/containerd") if os.path.isdir(p)]
+        try:
+            for path in paths or ["/"]:
+                usage = shutil.disk_usage(path)
+                if usage.free >= 4 * 1024**3 and usage.used < usage.total * 0.85:
+                    continue
+                report(deployment_id, "build", (
+                    "Low disk space on {} ({:.1f} GiB free). Removing dangling Docker "
+                    "build cache older than seven days.\n").format(path, usage.free / 1024**3))
+                docker_cli("builder", "prune", "--force", "--filter", "until=168h", timeout=120)
+                remaining = shutil.disk_usage(path).free
+                report(deployment_id, "build", "After cleanup: {:.1f} GiB free on {}.\n".format(
+                    remaining / 1024**3, path))
+                break
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            report(deployment_id, "build", "Storage check or cache cleanup failed. Continuing build.\n")
+
+
 def deploy_container(project, deployment_id, work_dir, commit):
     project_id = project["id"]
     port = int(project["port"])
@@ -901,6 +956,7 @@ def deploy_container(project, deployment_id, work_dir, commit):
         docker_cli("pull", image, timeout=900)
     else:
         image = "nv-{}:{}".format(project_id, commit[:12])
+        prepare_build_storage(deployment_id)
         report(deployment_id, "build", "Building Dockerfile from committed files.\n", commit=commit)
         with tempfile.TemporaryFile() as archive:
             subprocess.run(["runuser", "-u", AGENT_USER, "--", "git", "archive", "--format=tar", "HEAD", "."],
@@ -1363,6 +1419,15 @@ def execute_claim(job):
 
 
 def fill_slots(pool, limit):
+    if not claim_gate.acquire(blocking=False):
+        return
+    try:
+        claim_slots(pool, limit)
+    finally:
+        claim_gate.release()
+
+
+def claim_slots(pool, limit):
     while not stop_event.is_set():
         with active_job_lock:
             busy = [project for project, _ in active_jobs.values()]

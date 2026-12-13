@@ -77,11 +77,15 @@ func TestDockerAuditFlow(t *testing.T) {
 }
 
 func TestDockerTargets(t *testing.T) {
-	report := dockerReport{Stacks: []string{"site"}}
+	if _, code := dockerTarget("cleanup", "unused", dockerReport{}); code == 200 {
+		t.Fatal("cleanup accepted for an older agent")
+	}
+	report := dockerReport{Stacks: []string{"site"}, Cleanup: true}
 	for _, tc := range []struct {
 		action, target string
 		status         int
 	}{
+		{"cleanup", "unused", 200}, {"cleanup", "volumes", 400},
 		{"stack-up", "site", 200}, {"stack-up", "other", 400}, {"pull", "example/site:v1", 200},
 		{"remove-volume", "-a", 400}, {"create-network", "network", 200}, {"start", "name", 400},
 	} {
