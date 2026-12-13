@@ -58,7 +58,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         if (!settings && compose && data.compose) {
           const publicService = data.compose.services.find((service: ComposeService) => service.public && service.ports?.length)
           const match = publicService?.ports?.[0]?.match(/(?:^|:)(\d+)(?:$|[-:])/)
-          form.setFieldsValue({ stack: 'compose', port: match ? Number(match[1]) : undefined, migrationServices: data.compose.services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
+          form.setFieldsValue({ stack: 'compose', composePublicService: publicService?.name, port: match ? Number(match[1]) : undefined, migrationServices: data.compose.services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         }
         if (!settings && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)
@@ -111,6 +111,9 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
       {!!preview.compose.warnings.length && <Typography.Text type="warning">Security review: {preview.compose.warnings.join(' ')}</Typography.Text>}
       {preview.preflight && <div className={preview.preflight.ready ? 'nv-preflight-ready' : 'nv-preflight-blocked'}>{preview.preflight.ready ? 'Ready for deployment review' : 'Deployment blocked until required configuration is provided'}{preview.preflight.checks.filter(check => check.status !== 'passed').map(check => <div key={check.name}>{check.status}: {check.message}</div>)}</div>}
     </div>}
+    {!settings && compose && preview?.compose && <Form.Item name="composePublicService" label="Public Compose service" extra="This service receives the project domain. Its published host port is used for Caddy routing.">
+      <Select options={preview.compose.services.filter(service => service.public).map(service => ({ value: service.name, label: service.name + (service.ports?.length ? ' · ' + service.ports[0] : '') }))} placeholder="Choose the public service" />
+    </Form.Item>}
     {!settings && <>
       <Form.Item name="stack" hidden><Input /></Form.Item>
       <Form.Item name="publishDir" hidden><Input /></Form.Item>

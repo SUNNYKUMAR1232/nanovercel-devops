@@ -26,6 +26,7 @@ type Project struct {
 	SecretUpdatedAt  string            `json:"secretUpdatedAt,omitempty"`
 	ComposeFile      string            `json:"composeFile,omitempty"`
 	MigrationServices []string         `json:"migrationServices,omitempty"`
+	ComposePublicService string        `json:"composePublicService,omitempty"`
 	LastCommit       string            `json:"lastCommit"`
 	LastStatus       string            `json:"lastStatus"`
 	LastDeploy       string            `json:"lastDeploy"`
