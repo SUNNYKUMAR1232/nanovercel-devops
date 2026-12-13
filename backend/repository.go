@@ -30,8 +30,10 @@ type appChoice struct {
 	Dependencies []string `json:"dependencies,omitempty"`
 }
 type inspection struct {
-	Apps       []appChoice `json:"apps"`
-	Containers []string    `json:"containers"`
+	Apps       []appChoice          `json:"apps"`
+	Containers []string             `json:"containers"`
+	Compose    *ComposePlan         `json:"compose,omitempty"`
+	Preflight  *DeploymentPreflight `json:"preflight,omitempty"`
 }
 
 var rootPattern = regexp.MustCompile(`^[a-zA-Z0-9._@+ /-]+$`)
