@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
+import json
 from pathlib import Path
 import re
 import shlex
@@ -182,6 +183,52 @@ def docker_cli(*args, timeout=20, stdin=None, deployment_id=None, report_stage="
 
 
 STACK_ROOT = Path("/etc/nanovercel/stacks")
+
+def compose_project_name(project_id):
+    value = str(project_id or "").lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", value):
+        raise ValueError("invalid Compose project name")
+    return "nv-" + value
+
+
+def compose_file_for(app_dir, configured=None):
+    root = Path(app_dir).resolve()
+    candidate = (root / (configured or "compose.yaml")).resolve()
+    if root not in candidate.parents or candidate.name not in {
+            "compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}:
+        raise ValueError("invalid Compose configuration path")
+    if not candidate.is_file():
+        raise ValueError("Compose configuration was not found")
+    return candidate
+
+
+def deploy_compose(project, deployment_id, app_dir, commit):
+    config = compose_file_for(app_dir, project.get("composeFile"))
+    stack = compose_project_name(project.get("id"))
+    env_path = Path(app_dir) / ".nanovercel.compose.env"
+    try:
+        with open(env_path, "w", encoding="utf-8") as env_file:
+            os.chmod(env_path, 0o600)
+            for name, value in (project.get("envVars") or {}).items():
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(name)) or "\x00" in str(value): raise ValueError("invalid Compose environment variable")
+                env_file.write("{}={}\n".format(name, json.dumps(str(value))))
+        compose_args = ("compose", "-p", stack, "--env-file", str(env_path), "-f", str(config))
+        report(deployment_id, "validate", "Validating Compose configuration.\n", commit=commit)
+        docker_cli(*compose_args, "config", "--quiet", timeout=60, deployment_id=deployment_id, report_stage="validate")
+        for service in project.get("migrationServices") or []:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", str(service)): raise ValueError("invalid migration service name")
+            report(deployment_id, "migrate", "Running migration service {}.\n".format(service), commit=commit)
+            docker_cli(*compose_args, "run", "--rm", str(service), timeout=900, deployment_id=deployment_id, report_stage="migrate")
+        report(deployment_id, "start", "Starting Compose services.\n", commit=commit)
+        docker_cli(*compose_args, "up", "-d", "--wait", timeout=900, deployment_id=deployment_id, report_stage="start")
+        health = docker_cli(*compose_args, "ps", "--services", "--status", "running", timeout=60,
+                            deployment_id=deployment_id, report_stage="verify")
+        if not health.strip(): raise RuntimeError("Compose stack started without a running service")
+        report(deployment_id, "verify", "Compose services are running.\n", commit=commit)
+    finally:
+        try: env_path.unlink()
+        except FileNotFoundError: pass
+    return stack
 
 
 def approved_stacks():
@@ -1331,6 +1378,9 @@ def run_job(job):
             stack = project.get("stack") or "node"
             with package_lock:
                 ensure_runtime(stack, deployment_id, project.get("buildCmd") or "")
+        if stack == "compose":
+            deploy_compose(project, deployment_id, os.path.realpath(app_dir), commit)
+            return
         root_dir = safe_relative_path(project.get("rootDir"), ".")
         work_dir = os.path.realpath(os.path.join(app_dir, root_dir))
         if not work_dir.startswith(os.path.realpath(app_dir) + os.sep) and work_dir != os.path.realpath(app_dir):

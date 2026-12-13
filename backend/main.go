@@ -1309,6 +1309,7 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manualDeployRequired": true})
 	}))
+	mux.HandleFunc("/api/projects/secrets/rotate", requireAuth(handleProjectSecretRotation))
 
 	mux.HandleFunc("/api/projects/action", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

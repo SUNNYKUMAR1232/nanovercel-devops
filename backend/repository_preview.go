@@ -75,7 +75,21 @@ func githubInspection(ctx context.Context, repo, branch, token string) (inspecti
 	if err != nil {
 		return inspection{}, err
 	}
-	return inspectRepository(files), nil
+	result := inspectRepository(files)
+	for _, name := range names {
+		base := strings.ToLower(url.PathEscape(name))
+		if strings.HasSuffix(base, "compose.yaml") || strings.HasSuffix(base, "compose.yml") || strings.HasSuffix(base, "docker-compose.yaml") || strings.HasSuffix(base, "docker-compose.yml") {
+			data, fetchErr := get("blobs/"+blobs[name], "application/vnd.github.raw+json", 1<<20)
+			if fetchErr == nil {
+				plan := AnalyzeCompose(data)
+				result.Compose = &plan
+				check := EvaluateComposePreflight(plan, nil)
+				result.Preflight = &check
+			}
+			break
+		}
+	}
+	return result, nil
 }
 
 func handleRepositoryPreview(w http.ResponseWriter, r *http.Request) {
