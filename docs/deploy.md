@@ -64,3 +64,11 @@ If a release fails, inspect the build log and runtime logs first. For a code reg
 Review the selected Compose file in the project creation preview. NanoVercel generates missing required PASSWORD, SECRET, *_PASSWORD, *_SECRET and METRICS_TOKEN values once, using 32 random bytes per value. The preview lists names only. Required APP_ORIGIN uses the assigned project URL when omitted. Explicit values take precedence. Compose defaults such as CADDY_IMAGE and EDGE_PROXY_IP stay in the manifest. Supply required infrastructure settings and external credentials yourself.
 
 Redeployments reuse saved values. For existing databases, recover the original credentials before retrying. Creating a new project cannot recover a database password. Inspect validation, migration, startup and verification logs before retrying a partial deployment. A failed report does not roll back containers or migrations.
+
+## Live deployment logs
+
+Open an active deployment to follow Git, build and Compose output. Update the full Linux worker through Resources ? Agent setup between deployments to enable Git progress and timed batching. Older workers retain their previous reporting cadence. The worker sends complete lines in batches after about half a second or 8 KiB of encoded output. A slow network or buffered application can delay updates. Oversized lines are omitted. Avoid printing secrets in commands or application output.
+
+The dashboard replays up to 4,096 recent lines within 256 KiB. If streaming is interrupted, it requests saved snapshots every five seconds. After three consecutive snapshot failures, reopen the log to reconnect. A failed agent upload can leave a gap in both views. Check the agent journal locally when diagnosing connectivity.
+
+Git commands have a ten-minute limit and native build commands a one-hour limit. Docker uses the existing per-command timeouts. A timeout stops the local command group and fails the job. Containers and completed migrations may remain. Inspect the target before retrying. Reverting the worker restores the previous reporting behavior without a state migration.

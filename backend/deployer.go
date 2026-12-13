@@ -18,11 +18,12 @@ import (
 )
 
 type depStream struct {
-	mu     sync.Mutex
-	lines  []string
-	subs   map[chan string]struct{}
-	done   bool
-	status string
+	mu          sync.Mutex
+	lines       []string
+	replayBytes int
+	subs        map[chan string]struct{}
+	done        bool
+	status      string
 }
 
 var (
@@ -46,8 +47,14 @@ func newDepStream() *depStream {
 	}
 }
 
+const maxReplayBytes = 256 << 10
+
+func normalizeLogLines(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+}
+
 func (s *depStream) publish(text string) {
-	clean := strings.ReplaceAll(text, "\r\n", "\n")
+	clean := normalizeLogLines(text)
 	clean = strings.TrimRight(clean, "\n")
 	parts := strings.Split(clean, "\n")
 
@@ -55,11 +62,23 @@ func (s *depStream) publish(text string) {
 	defer s.mu.Unlock()
 	for _, line := range parts {
 		line = strings.TrimRight(line, "\r")
+		if len(line) >= maxReplayBytes {
+			line = line[len(line)-maxReplayBytes+1:]
+		}
 		s.lines = append(s.lines, line)
+		s.replayBytes += len(line) + 1
+		for s.replayBytes > maxReplayBytes || len(s.lines) > 4096 {
+			s.replayBytes -= len(s.lines[0]) + 1
+			s.lines[0] = ""
+			s.lines = s.lines[1:]
+		}
 		for ch := range s.subs {
 			select {
 			case ch <- line:
 			default:
+				// Signal a slow subscriber to recover from the persisted log.
+				delete(s.subs, ch)
+				close(ch)
 			}
 		}
 	}

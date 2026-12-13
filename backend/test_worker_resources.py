@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -56,8 +57,8 @@ class WorkerResources(unittest.TestCase):
 
     def test_npm_wrapped_kill(self):
         for count, message in [(2, "OOM kill"), (1, "cause unconfirmed")]:
-            process = Mock(stdout=["Killed\n", "npm ERR! Lifecycle script failed\n"])
-            process.wait.return_value = 1
+            process = Mock(stdout=io.StringIO("Killed\nnpm ERR! Lifecycle script failed\n"))
+            process.returncode = 1
             stats = Mock(side_effect=[{"oom_kill": 1}, {"oom_kill": count}])
             with patch.dict(self.worker, report=Mock(), counters=stats, run_as_agent=Mock(return_value=process)):
                 with self.assertRaisesRegex(RuntimeError, message):

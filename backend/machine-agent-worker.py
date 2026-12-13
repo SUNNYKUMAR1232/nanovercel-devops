@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shlex
 import shutil
@@ -152,27 +153,16 @@ def docker_cli(*args, timeout=20, stdin=None, deployment_id=None, report_stage="
     command = ["docker", *args]
     if deployment_id:
         process = subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, bufsize=1,
+                                   stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1,
+                                   start_new_session=True,
                                    env={"PATH": os.environ["PATH"], "HOME": "/root"})
-        lines = []
-        started = time.monotonic()
-        try:
-            for raw in iter(process.stdout.readline, b""):
-                line = raw.decode(errors="replace")
-                lines.append(line)
-                report(deployment_id, report_stage, line)
-            return_code = process.wait(timeout=max(1, timeout - int(time.monotonic() - started)))
-        except DeploymentCancelled:
-            process.terminate()
-            process.wait(timeout=10)
-            raise
-        except Exception:
-            process.kill()
-            process.wait(timeout=10)
-            raise
+        tail = ""
+        for line in live_output(process, deployment_id, report_stage, timeout):
+            tail = (tail + line)[-65536:]
+        return_code = process.returncode
         if return_code:
-            raise RuntimeError("Docker {} failed: {}".format(args[0], "".join(lines)[-1024:]))
-        return "".join(lines).strip()
+            raise RuntimeError("Docker {} failed: {}".format(args[0], tail[-1024:]))
+        return tail.strip()
     result = subprocess.run(command, stdin=stdin, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=timeout,
                             env={"PATH": os.environ["PATH"], "HOME": "/root"})
@@ -664,33 +654,124 @@ def run_as_agent(command, cwd, env=None, capture=True):
         env=env,
         stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
         stderr=subprocess.STDOUT if capture else subprocess.DEVNULL,
-        text=True,
+        text=True, errors="replace",
+        start_new_session=True,
         bufsize=1,
     )
 
 
+# Keep the reader bounded while a progress POST is in flight. A separate reader
+# lets the reporting deadline fire even when the child stops writing.
+LOG_BATCH_SECONDS = 0.5
+LOG_BATCH_BYTES = 8192
+job_context = threading.local()
+
+
+def clean_output(text, secret=None):
+    values = [secret, TOKEN]
+    for key, value in (getattr(job_context, "project", {}).get("envVars") or {}).items():
+        if re.search(r"password|secret|token|key|credential|database_url", key, re.I):
+            values.append(value)
+    for value in values:
+        if value:
+            text = text.replace(str(value), "[redacted]")
+    return re.sub(r"(https?://)[^/\s@]+@", r"\1[redacted]@", text)
+
+
+def live_output(process, deployment_id, stage, timeout, secret=None):
+    pending = queue.Queue(maxsize=64)
+    stopped = threading.Event()
+
+    def enqueue(item):
+        while not stopped.is_set():
+            try:
+                pending.put(item, timeout=LOG_BATCH_SECONDS)
+                return
+            except queue.Full:
+                continue
+
+    def read():
+        try:
+            while not stopped.is_set():
+                line = process.stdout.readline(4096)
+                if not line:
+                    break
+                if len(line) == 4096 and not line.endswith("\n"):
+                    enqueue("[oversized output line omitted]\n")
+                    while line and not line.endswith("\n") and not stopped.is_set():
+                        line = process.stdout.readline(4096)
+                else:
+                    enqueue(line)
+        except Exception as error:
+            enqueue(error)
+        finally:
+            enqueue(None)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    deadline = time.monotonic() + timeout
+    batch = []
+    size = 0
+    flush_at = None
+    try:
+        while True:
+            now = time.monotonic()
+            if now >= deadline:
+                raise TimeoutError("{} command timed out after {} seconds".format(stage, timeout))
+            if batch and (now >= flush_at or size >= LOG_BATCH_BYTES):
+                report(deployment_id, stage, "".join(batch))
+                batch.clear()
+                size = 0
+                flush_at = None
+                continue
+            try:
+                item = pending.get(timeout=min(deadline, flush_at or deadline) - now)
+            except queue.Empty:
+                continue
+            if item is None:
+                if batch:
+                    report(deployment_id, stage, "".join(batch))
+                process.wait(timeout=max(1, deadline - time.monotonic()))
+                return
+            if isinstance(item, Exception):
+                raise item
+            line = clean_output(item, secret)
+            if len(json.dumps(line)) > LOG_BATCH_BYTES:
+                line = "[oversized output line omitted]\n"
+            if not batch:
+                flush_at = time.monotonic() + LOG_BATCH_SECONDS
+            batch.append(line)
+            size += len(json.dumps(line))
+            yield line
+    finally:
+        stopped.set()
+        if process.poll() is None:
+            # The worker runs on Linux. Stop the isolated command group including
+            # children of runuser so a timed-out build cannot keep running.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=10)
+        reader.join(timeout=1)
+        if not reader.is_alive():
+            process.stdout.close()
+
+
 def stream_command(command, cwd, env, deployment_id, stage, display=None, secret=""):
-    shown_command = display or command
+    shown_command = clean_output(display or command, secret)
     print("$ " + shown_command, flush=True)
     report(deployment_id, stage, "$ " + shown_command + "\n")
     before = counters("/proc/vmstat").get("oom_kill")
     killed = heap = False
     process = run_as_agent(command, cwd, env)
-    output = []
-    for line in process.stdout:
+    timeout = 600 if stage == "git" else 3600
+    for line in live_output(process, deployment_id, stage, timeout, secret):
         clean = line.rstrip("\r\n")
         killed |= bool(re.search(r"\b(Killed|SIGKILL)\b", clean))
         heap |= "heap out of memory" in clean.lower()
-        if secret:
-            clean = clean.replace(secret, "<repository>")
         print(clean, flush=True)
-        output.append(clean)
-        if len(output) >= 24:
-            report(deployment_id, stage, "\n".join(output) + "\n")
-            output = []
-    result = process.wait()
-    if output:
-        report(deployment_id, stage, "\n".join(output) + "\n")
+    result = process.returncode
     if result != 0:
         if stage == "build":
             if heap:
@@ -767,12 +848,12 @@ def git_checkout(project, app_dir, deployment_id, target_commit):
         os.makedirs(os.path.dirname(app_dir), exist_ok=True)
         os.chown(os.path.dirname(app_dir), pwd_uid(), pwd_gid())
         stream_command(
-            "git clone --branch {} -- {} {}".format(shlex.quote(branch), shlex.quote(repo), shlex.quote(app_dir)),
+            "git clone --progress --branch {} -- {} {}".format(shlex.quote(branch), shlex.quote(repo), shlex.quote(app_dir)),
             os.path.dirname(app_dir),
             None,
             deployment_id,
             "git",
-            display="git clone --branch {} <repository> {}".format(shlex.quote(branch), shlex.quote(app_dir)),
+            display="git clone --progress --branch {} <repository> {}".format(shlex.quote(branch), shlex.quote(app_dir)),
             secret=repo,
         )
     else:
@@ -786,7 +867,7 @@ def git_checkout(project, app_dir, deployment_id, target_commit):
             secret=repo,
         )
         stream_command(
-            "git fetch origin {}".format(shlex.quote(branch)),
+            "git fetch --progress origin {}".format(shlex.quote(branch)),
             app_dir,
             None,
             deployment_id,
@@ -1532,9 +1613,11 @@ def terminal_loop():
 
 
 def execute_claim(job):
+    job_context.project = job.get("project") or {}
     try:
         run_job(job)
     finally:
+        del job_context.project
         with active_job_lock:
             active_jobs.pop(job.get("deploymentId") or job.get("backupId"), None)
         slot_available.set()

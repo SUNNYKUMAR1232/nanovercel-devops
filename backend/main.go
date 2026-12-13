@@ -93,6 +93,29 @@ func openControlPlaneDeploymentLog(deploymentID string) (*os.File, error) {
 	return file, nil
 }
 
+func visibleDeployment(claims SessionClaims, id string) *DeploymentRecord {
+	mu.RLock()
+	defer mu.RUnlock()
+	for _, dep := range appState.Deployments {
+		if dep.ID != id {
+			continue
+		}
+		if dep.ProjectID == "__control_plane__" {
+			if canManagePanelHistory(claims) {
+				return &dep
+			}
+			return nil
+		}
+		for _, project := range appState.Projects {
+			if project.ID == dep.ProjectID && tenantOwnsProject(claims, project) {
+				return &dep
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
 func deploymentRecordLog(record DeploymentRecord) (string, error) {
 	if record.ProjectID != "__control_plane__" {
 		return record.Log, nil
@@ -1593,16 +1616,9 @@ func main() {
 			writeJSON(w, 400, map[string]string{"error": "Missing deployment id"})
 			return
 		}
-		mu.RLock()
-		var found *DeploymentRecord
-		for i := range appState.Deployments {
-			if appState.Deployments[i].ID == depID {
-				cp := appState.Deployments[i]
-				found = &cp
-				break
-			}
-		}
-		mu.RUnlock()
+		claims, _ := getRequestClaims(r)
+		found := visibleDeployment(claims, depID)
+		w.Header().Set("Cache-Control", "no-store")
 		if found == nil {
 			writeJSON(w, 404, map[string]string{"error": "Deployment not found"})
 			return
@@ -1637,35 +1653,32 @@ func main() {
 			return
 		}
 
+		claims, _ := getRequestClaims(r)
+		rec := visibleDeployment(claims, depID)
+		if rec == nil {
+			http.Error(w, "Deployment not found", 404)
+			return
+		}
 		stream := getDepStream(depID)
 		if stream == nil {
-			mu.RLock()
-			var rec *DeploymentRecord
-			for i := range appState.Deployments {
-				if appState.Deployments[i].ID == depID {
-					cp := appState.Deployments[i]
-					rec = &cp
-					break
-				}
-			}
-			mu.RUnlock()
-			if rec == nil {
-				http.Error(w, "Deployment not found", 404)
+			// An active job may outlive its in-memory stream after a restart.
+			// Trigger the dashboard's snapshot polling instead of emitting done.
+			switch rec.Status {
+			case "running", "queued", "building":
+				http.Error(w, "Live stream unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Connection", "keep-alive")
 			w.Header().Set("X-Accel-Buffering", "no")
-			trimmed := strings.TrimRight(strings.ReplaceAll(rec.Log, "\r\n", "\n"), "\n")
+			trimmed := strings.TrimRight(normalizeLogLines(rec.Log), "\n")
 			if trimmed != "" {
 				for _, line := range strings.Split(trimmed, "\n") {
 					fmt.Fprintf(w, "data: %s\n\n", strings.TrimRight(line, "\r"))
 				}
 			}
-			if rec.Status != "building" {
-				fmt.Fprintf(w, "event: done\ndata: %s\n\n", rec.Status)
-			}
+			fmt.Fprintf(w, "event: done\ndata: %s\n\n", rec.Status)
 			flusher.Flush()
 			return
 		}
@@ -1701,7 +1714,9 @@ func main() {
 				flusher.Flush()
 			case line, ok := <-ch:
 				if !ok {
-					fmt.Fprintf(w, "event: done\ndata: %s\n\n", stream.finalStatus())
+					if status := stream.finalStatus(); status != "" {
+						fmt.Fprintf(w, "event: done\ndata: %s\n\n", status)
+					}
 					flusher.Flush()
 					return
 				}

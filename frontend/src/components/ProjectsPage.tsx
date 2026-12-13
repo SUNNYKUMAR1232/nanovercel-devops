@@ -48,13 +48,22 @@ interface ProjectsPageProps {
   mode?: 'projects' | 'history';
 }
 
-const deploymentSteps = [
+const defaultSteps = [
   { stage: 'git', title: 'Source', description: 'Fetch branch', icon: <BranchesOutlined /> },
   { stage: 'env', title: 'Environment', description: 'Sync secrets', icon: <SettingOutlined /> },
   { stage: 'build', title: 'Build', description: 'Install & compile', icon: <BuildOutlined /> },
   { stage: 'systemd', title: 'Start', description: 'Run application', icon: <CloudServerOutlined /> },
   { stage: 'proxy', title: 'Verify', description: 'Health check', icon: <SafetyCertificateOutlined /> },
   { stage: 'done', title: 'Complete', description: 'Ready to serve', icon: <CheckCircleOutlined /> },
+];
+
+const composeSteps = [
+  defaultSteps[0],
+  { ...defaultSteps[1], stage: 'validate', title: 'Validate', description: 'Check configuration' },
+  { ...defaultSteps[2], stage: 'migrate', title: 'Migrate', description: 'Run configured jobs' },
+  { ...defaultSteps[3], stage: 'start', description: 'Start services' },
+  { ...defaultSteps[4], stage: 'verify', description: 'Check services' },
+  defaultSteps[5],
 ];
 
 const isActiveDeployment = (status: string) =>
@@ -272,7 +281,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
       };
       source.onmessage = (event) => {
         if (generation !== logGenerationRef.current) return;
-        setDepLogText((current) => current ? `${current}\n${event.data}` : event.data);
+        setDepLogText((current) => (current ? `${current}\n${event.data}` : event.data).slice(-262144));
       };
       source.addEventListener('done', (event) => {
         if (generation !== logGenerationRef.current) return;
@@ -298,6 +307,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         logStreamRef.current = null;
         setDepLogConnection('polling');
         let logRefreshInFlight = false;
+        let failedSnapshots = 0;
         const refreshLog = async () => {
           if (logRefreshInFlight) return;
           logRefreshInFlight = true;
@@ -312,6 +322,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             setSelectedDeployment(latest);
             setDepLogStatus(latest.status);
             setDepLogStage(latest.stage || 'git');
+            failedSnapshots = 0;
+            setDepLogConnection('polling');
             setDepLogText(latest.log || missingDeploymentLogMessage(latest));
             if (!isActiveDeployment(latest.status)) {
               if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
@@ -320,9 +332,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             }
           } catch (error) {
             if (generation !== logGenerationRef.current) return;
+            if (++failedSnapshots < 3) return;
             setDepLogConnection('error');
             const message = error instanceof Error ? error.message : 'Unable to reconnect to deployment logs';
-            setDepLogText((current) => current ? `${current}\n[${message}]` : message);
+            setDepLogText((current) => (current ? `${current}\n[${message}]` : message).slice(-262144));
             if (recoveryPollRef.current !== null) window.clearInterval(recoveryPollRef.current);
             recoveryPollRef.current = null;
           } finally {
@@ -343,7 +356,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           if (!statusRes.ok || !statusData.deployment) {
             throw new Error(statusData.error || 'Unable to refresh deployment progress');
           }
-          if (generation !== logGenerationRef.current) return;
+          if (generation !== logGenerationRef.current || logStreamRef.current !== source) return;
           const latest = statusData.deployment as DeploymentRecord;
           setSelectedDeployment(latest);
           setDepLogStatus(latest.status);
@@ -353,7 +366,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             statusPollRef.current = null;
           }
         } catch {
-          if (generation === logGenerationRef.current) setDepLogConnection('polling');
+          if (generation === logGenerationRef.current && logStreamRef.current === source && source.readyState !== EventSource.OPEN) setDepLogConnection('polling');
         } finally {
           statusRefreshInFlight = false;
         }
@@ -702,6 +715,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const historyEmptyDescription = debouncedHistorySearch
     ? 'No deployments match your search'
     : 'No deployments recorded yet';
+  const deploymentSteps = projectMap.get(selectedDeployment?.projectId ?? '')?.stack === 'compose' ? composeSteps : defaultSteps;
   const activeStepIndex = isSuccessfulDeployment(depLogStatus)
     ? deploymentSteps.length - 1
     : Math.max(0, deploymentSteps.findIndex((step) => step.stage === depLogStage));
@@ -751,8 +765,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             {active.map(d => {
               const project = projectMap.get(d.projectId)!;
               const waiting = d.status === 'queued';
-              const stageIndex = deploymentSteps.findIndex((step) => step.stage === d.stage);
-              const progress = waiting ? 8 : Math.max(20, ((stageIndex + 1) / deploymentSteps.length) * 100);
+              const steps = project.stack === 'compose' ? composeSteps : defaultSteps;
+              const stageIndex = steps.findIndex((step) => step.stage === d.stage);
+              const progress = waiting ? 8 : Math.max(20, ((stageIndex + 1) / steps.length) * 100);
               return (
                 <div className="nv-deployment-activity-card" data-deployment-card key={d.id}>
                   <div className="nv-deployment-activity-copy">
