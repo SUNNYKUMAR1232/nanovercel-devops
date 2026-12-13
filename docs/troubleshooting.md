@@ -31,3 +31,7 @@ Moving a project to Trash is reversible. Permanent deletion starts cleanup. On a
 If the project record is already gone, open the machine's Docker panel as workspace owner. Compare the full stack ID with the deleted project before confirming **Remove orphan stack**. Only stacks matching NanoVercel's generated project ID format without any project record are eligible. This removes writable container layers. Volumes, networks and images remain. Recover lost writable data from a separate backup.
 
 Check Docker audit history for progress. A command can be attempted three consecutive times. Cleanup stops after 256 commands or 15 minutes, and actions without progress expire after two minutes. Check the worker heartbeat and Docker availability before retrying. Retry a failed project purge from Trash. Retry a remaining orphan from Docker. Avoid downgrading the control plane while cleanup is pending because older versions do not understand the parent action.
+
+### Finding a deployment
+
+Open **History**. Running and queued jobs stay in **Deployment activity** while you search finished runs by project, machine, trigger, commit or summary. The progress segments show the reported stage. They do not predict the time remaining. Choose **Logs** to inspect output or the ellipsis beside it for available service, retry, rollback and record actions. A dash in Duration means the timestamps are missing or inconsistent.
