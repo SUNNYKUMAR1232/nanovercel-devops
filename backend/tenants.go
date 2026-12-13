@@ -778,6 +778,17 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 		}
 		if dep.Status == "running" {
 			claimedAt, err := time.Parse(time.RFC3339, dep.ClaimedAt)
+			// Machine agents poll, so a lost agent or network interruption must
+			// not leave a deployment lease blocking every later deploy forever.
+			// A healthy deployment refreshes ClaimedAt on every progress report.
+			if err != nil || now.Sub(claimedAt) > 10*time.Minute {
+				dep.Status = "queued"
+				dep.Stage = "queued"
+				dep.ClaimedAt = ""
+				dep.Log += "Deployment lease recovered automatically after the machine stopped reporting.\n"
+				delete(busy, dep.ProjectID)
+				continue
+			}
 			if busy[dep.ProjectID] || (err == nil && now.Sub(claimedAt) <= 3*time.Minute) {
 				busy[dep.ProjectID] = true
 				continue

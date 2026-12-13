@@ -875,6 +875,29 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 		mu.Unlock()
 		return DeploymentRecord{}, fmt.Errorf("select a connected machine for this deployment")
 	}
+	// A deploy button, webhook retry, or browser reconnect can submit the same
+	// request more than once. Keep one queued job per project so agents never
+	// build a stale backlog and the newest request is the one that runs.
+	for i := range appState.Deployments {
+		existing := &appState.Deployments[i]
+		if existing.ProjectID != projectID || existing.MachineID != machineID {
+			continue
+		}
+		switch existing.Status {
+		case "queued":
+			existing.Status, existing.Stage = "cancelled", "cancelled"
+			existing.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+			existing.Log += "Deployment superseded by a newer request.\n"
+		case "running", "building":
+			// An active build is already the latest work; avoid creating a second
+			// container unless a webhook supplied a different commit.
+			if strings.TrimSpace(targetCommit) == "" || strings.TrimSpace(targetCommit) == existing.Commit {
+				copy := *existing
+				mu.Unlock()
+				return copy, nil
+			}
+		}
+	}
 	previousMachineID := projectPlacementMachineID(*project)
 	oldDeployments := append([]DeploymentRecord(nil), appState.Deployments...)
 	appState.Projects[projectIndex].ActiveMachineID = machineID
