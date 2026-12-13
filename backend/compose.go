@@ -30,6 +30,7 @@ func AnalyzeCompose(data []byte) ComposePlan {
 	var plan ComposePlan
 	seen := map[string]bool{}
 	current := -1
+	inDependsOn := false
 	for _, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "services:") {
@@ -41,6 +42,7 @@ func AnalyzeCompose(data []byte) ComposePlan {
 			if name != "version" && name != "networks" && name != "volumes" {
 				plan.Services = append(plan.Services, ComposeService{Name: name, Type: serviceType(name, "")})
 				current = len(plan.Services) - 1
+				inDependsOn = false
 			}
 		}
 		if current < 0 {
@@ -53,12 +55,24 @@ func AnalyzeCompose(data []byte) ComposePlan {
 		}
 		if strings.HasPrefix(line, "ports:") {
 			s.Public = true
-		}
-		if strings.HasPrefix(line, "- ") && strings.Contains(line, ":") && strings.Contains(line, "'") {
-			s.Ports = append(s.Ports, strings.Trim(line[2:], " '\""))
+			inDependsOn = false
 		}
 		if strings.HasPrefix(line, "depends_on:") {
+			inDependsOn = true
 			continue
+		}
+		if inDependsOn && strings.HasPrefix(line, "-") {
+			dependency := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "-")), "'\"")
+			if dependency != "" {
+				s.DependsOn = append(s.DependsOn, dependency)
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "-") && strings.Contains(line, ":") && strings.Contains(line, "'") {
+			s.Ports = append(s.Ports, strings.Trim(line[2:], " '\""))
+		}
+		if line != "" && !strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "condition:") {
+			inDependsOn = false
 		}
 		for _, m := range composeVarRE.FindAllStringSubmatch(line, -1) {
 			if !seen[m[1]] {
@@ -76,6 +90,9 @@ func AnalyzeCompose(data []byte) ComposePlan {
 		}
 	}
 	sort.Slice(plan.Services, func(i, j int) bool { return plan.Services[i].Name < plan.Services[j].Name })
+	for i := range plan.Services {
+		sort.Strings(plan.Services[i].DependsOn)
+	}
 	sort.Slice(plan.Variables, func(i, j int) bool { return plan.Variables[i].Name < plan.Variables[j].Name })
 	return plan
 }
