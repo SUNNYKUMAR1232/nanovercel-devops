@@ -53,5 +53,9 @@ func TestEvaluateMachineResources(t *testing.T) {
 func TestEvaluateComposePreflightReportsPublicEndpoint(t *testing.T) {
 	plan := ComposePlan{Services: []ComposeService{{Name: "web", Public: true}}}
 	result := EvaluateComposePreflight(plan, nil)
-	for _, check := range result.Checks { if check.Name == "public-endpoint" && check.Status != "passed" { t.Fatalf("unexpected endpoint check: %+v", check) } }
+	for _, check := range result.Checks {
+		if check.Name == "public-endpoint" && check.Status != "passed" {
+			t.Fatalf("unexpected endpoint check: %+v", check)
+		}
+	}
 }

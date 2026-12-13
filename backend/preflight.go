@@ -45,9 +45,16 @@ func EvaluateComposePreflight(plan ComposePlan, values map[string]string) Deploy
 		out.Checks = append(out.Checks, PreflightCheck{"compose-services", "passed", "Compose services detected."})
 	}
 	publicServices := 0
-	for _, service := range plan.Services { if service.Public { publicServices++ } }
-	if publicServices == 0 { out.Checks = append(out.Checks, PreflightCheck{"public-endpoint", "warning", "No public Compose service or published port was detected."})
-	} else { out.Checks = append(out.Checks, PreflightCheck{"public-endpoint", "passed", fmt.Sprintf("%d public Compose service(s) detected.", publicServices)}) }
+	for _, service := range plan.Services {
+		if service.Public {
+			publicServices++
+		}
+	}
+	if publicServices == 0 {
+		out.Checks = append(out.Checks, PreflightCheck{"public-endpoint", "warning", "No public Compose service or published port was detected."})
+	} else {
+		out.Checks = append(out.Checks, PreflightCheck{"public-endpoint", "passed", fmt.Sprintf("%d public Compose service(s) detected.", publicServices)})
+	}
 	for _, v := range plan.Variables {
 		if v.Requirement == ":?" && values[v.Name] == "" {
 			out.Ready = false
