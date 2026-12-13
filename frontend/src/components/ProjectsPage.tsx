@@ -41,6 +41,7 @@ interface ProjectsPageProps {
   deployments: DeploymentRecord[];
   loading: boolean;
   onOpenCreate: () => void;
+  onRepairRouting: (plan: NonNullable<Project['routingRepair']>) => Promise<void>;
   onAction: (id: string, action: string, commit?: string, deploymentId?: string) => void;
   onUpdateProject: (id: string, settings: Record<string, unknown>) => Promise<boolean>;
   onOpenAnalytics: (project: Project) => void;
@@ -137,6 +138,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   deployments,
   loading,
   onOpenCreate,
+  onRepairRouting,
   onAction,
   onUpdateProject,
   onOpenAnalytics,
@@ -624,9 +626,35 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     );
   };
 
-  const machineName = (project: Project) => project.machineId
-    ? source.fleet?.machines.find(m => m.id === project.machineId)?.name || project.machineId
-    : 'Control plane';
+  const machineLabel = (id?: string) =>
+    id ? source.fleet?.machines?.find(m => m.id === id)?.name || id : 'Control plane';
+
+  const machineName = (project: Project) => machineLabel(project.machineId);
+
+  const renderRouting = (project: Project) => {
+    const plan = project.routingRepair;
+    const active = project.activeMachineId || project.machineId;
+    if (!active || active === project.machineId) return null;
+    return <Space direction="vertical" size={2}>
+      <Text type="warning">Routing via {machineLabel(active)}</Text>
+      {plan && (plan.blocked
+        ? <Text type="secondary">{plan.blocked}</Text>
+        : <Popconfirm
+            key={JSON.stringify(plan)}
+            title="Switch routing to the selected machine?"
+            description={<div style={{ maxWidth: 320, overflowWrap: 'anywhere' }}>
+              <strong>{plan.host}</strong>
+              <div>From {machineLabel(plan.from)} ({plan.from})</div>
+              <div>To {machineLabel(plan.to)} ({plan.to}), port {plan.port}</div>
+              <p>The target passed its local check. Traffic may pause while routes and DNS sync. No rebuild, migration or data transfer will run.</p>
+            </div>}
+            okText="Switch routing"
+            onConfirm={() => onRepairRouting(plan)}
+          >
+            <Button size="small">Repair routing</Button>
+          </Popconfirm>)}
+    </Space>;
+  };
 
   const renderDeployColumns = (showProjectCol: boolean) => [
     ...(showProjectCol
@@ -830,6 +858,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                     </td>
                     <td>
                       <div><CloudServerOutlined /> {machineName(project)}</div>
+                      {renderRouting(project)}
                       <Text type="secondary">
                         {project.stack?.startsWith('docker') ? 'Docker' : 'VM'} &middot; {project.stack || 'node'} &middot; :{project.port || '--'}
                       </Text>

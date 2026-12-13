@@ -714,7 +714,9 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 			checks := make(map[string]projectCheck)
 			results := make(map[string]projectCheck)
 			for _, p := range appState.Projects {
-				if p.TenantID != appState.Machines[i].TenantID || projectPlacementMachineID(p) != machineID || p.DeletedAt != "" || p.Port < 1024 || p.Port > 65535 {
+				// Check the failed target without publishing a second route.
+				repairTarget := needsRoutingRepair(p) && p.MachineID == machineID
+				if p.TenantID != appState.Machines[i].TenantID || (projectPlacementMachineID(p) != machineID && !repairTarget) || p.DeletedAt != "" || p.Port < 1024 || p.Port > 65535 {
 					continue
 				}
 				checks[p.ID] = projectCheck{Port: p.Port, Path: projectCheckPath(p)}

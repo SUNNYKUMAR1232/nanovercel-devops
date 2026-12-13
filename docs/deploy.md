@@ -78,3 +78,11 @@ Git commands have a ten-minute limit and native build commands a one-hour limit.
 A MACHINE response is a check against the assigned machine. It cannot confirm public DNS or end-user connectivity. LOCAL ONLY means the agent reported a successful local response but the configured domain probe returned no HTTP result or could not run. Check DNS, HTTPS reachability and Caddy separately.
 
 Compose verification checks running services, the local port and Caddy synchronization for the selected public service. For a configured domain the worker also checks the local Caddy certificate using the assigned hostname. A pending or invalid certificate produces a warning because issuance is asynchronous. Ready means the services started and does not guarantee public HTTPS. A successful check can precede the final job report. The updated worker retries transient failures of route configuration reads and final reports twice after one and two seconds. It does not rerun migrations as part of a report retry. If delivery still fails, inspect the agent journal and the running services before retrying. Existing lease recovery can requeue an unreported deployment.
+
+### Repair routing after a failed Compose deployment
+
+In Projects, compare the selected machine with **Routing via**. If the latest deployment failed and restored the previous machine, a workspace owner can select **Repair routing** and confirm the domain, machines and port. Confirm that the selected machine serves the intended app and data. An HTTP check cannot verify the revision or database contents.
+
+The existing agent checks the selected port on its normal heartbeat. Wait for a fresh 2xx or 3xx response after the failure. A disconnected target, stale check or active job prevents switching. The server rechecks the confirmed details and saves the new active machine and a log entry together. A failed save leaves routing unchanged. The deployment remains failed in history.
+
+The two agents refresh their routes independently. DNS automation runs when configured. Allow time for propagation and certificate issuance, then check the public URL. No containers are restarted or data copied. A temporary interruption is possible. To return to the previous machine after a saved switch, select it and use the normal reviewed deployment workflow. Check migrations and data placement first.

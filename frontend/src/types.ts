@@ -1,4 +1,15 @@
+export interface RoutingRepair {
+  projectId: string;
+  from: string;
+  to: string;
+  host: string;
+  port: number;
+  deploymentId: string;
+  blocked?: string;
+}
+
 export interface Project {
+  routingRepair?: RoutingRepair;
   machineId?: string;
   activeMachineId?: string;
   tenantId?: string;

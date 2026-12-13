@@ -568,6 +568,12 @@ func main() {
 			}
 		}
 		rawDeps := visibleHistory(claims, projsSnapshot, appState.Deployments)
+		repairs := make(map[string]*routingRepair)
+		for _, p := range projsSnapshot {
+			if claims.Role == "owner" && p.TenantID == claims.TenantID && needsRoutingRepair(p) {
+				repairs[p.ID] = routingRepairLocked(p, time.Now().UTC())
+			}
+		}
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
 		mainDomain, mainDomainSSL := getTenantMainDomainLocked(claims.TenantID)
 		dnsAutoSnap := appState.DNSAuto
@@ -578,6 +584,7 @@ func main() {
 		healthSnaps := checkAllProjectsHealth(projsSnapshot)
 
 		type ProjectStatus struct {
+			RoutingRepair *routingRepair `json:"routingRepair,omitempty"`
 			Project
 			ServiceState  string `json:"serviceState"`
 			HTTPCode      int    `json:"httpCode"`
@@ -632,6 +639,7 @@ func main() {
 			}
 			p = redactProjectForClaims(p, claims)
 			list = append(list, ProjectStatus{
+				RoutingRepair: repairs[p.ID],
 				Project:       p,
 				ServiceState:  h.state,
 				HTTPCode:      h.httpCode,
@@ -1382,6 +1390,7 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manualDeployRequired": true})
 	}))
+	mux.HandleFunc("/api/projects/repair-routing", requireAuth(handleRoutingRepair))
 	mux.HandleFunc("/api/projects/secrets/reveal", requireAuth(revealProjectSecret))
 	mux.HandleFunc("/api/projects/secrets/rotate", requireAuth(handleProjectSecretRotation))
 
