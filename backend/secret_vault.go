@@ -59,14 +59,30 @@ func DecryptSecret(key []byte, encoded, aad string) (string, error) {
 }
 
 func EncryptSecretMap(key []byte, values map[string]string, owner string) (map[string]string, error) {
-	result := make(map[string]string, len(values)); names := make([]string, 0, len(values))
-	for name := range values { names = append(names, name) }; sort.Strings(names)
-	for _, name := range names { encrypted, err := EncryptSecret(key, values[name], owner+":"+name); if err != nil { return nil, err }; result[name] = encrypted }
+	result := make(map[string]string, len(values))
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		encrypted, err := EncryptSecret(key, values[name], owner+":"+name)
+		if err != nil {
+			return nil, err
+		}
+		result[name] = encrypted
+	}
 	return result, nil
 }
 
 func DecryptSecretMap(key []byte, values map[string]string, owner string) (map[string]string, error) {
 	result := make(map[string]string, len(values))
-	for name, encrypted := range values { value, err := DecryptSecret(key, encrypted, owner+":"+name); if err != nil { return nil, err }; result[name] = value }
+	for name, encrypted := range values {
+		value, err := DecryptSecret(key, encrypted, owner+":"+name)
+		if err != nil {
+			return nil, err
+		}
+		result[name] = value
+	}
 	return result, nil
 }

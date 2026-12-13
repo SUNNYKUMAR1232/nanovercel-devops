@@ -20,7 +20,11 @@ func TestSecretVaultRoundTripAndAAD(t *testing.T) {
 func TestSecretVaultMapRoundTrip(t *testing.T) {
 	key := []byte("01234567890123456789012345678901")
 	sealed, err := EncryptSecretMap(key, map[string]string{"DB_PASSWORD": "one", "JWT_SECRET": "two"}, "tenant/project")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	plain, err := DecryptSecretMap(key, sealed, "tenant/project")
-	if err != nil || plain["DB_PASSWORD"] != "one" || plain["JWT_SECRET"] != "two" { t.Fatalf("map round trip failed: %+v %v", plain, err) }
+	if err != nil || plain["DB_PASSWORD"] != "one" || plain["JWT_SECRET"] != "two" {
+		t.Fatalf("map round trip failed: %+v %v", plain, err)
+	}
 }

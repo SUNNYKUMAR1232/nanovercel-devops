@@ -13,6 +13,19 @@ type DeploymentPreflight struct {
 	Checks []PreflightCheck `json:"checks"`
 }
 
+// EvaluateMachineResources applies conservative startup thresholds without
+// pretending to know the stack's exact build footprint.
+func EvaluateMachineResources(memTotalMB, diskAvailableMB int64) []PreflightCheck {
+	checks := []PreflightCheck{}
+	if memTotalMB <= 0 { checks = append(checks, PreflightCheck{"memory", "warning", "Machine memory could not be measured."})
+	} else if memTotalMB < 1024 { checks = append(checks, PreflightCheck{"memory", "warning", "Less than 1 GB RAM: prefer prebuilt images and avoid local builds."})
+	} else { checks = append(checks, PreflightCheck{"memory", "passed", "Machine has at least 1 GB RAM."}) }
+	if diskAvailableMB <= 0 { checks = append(checks, PreflightCheck{"disk", "warning", "Available disk space could not be measured."})
+	} else if diskAvailableMB < 2048 { checks = append(checks, PreflightCheck{"disk", "warning", "Less than 2 GB free disk space is available."})
+	} else { checks = append(checks, PreflightCheck{"disk", "passed", "Machine has at least 2 GB free disk space."}) }
+	return checks
+}
+
 // EvaluateComposePreflight converts a safe ComposePlan into reviewable checks.
 // It deliberately does not inspect or return secret values.
 func EvaluateComposePreflight(plan ComposePlan, values map[string]string) DeploymentPreflight {
