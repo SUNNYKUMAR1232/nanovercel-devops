@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applicationNames, createApplications } from '../src/projectBatch.ts'
+import { applicationNames, createApplications, deploymentWorkspace } from '../src/projectBatch.ts'
+
+test('deployment targets follow the project or active workspace even for a global fleet', () => {
+  const admin = {workspaceId:'default', includeHost:true}
+  assert.equal(deploymentWorkspace(admin), 'default')
+  assert.equal(deploymentWorkspace(admin, 'team'), 'team')
+  assert.equal(deploymentWorkspace({workspaceId:'team', includeHost:false}), 'team')
+  assert.equal(deploymentWorkspace({includeHost:true}), 'default')
+  assert.equal(deploymentWorkspace({includeHost:false}), undefined)
+})
 
 test('single project keeps its name and batch projects get unique subdomains', () => {
   const apps = ['frontend','backend'].map(rootDir => ({rootDir}))

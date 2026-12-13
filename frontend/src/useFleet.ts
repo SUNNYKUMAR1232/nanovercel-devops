@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MachineRecord } from './types'
 
-type Fleet = { machines: MachineRecord[]; includeHost: boolean; hostDeployable: boolean }
+type Fleet = { machines: MachineRecord[]; workspaceId?: string; includeHost: boolean; hostDeployable: boolean }
 
 export function useFleet(active: boolean) {
   const [fleet, setFleet] = useState<Fleet>()
