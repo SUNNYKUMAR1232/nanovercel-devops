@@ -132,6 +132,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
   const filtered = projectList(projects, debouncedSearch);
+  const trashedProjects = projects.filter((project) => project.deletedAt && project.id !== '__control_plane__');
   const initialLoading = loading && !projects.length;
   const tableRef = useRef<HTMLTableElement>(null);
   const hasRows = mode === 'projects' && !initialLoading && filtered.length > 0;
@@ -710,6 +711,22 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             </table>
           )}
         </div>
+      </Card>}
+      {mode === 'projects' && trashedProjects.length > 0 && <Card className="nv-project-trash" title={`Trash (${trashedProjects.length})`}>
+        <Text type="secondary">Projects in Trash remain recoverable until permanently deleted.</Text>
+        <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
+          {trashedProjects.map((project) => (
+            <div key={project.id} className="nv-trash-row">
+              <div><Text strong>{project.name}</Text><br /><Text type="secondary">Moved to Trash {new Date(project.deletedAt || '').toLocaleString()}</Text></div>
+              <Space wrap>
+                <Button size="small" onClick={() => onAction(project.id, 'restore')}>Restore</Button>
+                <Popconfirm title={`Permanently delete ${project.name}?`} description="This removes the project record and queued machine cleanup cannot be undone." okText="Delete permanently" okButtonProps={{ danger: true }} onConfirm={() => onAction(project.id, 'purge')}>
+                  <Button size="small" danger icon={<DeleteOutlined />}>Delete permanently</Button>
+                </Popconfirm>
+              </Space>
+            </div>
+          ))}
+        </Space>
       </Card>}
 
       {mode === 'history' && <Card
