@@ -687,6 +687,28 @@ func handleMachineHeartbeat(w http.ResponseWriter, r *http.Request) {
 			} else if publicIP != "" {
 				appState.Machines[i].PublicIP = publicIP
 			}
+			// Reattach queued work after an agent is reinstalled and receives a
+			// new machine record.  A public IP uniquely identifies the host in a
+			// tenant; only offline records are eligible, so two live machines are
+			// never silently merged.
+			if appState.Machines[i].PublicIP != "" {
+				for oldIndex := range appState.Machines {
+					old := &appState.Machines[oldIndex]
+					if oldIndex == i || old.TenantID != appState.Machines[i].TenantID || old.PublicIP != appState.Machines[i].PublicIP || old.Status == "connected" {
+						continue
+					}
+					for j := range appState.Projects {
+						if appState.Projects[j].TenantID == old.TenantID && appState.Projects[j].MachineID == old.ID {
+							appState.Projects[j].MachineID = appState.Machines[i].ID
+						}
+					}
+					for j := range appState.Deployments {
+						if appState.Deployments[j].MachineID == old.ID && appState.Deployments[j].Status == "queued" {
+							appState.Deployments[j].MachineID = appState.Machines[i].ID
+						}
+					}
+				}
+			}
 			appState.Machines[i].LastSeen = now.Format(time.RFC3339)
 			_ = saveStateLocked()
 			machineID := appState.Machines[i].ID

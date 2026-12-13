@@ -358,6 +358,7 @@ func stackDefaults(stack string, port int) (string, string) {
 
 func main() {
 	loadState()
+	startStateBackupScheduler()
 	if os.Getenv("GOCACHE") == "" {
 		_ = os.Setenv("GOCACHE", "/tmp/go-build")
 	}
