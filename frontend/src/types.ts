@@ -12,6 +12,9 @@ export interface Project {
   publicUrl?: string;
   pathUrl?: string;
   rootDir?: string;
+  composeFile?: string;
+  composePublicService?: string;
+  migrationServices?: string[];
   publishDir?: string;
   apiBackendId?: string;
   healthPath?: string;

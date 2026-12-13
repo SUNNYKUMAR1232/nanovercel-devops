@@ -767,6 +767,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 		Token        string   `json:"token"`
 		BusyProjects []string `json:"busyProjects"`
 		JobControls  bool     `json:"jobControls"`
+		ComposeJobs  bool     `json:"composeJobs"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -907,6 +908,29 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			dep.Stage = "failed"
 			dep.FinishedAt = now.Format(time.RFC3339)
 			dep.Log += "ERROR: Project is unavailable to this machine.\n"
+			continue
+		}
+		var modeError string
+		if project.Stack == "compose" && !body.ComposeJobs {
+			modeError = "Update the machine agent via Resources → Agent setup before deploying Compose."
+		} else if dep.MachineAction == "" {
+			if err := normalizeDeployment(project); err != nil {
+				modeError = err.Error()
+			}
+		}
+		if modeError != "" {
+			dep.Status, dep.Stage, dep.FinishedAt = "failed", "failed", now.Format(time.RFC3339)
+			dep.Log += "ERROR: " + modeError + "\n"
+			if dep.MachineAction == "" {
+				for j := range appState.Projects {
+					p := &appState.Projects[j]
+					if p.ID == dep.ProjectID && p.TenantID == project.TenantID {
+						p.LastStatus, p.LastDeploy = dep.Status, dep.FinishedAt
+						p.ActiveMachineID = dep.PreviousMachineID
+						break
+					}
+				}
+			}
 			continue
 		}
 		dep.Status = "running"

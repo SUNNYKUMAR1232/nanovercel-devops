@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
-import json
 from pathlib import Path
 import re
 import shlex
@@ -205,10 +204,10 @@ def compose_file_for(app_dir, configured=None):
 def deploy_compose(project, deployment_id, app_dir, commit):
     config = compose_file_for(app_dir, project.get("composeFile"))
     stack = compose_project_name(project.get("id"))
-    env_path = Path(app_dir) / ".nanovercel.compose.env"
+    # Keep runtime secrets outside the checkout and Docker build context.
+    fd, env_path = tempfile.mkstemp(prefix="nv-compose-")
     try:
-        with open(env_path, "w", encoding="utf-8") as env_file:
-            os.chmod(env_path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as env_file:
             for name, value in (project.get("envVars") or {}).items():
                 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(name)) or "\x00" in str(value): raise ValueError("invalid Compose environment variable")
                 env_file.write("{}={}\n".format(name, json.dumps(str(value))))
@@ -224,11 +223,34 @@ def deploy_compose(project, deployment_id, app_dir, commit):
         health = docker_cli(*compose_args, "ps", "--services", "--status", "running", timeout=60,
                             deployment_id=deployment_id, report_stage="verify")
         if not health.strip(): raise RuntimeError("Compose stack started without a running service")
-        report(deployment_id, "verify", "Compose services are running.\n", commit=commit)
+        public = project.get("composePublicService")
+        if public:
+            if public not in health.splitlines():
+                raise RuntimeError("Selected public Compose service is not running")
+            verify_project_health(project)
+            sync_machine_config()
+        report(deployment_id, "done", "Compose services are running.\n", status="ready", commit=commit)
     finally:
-        try: env_path.unlink()
+        try: os.unlink(env_path)
         except FileNotFoundError: pass
     return stack
+
+
+def compose_control(project, action):
+    # Control jobs omit secrets. Target existing services without re-running migrations.
+    stack = compose_project_name(project["id"])
+    rows = docker_cli("ps", "-a", "--no-trunc", "--filter", "label=com.docker.compose.project=" + stack,
+                      "--format", '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.oneoff"}}')
+    targets = []
+    for row in rows.splitlines():
+        fields = row.split()
+        if len(fields) != 3 or not re.fullmatch("[0-9a-f]{64}", fields[0]):
+            raise RuntimeError("Unexpected Compose inventory. Review Docker resources.")
+        if fields[2].lower() == "false" and fields[1] not in (project.get("migrationServices") or []):
+            targets.append(fields[0])
+    if not targets:
+        raise RuntimeError("No Compose services found. Deploy the stack first.")
+    docker_cli(action, *targets, timeout=90)
 
 
 def approved_stacks():
@@ -1331,8 +1353,10 @@ def run_job(job):
         if action in ("start", "stop", "restart"):
             if not valid_project_id(project_id):
                 raise ValueError("invalid project ID")
-            report(deployment_id, "systemd", "Service action: {}\n".format(action))
-            if project.get("stack") in ("docker", "docker-image"):
+            report(deployment_id, "start", "Service action: {}\n".format(action))
+            if project.get("stack") == "compose":
+                compose_control(project, action)
+            elif project.get("stack") in ("docker", "docker-image"):
                 containers = project_containers(project_id)
                 if len(containers) != 1:
                     raise RuntimeError("Expected one project container. Check Resources.")
@@ -1532,7 +1556,7 @@ def claim_slots(pool, limit):
             serial = any(not parallel for _, parallel in active_jobs.values())
         if serial or len(busy) >= memory_slots(limit):
             return
-        response = api_post("/api/machines/jobs/claim", {"busyProjects": busy, "jobControls": True})
+        response = api_post("/api/machines/jobs/claim", {"busyProjects": busy, "jobControls": True, "composeJobs": True})
         job = response.get("job")
         if not job:
             return

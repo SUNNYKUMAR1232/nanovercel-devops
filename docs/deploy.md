@@ -23,6 +23,10 @@ This example assumes the repository contains a package lockfile and an npm build
 
 ## Choose a server runtime
 
+Native VM uses the selected runtime, repository folder and build commands. Docker keeps the selected Dockerfile folder or registry image. Compose runs a reviewed repository file on a full Linux worker. Update the worker from Resources → Agent setup before deploying Compose. A worker without the `composeJobs` claim capability receives no Compose job. Update it and retry the failed deployment. Existing Compose workers also need this upgrade.
+
+Review the selected file, services, migration order, privileges, host mounts and port bindings before saving. Use a fixed loopback host port from 1024 to 65535 for the public HTTP service. The worker validates the configuration (60 seconds), runs each migration (15 minutes each), starts the stack with `up --wait` (15 minutes), then checks running services and the public HTTP endpoint before reporting ready. A failed check can leave services running. Inspect containers and migration state before retrying. Reverting code does not restore data or remove volumes. Stop the previous workload before switching into or out of Compose on the same host.
+
 | Runtime | Check before deploying |
 | --- | --- |
 | `node` | The default commands expect npm build and start scripts. Match the app’s listening port to the configured port. |

@@ -3,13 +3,21 @@ import runpy
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 class ComposeSafetyTest(unittest.TestCase):
     def load(self):
         with patch.dict(os.environ, NANOVERCEL_AGENT_TOKEN="dummy", NANOVERCEL_AGENT_SERVER="https://example.invalid"):
             return runpy.run_path(str(Path(__file__).with_name("machine-agent-worker.py")))
+
+    def test_controls_skip_migrations_and_one_offs(self):
+        control = self.load()["compose_control"]
+        rows = "a" * 64 + " web False\n" + "b" * 64 + " migrate False\n" + "c" * 64 + " web True"
+        docker = Mock(return_value=rows)
+        with patch.dict(control.__globals__, docker_cli=docker):
+            control({"id": "app", "migrationServices": ["migrate"]}, "restart")
+            docker.assert_called_with("restart", "a" * 64, timeout=90)
 
     def test_project_name_is_bounded(self):
         worker = self.load()

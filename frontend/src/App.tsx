@@ -1,4 +1,5 @@
 import { applicationNames, createApplications, type Application } from './projectBatch';
+import { publishedPort } from './deploymentMode';
 import { RepositoryPreview } from './components/RepositoryPreview';
 import { AssistantMark } from './components/AssistantMark';
 import { PageLoader } from './components/PageLoader'
@@ -536,7 +537,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     if (creating) return;
     setCreating(true);
     try {
-      const apps = values.applications || [];
+      const apps = createForm.getFieldValue('deploymentMode') === 'vm' ? values.applications || [] : [];
       const names = applicationNames(values.name, apps);
       const envVars: Record<string, string> = {};
       for (const entry of values.envVars || []) {
@@ -548,10 +549,11 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           envVars[key] = value;
         }
       }
-      const compose = values.stack === 'compose';
+      const compose = createForm.getFieldValue('deploymentMode') === 'compose';
       const service = createForm.getFieldValue('composePublicService');
       const mapping = createForm.getFieldValue('composePorts')?.[service];
-      const port = Number(mapping?.split(':').at(-2));
+      const port = publishedPort(mapping);
+      if (compose && service && !port) throw new Error('Use a fixed Compose host port between 1024 and 65535.');
       const results = await createApplications(names.map((name, index) => {
         const app = apps[index] || values;
         return {
@@ -561,10 +563,10 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             composeFile: createForm.getFieldValue('composeFile'),
             composePublicService: service,
             migrationServices: createForm.getFieldValue('migrationServices'),
-            port: port > 0 && port <= 65535 ? port : undefined,
+            port,
           }),
           name, repoUrl: values.repo_url, branch: values.branch,
-          stack: app.stack, startCmd: app.stack === 'docker-image' ? values.startCmd : undefined, rootDir: app.rootDir, publishDir: app.publishDir,
+          stack: compose ? 'compose' : app.stack, startCmd: app.stack === 'docker-image' ? values.startCmd : undefined, rootDir: app.rootDir, publishDir: app.publishDir,
           host: useSubdomain || apps.length > 1 ? '' : values.domain,
           autoDeploy: deployOnCreate, autoWebhook: installHook, autoSubdomain: useSubdomain,
           machineId: values.machineId === '__host__' ? '' : values.machineId,
