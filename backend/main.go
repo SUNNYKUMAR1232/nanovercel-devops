@@ -582,13 +582,7 @@ func main() {
 			pubUrl := pathUrl
 			host, useSSL := effectiveProjectHost(p, mainDomain, mainDomainSSL)
 			if isValidDomain(host) {
-				if projectPlacementMachineID(p) != "" && !strings.HasSuffix(host, ".sslip.io") {
-					pubUrl = "https://" + host
-				} else if useSSL || (!strings.HasSuffix(host, ".sslip.io") && sanitizeDomain(p.Host) != "") {
-					pubUrl = "https://" + host
-				} else {
-					pubUrl = "http://" + host
-				}
+				pubUrl = projectOrigin(p, host, useSSL)
 			} else if isPrimary && baseTunnel != "" {
 				pubUrl = baseTunnel + "/"
 			} else if pubUrl == "" {
@@ -658,11 +652,15 @@ func main() {
 		switch r.Method {
 		case http.MethodPost:
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-			var p Project
-			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			var request struct {
+				Project
+				AutoAppOrigin bool `json:"autoAppOrigin"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 				return
 			}
+			p := request.Project
 			p.Name = strings.TrimSpace(p.Name)
 			p.RepoURL = strings.TrimSpace(p.RepoURL)
 			if p.RepoURL == "" {
@@ -791,6 +789,14 @@ func main() {
 			}
 			p.OwnerUserID = claims.UserID
 			p.SubdomainLabel = allocateProjectLabel(p, appState.Projects)
+			if request.AutoAppOrigin && p.Stack == "compose" {
+				root, ssl := getTenantMainDomainLocked(p.TenantID)
+				if !setComposeOrigin(&p, root, ssl) {
+					mu.Unlock()
+					writeJSON(w, 400, map[string]string{"error": "Choose a project domain or provide APP_ORIGIN."})
+					return
+				}
+			}
 			if p.AutoSubdomain != nil && *p.AutoSubdomain {
 				root, _ := getTenantMainDomainLocked(p.TenantID)
 				if p.Host != "" || !isValidDomain(root) || !isValidDomain(p.SubdomainLabel+"."+root) {
