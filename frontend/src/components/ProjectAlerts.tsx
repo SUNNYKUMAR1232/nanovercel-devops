@@ -22,6 +22,7 @@ function projectEvents(metrics: MetricsPayload) {
   const projects = new Map(metrics.projects?.filter(p => !p.deletedAt).map(p => [p.id, p]))
   const events: Event[] = []
   for (const d of metrics.deployments ?? []) {
+    if (d.machineAction) continue
     const project = projects.get(d.projectId)
     const name = project?.name
     if (!name || !['ready', 'success', 'failed', 'error'].includes(d.status)) continue

@@ -452,6 +452,10 @@ def apply_machine_config():
     print("Caddy routes synchronized for {} project(s).".format(len(config.get("projects") or [])), flush=True)
 
 
+class DeploymentCancelled(Exception):
+    pass
+
+
 def report(deployment_id, stage, log="", status="", commit="", imported_env=None):
     payload = {
         "deploymentId": deployment_id,
@@ -463,9 +467,14 @@ def report(deployment_id, stage, log="", status="", commit="", imported_env=None
     if imported_env:
         payload["importedEnvVars"] = imported_env
     try:
-        api_post("/api/machines/jobs/report", payload)
+        response = api_post("/api/machines/jobs/report", payload)
     except Exception as error:
+        if stage == "systemd" and not status:
+            raise
         print("Could not report deployment progress: {}".format(error), file=sys.stderr, flush=True)
+        return
+    if response and response.get("cancelled"):
+        raise DeploymentCancelled()
 
 
 def counters(path):
@@ -1248,6 +1257,20 @@ def run_job(job):
     project_id = project.get("id", "")
     commit = ""
     try:
+        action = job.get("action")
+        if action in ("start", "stop", "restart"):
+            if not valid_project_id(project_id):
+                raise ValueError("invalid project ID")
+            report(deployment_id, "systemd", "Service action: {}\n".format(action))
+            if project.get("stack") in ("docker", "docker-image"):
+                containers = project_containers(project_id)
+                if len(containers) != 1:
+                    raise RuntimeError("Expected one project container. Check Resources.")
+                docker_action({"action": action, "target": containers[0]})
+            else:
+                subprocess.run(["systemctl", action, "nv-" + project_id + ".service"], check=True, timeout=90)
+            report(deployment_id, "done", "Service action completed.\n", status="ready")
+            return
         if job.get("action") == "backup":
             run_project_backup(job)
             return
@@ -1326,6 +1349,8 @@ def run_job(job):
         launch_vm(project, app_dir, work_dir, deployment_id, prefix)
         report(deployment_id, "proxy", "Machine domain and TLS routes synchronized.\n", commit=commit)
         report(deployment_id, "done", "=== Deployment succeeded on selected machine ===\n", status="ready", commit=commit)
+    except DeploymentCancelled:
+        return
     except Exception as error:
         report(deployment_id, "failed", "ERROR: {}\n".format(error), status="failed", commit=commit)
         print("Deployment {} failed: {}".format(deployment_id, error), file=sys.stderr, flush=True)
@@ -1434,7 +1459,7 @@ def claim_slots(pool, limit):
             serial = any(not parallel for _, parallel in active_jobs.values())
         if serial or len(busy) >= memory_slots(limit):
             return
-        response = api_post("/api/machines/jobs/claim", {"busyProjects": busy})
+        response = api_post("/api/machines/jobs/claim", {"busyProjects": busy, "jobControls": True})
         job = response.get("job")
         if not job:
             return

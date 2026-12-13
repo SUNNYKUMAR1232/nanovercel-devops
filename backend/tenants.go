@@ -766,6 +766,7 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token        string   `json:"token"`
 		BusyProjects []string `json:"busyProjects"`
+		JobControls  bool     `json:"jobControls"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
@@ -882,6 +883,17 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		available := project != nil && project.MachineID == dep.MachineID && project.DeletedAt == ""
+		if dep.MachineAction != "" && dep.MachineAction != "remove" {
+			available = body.JobControls && project != nil && project.DeletedAt == "" && projectPlacementMachineID(*project) == dep.MachineID
+			if !body.JobControls {
+				dep.Log += "Update the NanoVercel machine agent to enable service controls.\n"
+			}
+		}
+		if dep.CancelRequested {
+			dep.Status = "cancelled"
+			dep.FinishedAt = now.Format(time.RFC3339)
+			continue
+		}
 		if dep.MachineAction == "remove" {
 			available = project != nil && project.DeletedAt != "" && projectPlacementMachineID(*project) == dep.MachineID
 			for _, other := range appState.Projects {
@@ -898,19 +910,23 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dep.Status = "running"
+		dep.CanCancel = body.JobControls && dep.MachineAction == ""
 		dep.detection = nil
 		dep.Stage = "git"
 		dep.ClaimedAt = now.Format(time.RFC3339)
 		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
 		project.WebhookKey = ""
 		project.TenantID = ""
+		if dep.MachineAction != "" {
+			project.EnvVars = nil
+		}
 		if err := saveStateLocked(); err != nil {
 			dep.Status, dep.Stage, dep.ClaimedAt = "queued", "queued", ""
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save job lease"})
 			return
 		}
 		job := MachineDeploymentJob{
-			InspectRepository: automaticBuild(*project),
+			InspectRepository: dep.MachineAction == "" && automaticBuild(*project),
 			DeploymentID:      dep.ID, Action: dep.MachineAction,
 			TargetCommit: dep.Commit,
 			Project:      *project,
@@ -1018,6 +1034,7 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	syncDNS := false
 	projectID := ""
+	cancelled := false
 	found := false
 	for i := range appState.Deployments {
 		dep := &appState.Deployments[i]
@@ -1026,6 +1043,13 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 		}
 		found = true
 		projectID = dep.ProjectID
+		if dep.CancelRequested && dep.CanCancel {
+			cancelled = true
+			body.Status = "cancelled"
+			body.Log = "Deployment cancelled before launch.\n"
+			dep.CancelRequested = false
+			dep.FinishedAt = now
+		}
 		dep.ClaimedAt = now
 		if body.Stage != "" {
 			dep.Stage = body.Stage
@@ -1077,6 +1101,12 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 				for j := range appState.Projects {
 					proj := &appState.Projects[j]
 					if proj.ID == dep.ProjectID {
+						if dep.MachineAction != "" {
+							if body.Status == "ready" {
+								proj.LastStatus = runtimeStatus(dep.MachineAction)
+							}
+							break
+						}
 						if body.Status == "ready" {
 							dep.detection.commit(proj)
 						}
@@ -1117,11 +1147,11 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 		if body.Log != "" {
 			stream.publish(body.Log)
 		}
-		if body.Status == "ready" || body.Status == "failed" {
+		if cancelled || body.Status == "ready" || body.Status == "failed" {
 			stream.finish(body.Status)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "cancelled": cancelled})
 }
 
 // Only an explicit machine removal may unregister the agent.

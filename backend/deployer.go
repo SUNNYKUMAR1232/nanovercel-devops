@@ -880,7 +880,7 @@ func startAsyncDeployToMachine(projectID, trigger, targetCommit, requestedMachin
 	// build a stale backlog and the newest request is the one that runs.
 	for i := range appState.Deployments {
 		existing := &appState.Deployments[i]
-		if existing.ProjectID != projectID || existing.MachineID != machineID {
+		if existing.ProjectID != projectID || existing.MachineID != machineID || existing.MachineAction != "" {
 			continue
 		}
 		switch existing.Status {
@@ -1297,6 +1297,23 @@ func runDeploy(depID, projectID, trigger, targetCommit string, stream *depStream
 	}
 
 	// Stage 4: systemd
+	mu.Lock()
+	for i := range appState.Deployments {
+		d := &appState.Deployments[i]
+		if d.ID == depID {
+			if d.CancelRequested {
+				d.CancelRequested = false
+				mu.Unlock()
+				appendLog("Deployment cancelled before launch.")
+				updateRecord("cancelled", "cancelled", commit, time.Now().UTC().Format(time.RFC3339), true)
+				stream.finish("cancelled")
+				return
+			}
+			d.Stage = "systemd"
+			break
+		}
+	}
+	mu.Unlock()
 	if status != "failed" {
 		updateRecord("systemd", "", commit, "", true)
 		if err := writeEnvFile(*proj); err != nil {

@@ -486,15 +486,18 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
 
 
 
-  const handleProjectAction = async (id: string, action: string) => {
+  const handleProjectAction = async (id: string, action: string, commit?: string, deploymentId?: string) => {
     try {
       const res = await fetch('/api/projects/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: id, action }),
+        body: JSON.stringify({ projectId: id, action, commit, deploymentId }),
       });
       if (res.ok) {
-        if (action === 'purge' && res.status === 202) message.info('Cleanup queued. The project stays in Trash until the machine confirms deletion.')
+        if (action === 'cancel') message.info('Cancellation requested. Check History for completion.')
+        else if (action === 'delete-job') message.success('Job removed from history')
+        else if (res.status === 202 && ['start','stop','restart'].includes(action)) message.info('Service action queued. Check History for the result.')
+        else if (action === 'purge' && res.status === 202) message.info('Cleanup queued. The project stays in Trash until the machine confirms deletion.')
         else message.success(action === 'optimized-redeploy' ? 'Optimized redeploy queued' : action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
         fetchDashboardData();
         return true;

@@ -169,6 +169,33 @@ func handleDocker(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]any{"online": online, "report": rep, "history": rows, "output": out})
 			return
 		}
+		if req.Action == "cancel-job" || req.Action == "delete-job" {
+			for i, row := range rows {
+				if row.ID != req.Target {
+					continue
+				}
+				switch {
+				case req.Action == "cancel-job" && row.Status == "queued":
+					rows[i].Status, rows[i].Updated = "cancelled", now
+				case req.Action == "delete-job" && !dockerPending(row):
+					rows = append(rows[:i], rows[i+1:]...)
+				default:
+					w.WriteHeader(409)
+					return
+				}
+				if !saveDocker(id, rows) {
+					w.WriteHeader(500)
+					return
+				}
+				if dockerOutputs[id].ID == row.ID {
+					delete(dockerOutputs, id)
+				}
+				w.WriteHeader(204)
+				return
+			}
+			w.WriteHeader(404)
+			return
+		}
 		if !online || (len(rows) > 0 && dockerPending(rows[0])) {
 			w.WriteHeader(409)
 			return
