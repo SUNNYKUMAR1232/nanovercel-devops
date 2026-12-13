@@ -7,15 +7,16 @@ import './backupManager.css';
 const { Text, Title } = Typography;
 type BackupSchedule = { id: string; projectId: string; machineId: string; frequency: 'daily' | 'weekly' | 'monthly'; hour: number; retention: number; enabled: boolean; lastRun?: string; nextRun: string };
 type BackupJob = { id: string; projectId: string; machineId: string; status: string; queuedAt: string; finishedAt?: string; name?: string; size?: string; error?: string };
-interface BackupManagerPageProps { projects: Project[]; machines: MachineRecord[]; includeHost?: boolean; }
+interface BackupManagerPageProps { machines: MachineRecord[]; includeHost?: boolean; }
 
 const formatDate = (value?: string) => value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Not run yet';
 const frequencyLabel = (frequency: BackupSchedule['frequency']) => ({ daily: 'Every day', weekly: 'Every week', monthly: 'Every month' }[frequency]);
 
-export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, machines, includeHost = false }) => {
+export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ machines, includeHost = false }) => {
   const [form] = Form.useForm();
   const [schedules, setSchedules] = useState<BackupSchedule[]>([]);
   const [jobs, setJobs] = useState<BackupJob[]>([]);
+  const [backupProjects, setBackupProjects] = useState<Project[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPolicy, setShowPolicy] = useState(false);
@@ -28,6 +29,7 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
       if (!response.ok) throw new Error(body?.error || 'Could not load backup schedules');
       setSchedules(Array.isArray(body.schedules) ? body.schedules : []);
       setJobs(Array.isArray(body.jobs) ? body.jobs : []);
+      setBackupProjects(Array.isArray(body.projects) ? body.projects : []);
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Could not load backup schedules');
     } finally { setLoading(false); }
@@ -50,10 +52,11 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
     if (!response.ok) { message.error((await response.json().catch(() => null))?.error || 'Could not remove policy'); return; }
     message.success('Backup policy removed'); await refresh();
   };
-  const projectName = (id: string) => projects.find((project) => project.id === id)?.name || id;
+  const visibleProjects = backupProjects || [];
+  const projectName = (id: string) => visibleProjects.find((project) => project.id === id)?.name || id;
   const machineName = (id: string) => id === '__host__' ? 'Control plane' : machines.find((machine) => machine.id === id)?.name || id || 'Host';
   const selectedProject = Form.useWatch('projectId', form) as string | undefined;
-  const selectedProjectRecord = selectedProject ? projects.find((project) => project.id === selectedProject) : undefined;
+  const selectedProjectRecord = selectedProject ? visibleProjects.find((project) => project.id === selectedProject) : undefined;
   const projectMachineId = selectedProjectRecord?.machineId || '';
   const availableMachines = selectedProject ? machines.filter((machine) => machine.id === projectMachineId) : machines;
   const machineOptions = [...availableMachines.map((machine) => ({ value: machine.id, label: `${machine.name} · ${machine.status}` }))];
@@ -66,7 +69,7 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
     form.resetFields();
     form.setFieldsValue({ frequency: 'daily', hour: 2, retention: 14, enabled: true, runNow: false });
     if (projectId) {
-      const project = projects.find((item) => item.id === projectId);
+      const project = visibleProjects.find((item) => item.id === projectId);
       form.setFieldsValue({ projectId, machineId: project?.machineId || (includeHost ? '__host__' : undefined) });
     }
     setShowPolicy(true);
@@ -78,15 +81,15 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
       <Space wrap><Button icon={<ReloadOutlined />} onClick={() => void refresh()} loading={loading}>Refresh</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => openPolicy()}>New policy</Button></Space>
     </section>
     <div className="nv-backup-stat-grid">
-      <Card className="nv-backup-stat"><Text>Protected projects</Text><strong>{protectedProjects}</strong><small>of {projects.length} deployed</small></Card>
+      <Card className="nv-backup-stat"><Text>Protected projects</Text><strong>{protectedProjects}</strong><small>of {visibleProjects.length} deployed</small></Card>
       <Card className="nv-backup-stat"><Text>Active policies</Text><strong>{schedules.filter((schedule) => schedule.enabled).length}</strong><small>{schedules.length} total policies</small></Card>
       <Card className="nv-backup-stat"><Text>Completed runs</Text><strong>{readyJobs}</strong><small>archives available</small></Card>
       <Card className="nv-backup-stat"><Text>Queue</Text><strong>{queuedJobs}</strong><small>{queuedJobs ? 'waiting for a machine' : 'all machines caught up'}</small></Card>
     </div>
     <div className="nv-backup-layout">
-      <Card className="nv-backup-panel nv-backup-policies" title={<span><CloudServerOutlined /> Project protection</span>} extra={<Tag color={schedules.length ? 'blue' : 'default'}>{protectedProjects}/{projects.length} protected</Tag>}>
-        {projects.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deployed projects yet" /> : <div className="nv-backup-project-grid">
-          {projects.map((project) => {
+      <Card className="nv-backup-panel nv-backup-policies" title={<span><CloudServerOutlined /> Project protection</span>} extra={<Tag color={schedules.length ? 'blue' : 'default'}>{protectedProjects}/{visibleProjects.length} protected</Tag>}>
+        {visibleProjects.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No deployed projects yet" /> : <div className="nv-backup-project-grid">
+          {visibleProjects.map((project) => {
             const policy = schedules.find((schedule) => schedule.projectId === project.id);
             return <article className={`nv-backup-project-card ${policy ? 'is-protected' : 'is-unprotected'}`} key={project.id}>
               <div className="nv-backup-project-card-top"><div className="nv-backup-project-mark"><CloudDownloadOutlined /></div><Tag color={policy?.enabled ? 'green' : policy ? 'orange' : 'default'}>{policy?.enabled ? 'Protected' : policy ? 'Paused' : 'Needs policy'}</Tag></div>
@@ -108,7 +111,7 @@ export const BackupManagerPage: React.FC<BackupManagerPageProps> = ({ projects, 
       <Text type="secondary">The policy is pinned to the project’s current deployment machine. Offline machines will run it when they reconnect.</Text>
       <Form form={form} layout="vertical" onFinish={save} initialValues={{ frequency: 'daily', hour: 2, retention: 14, enabled: true, runNow: false }} style={{ marginTop: 18 }}>
         <div className="nv-backup-form-grid">
-          <Form.Item name="projectId" label="Project" rules={[{ required: true, message: 'Choose a project' }]}><Select showSearch optionFilterProp="label" placeholder="Choose a project" options={projects.map((project) => ({ value: project.id, label: project.name }))} onChange={(id) => { const machineId = projects.find((project) => project.id === id)?.machineId; form.setFieldValue('machineId', machineId || (includeHost ? '__host__' : undefined)); }} /></Form.Item>
+          <Form.Item name="projectId" label="Project" rules={[{ required: true, message: 'Choose a project' }]}><Select showSearch optionFilterProp="label" placeholder="Choose a project" options={visibleProjects.map((project) => ({ value: project.id, label: project.name }))} onChange={(id) => { const machineId = visibleProjects.find((project) => project.id === id)?.machineId; form.setFieldValue('machineId', machineId || (includeHost ? '__host__' : undefined)); }} /></Form.Item>
           <Form.Item name="machineId" label="Deployment machine" rules={[{ required: true, message: 'Choose a machine' }]}><Select placeholder="Selected deployment machine" options={machineOptions} /></Form.Item>
           <Form.Item name="frequency" label="Frequency"><Select options={[{ value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }]} /></Form.Item>
           <Form.Item name="hour" label="UTC hour"><InputNumber min={0} max={23} style={{ width: '100%' }} /></Form.Item><Form.Item name="retention" label="Keep versions"><InputNumber min={1} max={100} style={{ width: '100%' }} /></Form.Item>
