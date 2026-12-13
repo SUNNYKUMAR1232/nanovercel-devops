@@ -1391,3 +1391,24 @@ func deleteProject(projectID string) error {
 	_ = syncCaddyfile(remaining)
 	return nil
 }
+
+// queueProjectRemovalLocked creates one idempotent cleanup job for a trashed
+// project. The caller must hold mu. The machine agent removes containers,
+// volumes and project files before the control plane purges metadata.
+func queueProjectRemovalLocked(projectID, machineID string) bool {
+	if strings.TrimSpace(machineID) == "" || machineID == "__host__" {
+		return false
+	}
+	for _, dep := range appState.Deployments {
+		if dep.ProjectID == projectID && dep.MachineID == machineID && dep.MachineAction == "remove" && dep.Status != "failed" && dep.Status != "ready" {
+			return true
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	appState.Deployments = append([]DeploymentRecord{{
+		ID: "dep_" + randomHex(6), ProjectID: projectID, Status: "queued", Stage: "queued",
+		StartedAt: now, Trigger: "project-trash", MachineID: machineID, MachineAction: "remove",
+		Log: "Project moved to Trash. Cleanup queued before permanent deletion.\n",
+	}}, appState.Deployments...)
+	return true
+}

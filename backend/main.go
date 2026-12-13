@@ -1397,6 +1397,7 @@ func main() {
 					break
 				}
 			}
+			queueProjectRemovalLocked(proj.ID, proj.MachineID)
 			projs := append([]Project(nil), appState.Projects...)
 			_ = saveStateLocked()
 			mu.Unlock()
@@ -1416,6 +1417,20 @@ func main() {
 			_ = syncCaddyfile(projs)
 			writeJSON(w, 200, map[string]any{"ok": true, "status": "restored"})
 		case "purge":
+			if proj.DeletedAt == "" {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Move the project to Trash before permanently deleting it"})
+				return
+			}
+			if proj.MachineID != "" && proj.MachineID != "__host__" {
+				mu.Lock()
+				queued := queueProjectRemovalLocked(proj.ID, proj.MachineID)
+				_ = saveStateLocked()
+				mu.Unlock()
+				if queued {
+					writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "status": "cleanup_queued"})
+					return
+				}
+			}
 			if !isStaticStack(proj.Stack) && proj.ServiceName != "" {
 				_ = exec.Command("systemctl", "stop", proj.ServiceName).Run()
 				_ = exec.Command("systemctl", "disable", proj.ServiceName).Run()
