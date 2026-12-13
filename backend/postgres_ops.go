@@ -88,6 +88,9 @@ func pruneStateBackups() error {
 		files = append(files, item{name: entry.Name(), when: info.ModTime()})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].when.After(files[j].when) })
+	if len(files) <= stateBackupRetention {
+		return nil
+	}
 	for _, old := range files[stateBackupRetention:] {
 		if err := os.Remove(filepath.Join(backupDir, old.name)); err != nil && !os.IsNotExist(err) {
 			return err
