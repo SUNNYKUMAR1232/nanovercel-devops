@@ -494,11 +494,12 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         body: JSON.stringify({ projectId: id, action }),
       });
       if (res.ok) {
-        message.success(action === 'optimized-redeploy' ? 'Optimized redeploy queued' : action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
+        if (action === 'purge' && res.status === 202) message.info('Cleanup queued. The project stays in Trash until the machine confirms deletion.')
+        else message.success(action === 'optimized-redeploy' ? 'Optimized redeploy queued' : action === 'purge' ? 'Project permanently deleted' : `Action "${action}" triggered`);
         fetchDashboardData();
         return true;
       } else {
-        message.error(`Failed to ${action} project`);
+        message.error((await res.json().catch(() => null))?.error || `Failed to ${action} project`);
       }
     } catch {
       message.error('Action request failed');
