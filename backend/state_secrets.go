@@ -10,6 +10,7 @@ import (
 func (s State) MarshalJSON() ([]byte, error) {
 	type stateAlias State
 	copyState := stateAlias(s)
+	copyState.Projects = append([]Project(nil), s.Projects...)
 	key, keyErr := secretVaultKey()
 	for i := range copyState.Projects {
 		project := &copyState.Projects[i]

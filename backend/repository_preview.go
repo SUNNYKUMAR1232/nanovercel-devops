@@ -16,7 +16,7 @@ import (
 
 var githubSegment = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
-func githubInspection(ctx context.Context, repo, branch, token string) (inspection, error) {
+func githubInspection(ctx context.Context, repo, branch, token string, selection ...string) (inspection, error) {
 	owner, name, ok := parseGitHubOwnerRepo(repo)
 	if !ok || !githubSegment.MatchString(owner) || !githubSegment.MatchString(name) || !validGitBranchName(branch) {
 		return inspection{}, errors.New("Enter a GitHub repository and valid branch.")
@@ -77,16 +77,32 @@ func githubInspection(ctx context.Context, repo, branch, token string) (inspecti
 		return inspection{}, err
 	}
 	result := inspectRepository(files)
-	for _, name := range names {
-		if isComposeFileName(path.Base(name)) {
-			data, fetchErr := get("blobs/"+blobs[name], "application/vnd.github.raw+json", 1<<20)
-			if fetchErr == nil {
-				plan := AnalyzeCompose(data)
-				result.Compose = &plan
-				check := EvaluateComposePreflight(plan, nil)
-				result.Preflight = &check
+	for _, file := range result.Containers {
+		if !isComposeFileName(path.Base(file)) {
+			continue
+		}
+		if len(selection) > 0 && selection[0] != "" {
+			if file == selection[0] {
+				result.ComposeFile = file
+				break
 			}
+			continue
+		}
+		if result.ComposeFile == "" {
+			result.ComposeFile = file
+		}
+		if regexp.MustCompile(`(?i)^(docker-)?compose\.(release|prod|production)\.ya?ml$`).MatchString(file) {
+			result.ComposeFile = file
 			break
+		}
+	}
+	if name := result.ComposeFile; name != "" {
+		data, fetchErr := get("blobs/"+blobs[name], "application/vnd.github.raw+json", 1<<20)
+		if fetchErr == nil {
+			plan := AnalyzeCompose(data)
+			result.Compose = &plan
+			check := EvaluateComposePreflight(plan, nil)
+			result.Preflight = &check
 		}
 	}
 	return result, nil
@@ -98,7 +114,7 @@ func handleRepositoryPreview(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	var req struct{ RepoURL, Branch string }
+	var req struct{ RepoURL, Branch, ComposeFile string }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil {
 		w.WriteHeader(400)
 		return
@@ -111,7 +127,7 @@ func handleRepositoryPreview(w http.ResponseWriter, r *http.Request) {
 	_, token := githubConnection(claims)
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	result, err := githubInspection(ctx, strings.TrimSpace(req.RepoURL), strings.TrimSpace(req.Branch), token)
+	result, err := githubInspection(ctx, strings.TrimSpace(req.RepoURL), strings.TrimSpace(req.Branch), token, req.ComposeFile)
 	if err != nil {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return

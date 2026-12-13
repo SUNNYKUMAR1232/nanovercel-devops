@@ -35,6 +35,7 @@ import { EnvFileUpload } from './EnvFileUpload';
 import type { useFleet } from '../useFleet';
 
 interface ProjectsPageProps {
+  canViewSecrets?: boolean;
   source: ReturnType<typeof useFleet>;
   projects: Project[];
   deployments: DeploymentRecord[];
@@ -72,6 +73,41 @@ const deployStatusColor = (status: string) => {
   return 'red';
 };
 
+function ProjectSecret({ projectId, name }: { projectId: string, name: string }) {
+  const [value, setValue] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!value) return
+    const timer = window.setTimeout(() => setValue(''), 30000)
+    return () => window.clearTimeout(timer)
+  }, [value])
+  async function reveal() {
+    if (value) return setValue('')
+    setLoading(true)
+    setError('')
+    try {
+      const response = await fetch('/api/projects/secrets/reveal', {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, name }),
+      })
+      if (!response.ok) throw Error()
+      setValue((await response.json()).value)
+    } catch {
+      setError('Only the workspace owner can reveal a saved project secret.')
+    } finally {
+      setLoading(false)
+    }
+  }
+  return <div style={{ marginBlock: 10 }}>
+    <Space wrap><strong>{name}</strong>
+      <Button size="small" loading={loading} onClick={reveal}>{value ? 'Hide' : 'Reveal'}</Button>
+    </Space>
+    <div style={{overflowWrap:'anywhere'}}>{value ? <Typography.Text code copyable>{value}</Typography.Text> : '••••••••••••'}</div>
+    {error && <Typography.Text type="warning">{error}</Typography.Text>}
+  </div>
+}
+
 function ProjectIcon({ project }: { project: Project }) {
   const [index, setIndex] = useState(0);
   const src = projectIconUrls(project)[index];
@@ -86,6 +122,7 @@ function ProjectIcon({ project }: { project: Project }) {
 }
 
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({
+  canViewSecrets,
   projects,
   source,
   deployments,
@@ -120,6 +157,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const [depLogStatus, setDepLogStatus] = useState('');
   const [depLogStage, setDepLogStage] = useState('');
   const [depLogConnection, setDepLogConnection] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'complete' | 'error'>('idle');
+  const [secretProject, setSecretProject] = useState<Project | null>(null);
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
@@ -363,6 +401,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         placement="bottomRight"
         menu={{
           items: [
+            ...(canViewSecrets ? [{ key: 'secrets', label: 'Secrets' }] : []),
             { key: 'optimized-redeploy', label: 'Redeploy (optimized)', icon: <RocketOutlined />, title: 'Redeploy using the optimized image path and automatic cleanup' },
             { key: 'start', label: 'Start', icon: <RocketOutlined /> },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
@@ -372,6 +411,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
           ],
           onClick: ({ key }) => {
+            if (key === 'secrets') setSecretProject(record);
             if (key === 'optimized-redeploy') onAction(record.id, 'optimized-redeploy');
             if (key === 'start' || key === 'restart') onAction(record.id, key);
             if (key === 'analytics') onOpenAnalytics(record);
@@ -943,6 +983,14 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         )}
       </Drawer>
 
+      {canViewSecrets && secretProject && <Drawer open title={`Secrets — ${secretProject.name}`} onClose={() => setSecretProject(null)}>
+        {Object.keys(secretProject.envVars ?? {}).length ? <>
+          <Text type="secondary">Revealed values hide after 30 seconds.</Text>
+          {Object.keys(secretProject.envVars ?? {}).sort().map(name =>
+            <ProjectSecret key={secretProject.id + ':' + name} name={name} projectId={secretProject.id} />)}
+        </> : <Empty description="No saved project secrets" />}
+      </Drawer>}
+
       <Drawer
         title={settingsProject ? `Project Settings — ${settingsProject.name}` : 'Project Settings'}
         open={Boolean(settingsProject)}
@@ -1010,7 +1058,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <Switch checkedChildren="On" unCheckedChildren="Off" />
           </Form.Item>
           <Text type="secondary">
-            Secret values are never shown. Leave a value blank to keep it unchanged, or remove a variable to delete it.
+            Leave a value blank to keep it unchanged, or remove a variable to delete it.
           </Text>
           <Space direction="vertical" size={4} style={{ marginTop: 12, marginBottom: 4 }}>
             <EnvFileUpload onParsed={importSettingsEnv} />

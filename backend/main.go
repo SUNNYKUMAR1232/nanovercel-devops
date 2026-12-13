@@ -711,6 +711,10 @@ func main() {
 			if p.EnvVars == nil {
 				p.EnvVars = map[string]string{}
 			}
+			if err := generateMissingSecrets(&p); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
 			validatedEnvVars, err := applyProjectEnvironmentChanges(nil, p.EnvVars, nil, false)
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -1309,6 +1313,7 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manualDeployRequired": true})
 	}))
+	mux.HandleFunc("/api/projects/secrets/reveal", requireAuth(revealProjectSecret))
 	mux.HandleFunc("/api/projects/secrets/rotate", requireAuth(handleProjectSecretRotation))
 
 	mux.HandleFunc("/api/projects/action", requireAuth(func(w http.ResponseWriter, r *http.Request) {

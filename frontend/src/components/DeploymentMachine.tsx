@@ -14,9 +14,6 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   const machine = Form.useWatch('machineId', form);
   const docker = mode === 'docker';
   const compose = mode === 'compose';
-  const composeFile = Form.useWatch('composeFile', form);
-  const composeOptions = [...new Set(['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml', composeFile].filter((value): value is string => Boolean(value)))]
-    .map(value => ({ value, label: value }));
   // New projects should be able to target any machine visible in the fleet.
   // Existing projects stay scoped to their tenant so a settings edit cannot
   // accidentally move them across workspaces.
@@ -28,7 +25,7 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       label: [m.name, m.publicIp || m.id, m.status === 'connected' ? 'Online' : m.status === 'pending' ? 'Pending (will queue)' : 'Offline (will queue)'].join(' / '),
     }));
   if (fleet?.includeHost && (!tenant || tenant === 'default')) {
-    options.unshift({ value: '__host__', disabled: docker || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
+    options.unshift({ value: '__host__', disabled: docker || compose || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
   }
   const hint = error ? 'Could not load machines. Refresh to retry.'
     : !fleet ? 'Loading machines...'
@@ -62,17 +59,17 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       }}>
       <Radio value="vm">
         <CloudServerOutlined />
-        <strong>Directly on VM</strong>
+        <strong>Native VM</strong>
         <small>Use the native system runtime.</small>
       </Radio>
       <Radio value="docker">
         <DockerOutlined />
-        <strong>Docker container</strong>
+        <strong>Docker</strong>
         <small>Build a Dockerfile or pull an image.</small>
       </Radio>
       <Radio value="compose">
         <ClusterOutlined />
-        <strong>Docker Compose</strong>
+        <strong>Compose</strong>
         <small>Run a multi-service application stack.</small>
       </Radio>
     </Radio.Group>
@@ -83,9 +80,6 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       { value: 'docker-image', label: 'Pull a registry image' },
     ]} />
   </Form.Item>}
-  {compose && <Form.Item name="composeFile" label="Compose configuration" initialValue="compose.yaml"
-    extra="Detected from the repository when available. You can enter any repository-relative Compose filename, such as compose.release.yaml.">
-    <Select options={composeOptions} />
-  </Form.Item>}
+
   </>;
 }

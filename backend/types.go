@@ -22,6 +22,7 @@ type Project struct {
 	ServiceName      string            `json:"serviceName"`
 	HealthPath       string            `json:"healthPath"`
 	EnvVars          map[string]string `json:"envVars"`
+	GeneratedSecrets []string `json:"generatedSecrets,omitempty"`
 	EncryptedEnvVars map[string]string `json:"encryptedEnvVars,omitempty"`
 	SecretUpdatedAt  string            `json:"secretUpdatedAt,omitempty"`
 	ComposeFile      string            `json:"composeFile,omitempty"`
