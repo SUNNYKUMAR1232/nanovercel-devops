@@ -1235,19 +1235,31 @@ def remove_project(project, deployment_id):
     project_id = project.get("id", "")
     if not valid_project_id(project_id):
         raise ValueError("invalid project ID")
-    if project.get("stack") in ("docker", "docker-image") or (shutil.which("docker") and os.path.exists("/var/run/docker.sock")):
-        for cid in project_containers(project_id):
-            docker_cli("rm", "-f", cid)
-    service_name = project.get("serviceName") or "nv-" + project_id
+    stack = project.get("stack")
+    service_name = "nv-" + project_id
     unit_path = os.path.join(SYSTEMD_UNIT_ROOT, service_name + ".service")
-    report(deployment_id, "systemd", "Stopping and removing {}.service\n".format(service_name))
-    subprocess.run(["systemctl", "disable", "--now", service_name], check=False, timeout=60)
+    report(deployment_id, "systemd", "Removing project runtime.\n")
+    if stack in ("compose", "docker", "docker-image") or (shutil.which("docker") and os.path.exists("/var/run/docker.sock")):
+        if not shutil.which("docker"):
+            raise RuntimeError("Docker is required for cleanup. Check Docker on the machine.")
+        # A project can have containers from an earlier runtime. Never execute checkout files here.
+        containers = set(project_containers(project_id))
+        if stack == "compose":
+            label = "label=com.docker.compose.project=" + compose_project_name(project_id)
+            containers.update(docker_cli("ps", "-aq", "--no-trunc", "--filter", label).splitlines())
+        if any(not re.fullmatch("[0-9a-f]{64}", cid) for cid in containers):
+            raise RuntimeError("Unexpected Docker inventory. Review Docker resources.")
+        if containers:
+            docker_cli("rm", "-f", *sorted(containers), timeout=90)
     if os.path.exists(unit_path):
+        subprocess.run(["systemctl", "disable", "--now", service_name], check=True, timeout=60)
         os.remove(unit_path)
-    subprocess.run(["systemctl", "daemon-reload"], check=False, timeout=30)
+        subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
+    report(deployment_id, "build", "Removing project files.\n")
     app_dir = os.path.join(APP_ROOT, project_id)
     if os.path.isdir(app_dir):
         shutil.rmtree(app_dir)
+    report(deployment_id, "proxy", "Synchronizing proxy routes.\n")
     sync_machine_config()
     report(deployment_id, "done", "Removed project files, service, and proxy route.\n", status="ready")
 

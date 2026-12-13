@@ -34,3 +34,24 @@ func TestRemovalScope(t *testing.T) {
 		t.Fatal("machine still registered")
 	}
 }
+
+func TestRemovalStreamRecovery(t *testing.T) {
+	d := DeploymentRecord{ID: "test-purge", Log: "queued\n"}
+	defer func() {
+		depStreamsMu.Lock()
+		delete(depStreams, d.ID)
+		depStreamsMu.Unlock()
+	}()
+	ensureRemovalStream(d)
+	s := getDepStream(d.ID)
+	lines, ch, _, _ := s.subscribe()
+	defer s.unsubscribe(ch)
+	ensureRemovalStream(d)
+	if len(lines) != 1 || lines[0] != "queued" || getDepStream(d.ID) != s {
+		t.Fatal("lost purge history or subscription on lease recovery")
+	}
+	s.finish("ready")
+	if _, ok := <-ch; ok || s.finalStatus() != "ready" {
+		t.Fatal("missing purge completion")
+	}
+}

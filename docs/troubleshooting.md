@@ -16,3 +16,9 @@
 | Analytics stays empty | Check the tracking script on the deployed site. | Verify the [dedicated domain and event route](operations.md#live-web-analytics). |
 
 When reporting an issue, include the commit, operating system, affected page, expected result and a short redacted log excerpt. Keep passwords, tokens, session cookies and private installation commands out of reports.
+
+### Project purge appears stuck
+
+Check the assigned machine heartbeat and reopen the purge log after the worker claims the job. Queued jobs can use snapshot polling. A successful purge removes its own history, so a missing record alone cannot confirm completion. Refresh Projects and Trash and check the machine inventory.
+
+Update the control plane and its Python worker together via Agent setup. The worker checks both NanoVercel and Compose project labels, allows 90 seconds for container removal, and skips missing systemd units. It retains volumes and networks. If cleanup fails, check Docker, systemd and Caddy on the assigned machine before retrying from Trash. A retry can resume after partial removal. Deleted files have no automatic rollback and require a separate backup to restore.

@@ -1431,8 +1431,8 @@ func deleteProject(projectID string) error {
 }
 
 // queueProjectRemovalLocked creates one idempotent cleanup job for a trashed
-// project. The caller must hold mu. The machine agent removes containers,
-// volumes and project files before the control plane purges metadata.
+// project. The caller must hold mu. The machine agent removes containers
+// and project files before the control plane purges metadata.
 func queueProjectRemovalLocked(projectID, machineID string) bool {
 	if strings.TrimSpace(machineID) == "" || machineID == "__host__" {
 		return false
@@ -1449,4 +1449,17 @@ func queueProjectRemovalLocked(projectID, machineID string) bool {
 		Log: "Permanent deletion requested. Waiting for machine cleanup.\n",
 	}}, appState.Deployments...)
 	return true
+}
+
+// Preserve subscribers on lease recovery and replay persisted output after restarts.
+func ensureRemovalStream(dep DeploymentRecord) {
+	depStreamsMu.Lock()
+	defer depStreamsMu.Unlock()
+	if depStreams[dep.ID] != nil {
+		return
+	}
+	stream := newDepStream()
+	stream.publish(dep.Log)
+	depStreams[dep.ID] = stream
+	pruneOldStreamsLocked(nil)
 }
