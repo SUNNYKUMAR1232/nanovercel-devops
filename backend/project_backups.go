@@ -22,6 +22,14 @@ func validBackupFrequency(value string) bool {
 	return value == backupFrequencyDaily || value == backupFrequencyWeekly || value == backupFrequencyMonthly
 }
 
+func controlPlaneBackupProject() Project {
+	return Project{
+		ID: "__control_plane__", TenantID: "default", OwnerUserID: "admin",
+		Name: "NanoVercel Control Plane", Stack: "go", Branch: "main",
+		AppDir: filepath.Dir(stateFile), Port: 9090,
+	}
+}
+
 // Backup visibility is intentionally stricter than the legacy default-tenant
 // project visibility rule. A backup can contain source files and .env values,
 // so it must stay with the project owner instead of being shared workspace-wide.
@@ -87,6 +95,10 @@ func followingBackupTime(previous time.Time, frequency string) time.Time {
 }
 
 func tenantBackupProjectLocked(claims SessionClaims, projectID string) (Project, bool) {
+	if projectID == "__control_plane__" {
+		project := controlPlaneBackupProject()
+		return project, backupProjectVisibleToClaims(claims, project)
+	}
 	for _, project := range appState.Projects {
 		if project.ID == projectID && backupProjectVisibleToClaims(claims, project) && project.DeletedAt == "" {
 			return project, true
@@ -99,7 +111,11 @@ func backupScheduleResponseLocked(claims SessionClaims) map[string]any {
 	schedules := make([]BackupSchedule, 0)
 	jobs := make([]BackupJob, 0)
 	projects := make([]Project, 0)
-	for _, project := range appState.Projects {
+	backupProjects := append([]Project(nil), appState.Projects...)
+	if backupProjectVisibleToClaims(claims, controlPlaneBackupProject()) {
+		backupProjects = append([]Project{controlPlaneBackupProject()}, backupProjects...)
+	}
+	for _, project := range backupProjects {
 		if backupProjectVisibleToClaims(claims, project) {
 			project.EnvVars = nil
 			project.WebhookKey = ""
@@ -107,7 +123,7 @@ func backupScheduleResponseLocked(claims SessionClaims) map[string]any {
 		}
 	}
 	for _, schedule := range appState.BackupSchedules {
-		for _, project := range appState.Projects {
+		for _, project := range backupProjects {
 			if project.ID == schedule.ProjectID && backupProjectVisibleToClaims(claims, project) {
 				schedules = append(schedules, schedule)
 				break
@@ -115,7 +131,7 @@ func backupScheduleResponseLocked(claims SessionClaims) map[string]any {
 		}
 	}
 	for _, job := range appState.BackupJobs {
-		for _, project := range appState.Projects {
+		for _, project := range backupProjects {
 			if project.ID == job.ProjectID && backupProjectVisibleToClaims(claims, project) {
 				jobs = append(jobs, job)
 				break
@@ -167,6 +183,8 @@ func runDueProjectBackups() {
 	var localProjects []Project
 	mu.Lock()
 	changed := false
+	backupProjects := append([]Project(nil), appState.Projects...)
+	backupProjects = append([]Project{controlPlaneBackupProject()}, backupProjects...)
 	for i := range appState.BackupSchedules {
 		schedule := &appState.BackupSchedules[i]
 		if !schedule.Enabled || schedule.NextRun == "" {
@@ -176,7 +194,7 @@ func runDueProjectBackups() {
 		if err != nil || next.After(now) {
 			continue
 		}
-		for _, project := range appState.Projects {
+		for _, project := range backupProjects {
 			projectMachineID := projectPlacementMachineID(project)
 			matchesMachine := projectMachineID == schedule.MachineID || (schedule.MachineID == "__host__" && projectMachineID == "")
 			if project.ID == schedule.ProjectID && matchesMachine && project.DeletedAt == "" {
@@ -203,6 +221,9 @@ func runDueProjectBackups() {
 
 func executeLocalProjectBackup(job BackupJob, project Project) {
 	appDir := filepath.Join("/var/lib/nanovercel/apps", project.ID)
+	if project.ID == "__control_plane__" {
+		appDir = filepath.Dir(stateFile)
+	}
 	root := filepath.Join(backupDir, "projects", project.ID)
 	archive := filepath.Join(root, project.ID+"-"+time.Now().UTC().Format("20060102-150405")+".tar.gz")
 	tmp := archive + ".tmp"
@@ -343,7 +364,9 @@ func handleProjectBackups(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		removed := false
 		for i := range appState.BackupSchedules {
-			if appState.BackupSchedules[i].ID == id && (appState.BackupSchedules[i].TenantID == claims.TenantID || claims.TenantID == "default") {
+			schedule := appState.BackupSchedules[i]
+			_, projectVisible := tenantBackupProjectLocked(claims, schedule.ProjectID)
+			if schedule.ID == id && projectVisible {
 				appState.BackupSchedules = append(appState.BackupSchedules[:i], appState.BackupSchedules[i+1:]...)
 				removed = true
 				break
@@ -405,3 +428,4 @@ func handleProjectBackupReport(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "Backup job not found"})
 }
+
