@@ -1,0 +1,22 @@
+package main
+
+import "testing"
+
+func TestEvaluateComposePreflightBlocksRequiredSecret(t *testing.T) {
+	plan := AnalyzeCompose([]byte("services:\n  db:\n    image: postgres\n    environment:\n      POSTGRES_PASSWORD: ${DB_PASSWORD:?required}"))
+	result := EvaluateComposePreflight(plan, map[string]string{})
+	if result.Ready {
+		t.Fatal("expected missing required variable to block deployment")
+	}
+	if len(result.Checks) < 2 {
+		t.Fatalf("checks=%+v", result.Checks)
+	}
+}
+
+func TestEvaluateComposePreflightAcceptsConfiguredSecret(t *testing.T) {
+	plan := AnalyzeCompose([]byte("services:\n  web:\n    image: nginx\n    environment:\n      TOKEN: ${TOKEN:?required}"))
+	result := EvaluateComposePreflight(plan, map[string]string{"TOKEN": "configured"})
+	if !result.Ready {
+		t.Fatalf("expected ready result: %+v", result)
+	}
+}
