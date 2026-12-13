@@ -287,7 +287,12 @@ func remoteProjectHealth(p Project, m Machine, host string, now time.Time) (stri
 		}
 	}
 	if fresh {
-		return remoteStatus(service, local.Code), local.Code, local.Latency
+		state := remoteStatus(service, local.Code)
+		// Loopback success does not establish that the configured domain works.
+		if state == "active" && isValidDomain(host) {
+			state = "local-only"
+		}
+		return state, local.Code, local.Latency
 	}
 	if !isMachineOnline(m, now) {
 		return "machine-offline", 0, 0

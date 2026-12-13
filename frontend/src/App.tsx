@@ -488,6 +488,24 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
 
 
 
+  const repairRouting = async (plan: NonNullable<Project['routingRepair']>) => {
+    try {
+      const response = await fetch('/api/projects/repair-routing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(plan),
+      });
+      if (response.ok) {
+        message.success('Routing saved. Allow time for the agents to sync, then check the public URL.');
+      } else {
+        message.error((await response.json().catch(() => null))?.error || 'Could not switch routing.');
+      }
+    } catch {
+      message.error('Could not confirm the switch. Check the active machine before retrying.');
+    }
+    await fetchDashboardData();
+  };
+
   const handleProjectAction = async (id: string, action: string, commit?: string, deploymentId?: string) => {
     try {
       const res = await fetch('/api/projects/action', {
@@ -814,6 +832,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                 deployments={deployments}
                 loading={loading}
                 onOpenCreate={() => setCreateOpen(true)}
+                onRepairRouting={repairRouting}
                 onAction={handleProjectAction}
                 onOpenLogs={openProjectLogs}
                 onOpenAnalytics={openAnalytics}
@@ -833,6 +852,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                 deployments={deployments}
                 loading={loading}
                 onOpenCreate={() => setCreateOpen(true)}
+                onRepairRouting={repairRouting}
                 onAction={handleProjectAction}
                 onOpenLogs={openProjectLogs}
                 onOpenAnalytics={openAnalytics}
