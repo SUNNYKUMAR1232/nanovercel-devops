@@ -22,6 +22,24 @@ func validBackupFrequency(value string) bool {
 	return value == backupFrequencyDaily || value == backupFrequencyWeekly || value == backupFrequencyMonthly
 }
 
+// Backup visibility is intentionally stricter than the legacy default-tenant
+// project visibility rule. A backup can contain source files and .env values,
+// so it must stay with the project owner instead of being shared workspace-wide.
+func backupProjectVisibleToClaims(claims SessionClaims, project Project) bool {
+	if project.ID == "__control_plane__" {
+		return claims.TenantID == "default" && claims.UserID == "admin"
+	}
+	if claims.TenantID == "" || (project.TenantID != "" && project.TenantID != claims.TenantID) {
+		return false
+	}
+	if project.OwnerUserID != "" {
+		return project.OwnerUserID == claims.UserID
+	}
+	// Legacy projects without an owner remain visible only to the primary
+	// administrator; newly created projects always have OwnerUserID set.
+	return claims.TenantID == "default" && claims.UserID == "admin"
+}
+
 func nextBackupTime(now time.Time, frequency string, hour int) time.Time {
 	if hour < 0 || hour > 23 {
 		hour = 2
@@ -70,7 +88,7 @@ func followingBackupTime(previous time.Time, frequency string) time.Time {
 
 func tenantBackupProjectLocked(claims SessionClaims, projectID string) (Project, bool) {
 	for _, project := range appState.Projects {
-		if project.ID == projectID && tenantOwnsProject(claims, project) && project.DeletedAt == "" {
+		if project.ID == projectID && backupProjectVisibleToClaims(claims, project) && project.DeletedAt == "" {
 			return project, true
 		}
 	}
@@ -80,21 +98,32 @@ func tenantBackupProjectLocked(claims SessionClaims, projectID string) (Project,
 func backupScheduleResponseLocked(claims SessionClaims) map[string]any {
 	schedules := make([]BackupSchedule, 0)
 	jobs := make([]BackupJob, 0)
+	projects := make([]Project, 0)
+	for _, project := range appState.Projects {
+		if backupProjectVisibleToClaims(claims, project) {
+			project.EnvVars = nil
+			project.WebhookKey = ""
+			projects = append(projects, project)
+		}
+	}
 	for _, schedule := range appState.BackupSchedules {
-		if schedule.TenantID == claims.TenantID || claims.TenantID == "" || claims.TenantID == "default" {
-			schedules = append(schedules, schedule)
+		for _, project := range appState.Projects {
+			if project.ID == schedule.ProjectID && backupProjectVisibleToClaims(claims, project) {
+				schedules = append(schedules, schedule)
+				break
+			}
 		}
 	}
 	for _, job := range appState.BackupJobs {
 		for _, project := range appState.Projects {
-			if project.ID == job.ProjectID && tenantOwnsProject(claims, project) {
+			if project.ID == job.ProjectID && backupProjectVisibleToClaims(claims, project) {
 				jobs = append(jobs, job)
 				break
 			}
 		}
 	}
 	sort.Slice(jobs, func(i, j int) bool { return jobs[i].QueuedAt > jobs[j].QueuedAt })
-	return map[string]any{"schedules": schedules, "jobs": jobs}
+	return map[string]any{"projects": projects, "schedules": schedules, "jobs": jobs}
 }
 
 func enqueueProjectBackupLocked(project Project, scheduleID string, retention int) (BackupJob, bool) {

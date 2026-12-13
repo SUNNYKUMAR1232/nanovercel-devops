@@ -860,7 +860,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               />
             )}
             {activeKey === 'terminal' && <TerminalConsole key={JSON.stringify([account, workspace])} scope={JSON.stringify([account, workspace])} source={fleet} />}
-            {activeKey === 'backups' && <BackupManagerPage projects={activeProjects} machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />}
+            {activeKey === 'backups' && <BackupManagerPage machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />}
             {activeKey === 'settings' && (
               <Tabs defaultActiveKey={githubTab ? 'github' : 'domains'}
                 items={[
@@ -992,7 +992,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                         <CloudDownloadOutlined /> Project Backups
                       </span>
                     ),
-                    children: <BackupManagerPage projects={activeProjects} machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />,
+                    children: <BackupManagerPage machines={fleet.fleet?.machines || []} includeHost={!!fleet.fleet?.includeHost} />,
                   },
                   {
                     key: 'trash-retention',
