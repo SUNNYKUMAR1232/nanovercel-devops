@@ -59,6 +59,7 @@ func requireSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func redactProjectForClaims(project Project, _ SessionClaims) Project {
+	project.EncryptedEnvVars = nil
 	if len(project.EnvVars) == 0 {
 		project.EnvVars = nil
 		return project

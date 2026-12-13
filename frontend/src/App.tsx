@@ -552,15 +552,11 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
       const service = createForm.getFieldValue('composePublicService');
       const mapping = createForm.getFieldValue('composePorts')?.[service];
       const port = Number(mapping?.split(':').at(-2));
-      if (compose && createForm.getFieldValue('generateSecrets')) {
-        for (const key of createForm.getFieldValue('secretNames') || []) {
-          if (!envVars[key]) envVars[key] = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
-        }
-      }
       const results = await createApplications(names.map((name, index) => {
         const app = apps[index] || values;
         return {
           ...(compose && {
+            generatedSecrets: createForm.getFieldValue('generateSecrets') ? createForm.getFieldValue('secretNames') : [],
             composeFile: createForm.getFieldValue('composeFile'),
             composePublicService: service,
             migrationServices: createForm.getFieldValue('migrationServices'),

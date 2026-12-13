@@ -1,4 +1,5 @@
 export interface Project {
+  generatedSecrets?: string[];
   machineId?: string;
   activeMachineId?: string;
   tenantId?: string;

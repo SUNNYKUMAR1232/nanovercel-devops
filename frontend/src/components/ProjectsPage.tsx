@@ -72,6 +72,41 @@ const deployStatusColor = (status: string) => {
   return 'red';
 };
 
+function GeneratedSecret({ projectId, name }: { projectId: string, name: string }) {
+  const [value, setValue] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!value) return
+    const timer = window.setTimeout(() => setValue(''), 30000)
+    return () => window.clearTimeout(timer)
+  }, [value])
+  async function reveal() {
+    if (value) return setValue('')
+    setLoading(true)
+    setError('')
+    try {
+      const response = await fetch('/api/projects/secrets/reveal', {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, name }),
+      })
+      if (!response.ok) throw Error()
+      setValue((await response.json()).value)
+    } catch {
+      setError('Only the workspace owner can reveal a saved generated secret.')
+    } finally {
+      setLoading(false)
+    }
+  }
+  return <div style={{ marginBlock: 10 }}>
+    <Space wrap><strong>{name}</strong>
+      <Button size="small" loading={loading} onClick={reveal}>{value ? 'Hide' : 'Reveal'}</Button>
+    </Space>
+    <div style={{overflowWrap:'anywhere'}}>{value ? <Typography.Text code copyable>{value}</Typography.Text> : '••••••••••••'}</div>
+    {error && <Typography.Text type="warning">{error}</Typography.Text>}
+  </div>
+}
+
 function ProjectIcon({ project }: { project: Project }) {
   const [index, setIndex] = useState(0);
   const src = projectIconUrls(project)[index];
@@ -1010,12 +1045,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             <Switch checkedChildren="On" unCheckedChildren="Off" />
           </Form.Item>
           <Text type="secondary">
-            Secret values are never shown. Leave a value blank to keep it unchanged, or remove a variable to delete it.
+            Leave a value blank to keep it unchanged, or remove a variable to delete it.
           </Text>
           <Space direction="vertical" size={4} style={{ marginTop: 12, marginBottom: 4 }}>
             <EnvFileUpload onParsed={importSettingsEnv} />
             <Text type="secondary">Upload a local .env file to add or update project secrets. Values are read in your browser.</Text>
           </Space>
+          {!!settingsProject?.generatedSecrets?.length && <section>
+            <strong>Generated secrets</strong>
+            <div>Revealed values hide after 30 seconds.</div>
+            {settingsProject.generatedSecrets.map(name => <GeneratedSecret key={settingsProject.id + ':' + name} name={name} projectId={settingsProject.id} />)}
+          </section>}
           <Form.List name="envVars">
             {(fields, { add, remove }) => (
               <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
