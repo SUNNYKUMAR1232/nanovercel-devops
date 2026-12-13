@@ -12,14 +12,20 @@ func TestAnalyzeCompose(t *testing.T) {
     image: ghcr.io/acme/web
     depends_on:
       - db
+  migrate:
+    image: stagepass-api
+    command: prisma migrate deploy
     ports:
       - "8080:8080"
     privileged: true`))
-	if len(p.Services) != 2 || p.Services[0].Name != "db" {
+	if len(p.Services) != 3 || p.Services[0].Name != "db" {
 		t.Fatalf("services=%+v", p.Services)
 	}
-	if len(p.Services[1].DependsOn) != 1 || p.Services[1].DependsOn[0] != "db" {
-		t.Fatalf("dependencies=%+v", p.Services[1].DependsOn)
+	if len(p.Services[2].DependsOn) != 1 || p.Services[2].DependsOn[0] != "db" {
+		t.Fatalf("dependencies=%+v", p.Services[2].DependsOn)
+	}
+	if !p.Services[1].Migration {
+		t.Fatalf("migration service not detected: %+v", p.Services)
 	}
 	if len(p.Variables) != 1 || p.Variables[0].Name != "DB_PASSWORD" {
 		t.Fatalf("variables=%+v", p.Variables)

@@ -15,6 +15,7 @@ type ComposePlan struct {
 type ComposeService struct {
 	Name, Image, Type string
 	Public            bool
+	Migration         bool     `json:"migration,omitempty"`
 	Ports, DependsOn  []string `json:"ports,omitempty"`
 }
 type ComposeVariable struct {
@@ -52,6 +53,14 @@ func AnalyzeCompose(data []byte) ComposePlan {
 		if strings.HasPrefix(line, "image:") {
 			s.Image = strings.TrimSpace(strings.TrimPrefix(line, "image:"))
 			s.Type = serviceType(s.Name, s.Image)
+		}
+		if strings.HasPrefix(line, "command:") || strings.HasPrefix(line, "entrypoint:") {
+			if looksLikeMigration(line) {
+				s.Migration = true
+			}
+		}
+		if strings.Contains(strings.ToLower(s.Name), "migrate") || strings.Contains(strings.ToLower(s.Name), "migration") || strings.Contains(strings.ToLower(s.Name), "prisma") {
+			s.Migration = true
 		}
 		if strings.HasPrefix(line, "ports:") {
 			s.Public = true
@@ -95,6 +104,15 @@ func AnalyzeCompose(data []byte) ComposePlan {
 	}
 	sort.Slice(plan.Variables, func(i, j int) bool { return plan.Variables[i].Name < plan.Variables[j].Name })
 	return plan
+}
+func looksLikeMigration(line string) bool {
+	v := strings.ToLower(line)
+	for _, marker := range []string{"prisma migrate", "alembic upgrade", "manage.py migrate", "knex migrate", "typeorm migration", "rails db:migrate", "flyway migrate"} {
+		if strings.Contains(v, marker) {
+			return true
+		}
+	}
+	return false
 }
 func serviceType(name, image string) string {
 	v := strings.ToLower(name + " " + image)
