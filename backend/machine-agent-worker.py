@@ -881,7 +881,11 @@ def deploy_container(project, deployment_id, work_dir, commit):
             variables.update(imported)
             project["envVars"] = variables
             report(deployment_id, "env", "Imported environment variables from the committed .env file on first deployment.\n", commit=commit, imported_env=imported)
-    internal = int(variables.pop("NV_CONTAINER_PORT", port))
+    # Keep the public/project port independent from the port the process uses
+    # inside the image.  Dockerfiles commonly expose 3000 while users choose a
+    # different host port (for example 3003).  Prefer an explicit override,
+    # then the Dockerfile EXPOSE declaration, and finally the project port.
+    internal = int(variables.pop("NV_CONTAINER_PORT", detect_dockerfile_port(work_dir, port)))
     if not 1 <= internal <= 65535:
         raise ValueError("Invalid NV_CONTAINER_PORT")
     variables.setdefault("PORT", str(internal))
@@ -1033,6 +1037,26 @@ def load_repository_env(work_dir):
         if value and "\x00" not in value:
             values[key] = value
     return values
+
+
+def detect_dockerfile_port(work_dir, fallback):
+    """Return the first valid EXPOSE port from the committed Dockerfile."""
+    path = os.path.join(work_dir, "Dockerfile")
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return fallback
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = re.match(r"(?i)^EXPOSE\s+([0-9]{1,5})(?:/(?:tcp|udp))?(?:\s|$)", line)
+        if not match:
+            continue
+        candidate = int(match.group(1))
+        if 1 <= candidate <= 65535:
+            return candidate
+    return fallback
 
 
 def repository_files(app_dir):
