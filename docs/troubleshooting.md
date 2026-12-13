@@ -21,4 +21,13 @@ When reporting an issue, include the commit, operating system, affected page, ex
 
 Check the assigned machine heartbeat and reopen the purge log after the worker claims the job. Queued jobs can use snapshot polling. A successful purge removes its own history, so a missing record alone cannot confirm completion. Refresh Projects and Trash and check the machine inventory.
 
-Update the control plane and its Python worker together via Agent setup. The worker checks both NanoVercel and Compose project labels, allows 90 seconds for container removal, and skips missing systemd units. It retains volumes and networks. If cleanup fails, check Docker, systemd and Caddy on the assigned machine before retrying from Trash. A retry can resume after partial removal. Deleted files have no automatic rollback and require a separate backup to restore.
+The control plane can use the installed Compose-capable worker?s Docker polling loop to stop and remove containers before releasing the file and proxy cleanup job. No GitHub credentials are needed for these actions. The worker checks both NanoVercel and Compose project labels, allows 90 seconds for container removal, and skips missing systemd units. It retains volumes and networks. If cleanup fails, check Docker, systemd and Caddy on the assigned machine before retrying from Trash. A retry can resume after partial removal. Deleted files have no automatic rollback and require a separate backup to restore.
+
+
+### Containers remain after deleting a Compose project
+
+Moving a project to Trash is reversible. Permanent deletion starts cleanup. On a registered remote machine, the control plane waits for Docker inventory, sends one stop or remove command at a time, and checks the exact Compose project label again before releasing the remaining cleanup job. Protected containers block the entire stack. A missing inventory does not prove deletion.
+
+If the project record is already gone, open the machine's Docker panel as workspace owner. Compare the full stack ID with the deleted project before confirming **Remove orphan stack**. Only stacks matching NanoVercel's generated project ID format without any project record are eligible. This removes writable container layers. Volumes, networks and images remain. Recover lost writable data from a separate backup.
+
+Check Docker audit history for progress. A command can be attempted three consecutive times. Cleanup stops after 256 commands or 15 minutes, and actions without progress expire after two minutes. Check the worker heartbeat and Docker availability before retrying. Retry a failed project purge from Trash. Retry a remaining orphan from Docker. Avoid downgrading the control plane while cleanup is pending because older versions do not understand the parent action.

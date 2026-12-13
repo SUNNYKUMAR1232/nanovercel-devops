@@ -11,15 +11,20 @@ import (
 )
 
 type dockerAction struct {
-	ID      string     `json:"id"`
-	Actor   string     `json:"actor"`
-	Action  string     `json:"action"`
-	Target  string     `json:"target"`
-	Name    string     `json:"name"`
-	Status  string     `json:"status"`
-	Claimed *time.Time `json:"claimed,omitempty"`
-	Created time.Time  `json:"created"`
-	Updated time.Time  `json:"updated"`
+	DeploymentID string     `json:"deploymentId,omitempty"`
+	StepID       string     `json:"stepId,omitempty"`
+	Step         string     `json:"step,omitempty"`
+	Attempts     int        `json:"attempts,omitempty"`
+	Commands     int        `json:"commands,omitempty"`
+	ID           string     `json:"id"`
+	Actor        string     `json:"actor"`
+	Action       string     `json:"action"`
+	Target       string     `json:"target"`
+	Name         string     `json:"name"`
+	Status       string     `json:"status"`
+	Claimed      *time.Time `json:"claimed,omitempty"`
+	Created      time.Time  `json:"created"`
+	Updated      time.Time  `json:"updated"`
 }
 
 type dockerContainer struct {
@@ -60,6 +65,11 @@ var dockerImage = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,254}$")
 
 func dockerTarget(action, target string, report dockerReport) (string, int) {
 	switch action {
+	case purgeStack:
+		if slices.Contains(orphanStacks(report), target) {
+			return target, 200
+		}
+		return "", 403
 	case "cleanup":
 		if target == "unused" && report.Cleanup {
 			return "Docker storage", 200
@@ -166,7 +176,7 @@ func handleDocker(w http.ResponseWriter, r *http.Request) {
 			if out.IsLog && r.URL.Query().Get("logRequest") != out.ID {
 				out = dockerOutput{}
 			}
-			writeJSON(w, 200, map[string]any{"online": online, "report": rep, "history": rows, "output": out})
+			writeJSON(w, 200, map[string]any{"orphans": orphanStacks(rep), "online": online, "report": rep, "history": rows, "output": out})
 			return
 		}
 		if req.Action == "cancel-job" || req.Action == "delete-job" {
@@ -247,7 +257,14 @@ func pollDocker(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a := &rows[0]
-		if a.Status == "running" && body.ID == a.ID && (body.Status == "failed" || body.Status == "done") {
+		if a.Action == purgeStack && dockerPending(*a) {
+			before := *a
+			job = advanceStackCleanup(m, a, body.Report, body.ID, body.Status, now)
+			if before != *a && !saveDocker(m.ID, rows) {
+				w.WriteHeader(500)
+				return
+			}
+		} else if a.Status == "running" && body.ID == a.ID && (body.Status == "failed" || body.Status == "done") {
 			a.Status = body.Status
 			a.Updated = now
 			if !saveDocker(m.ID, rows) {

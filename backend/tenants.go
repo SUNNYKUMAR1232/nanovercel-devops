@@ -915,6 +915,12 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 		var modeError string
 		if project.Stack == "compose" && !body.ComposeJobs {
 			modeError = "Update the machine agent via Resources → Agent setup before deploying Compose."
+		} else if project.Stack == "compose" && dep.MachineAction == "remove" {
+			var ready bool
+			ready, modeError = prepareComposeRemoval(dep, now)
+			if !ready && modeError == "" {
+				continue
+			}
 		} else if dep.MachineAction == "" {
 			if err := normalizeDeployment(project); err != nil {
 				modeError = err.Error()

@@ -7,6 +7,7 @@ import { Alert, Button, Drawer, Empty, Input, Popconfirm, Space, Spin, Select, T
 type Container = { id: string; name: string; status: string; image: string; protected: boolean; usage: string; stack: string }
 type Action = { id: string; actor: string; target: string; created: string; claimed?: string; name: string; action: string; status: string; updated: string }
 type Snapshot = {
+  orphans?: string[]
   online: boolean
   report: { updated: string; available: boolean; cleanup?: boolean; containers: Container[]; stacks: string[]; images: string[]; networks: string[]; volumes: string[] }
   history: Action[]
@@ -105,6 +106,19 @@ export function MachineDocker({ id, name }: { id: string; name: string }) {
       </Popconfirm>
       <Button size="small" type="text" icon={<ReloadOutlined />} aria-label="Refresh Docker" onClick={() => refresh(v => v + 1)} />
     </div>
+    {(data.orphans ?? []).map(stack => <div key={stack}>
+      <Popconfirm title={`Remove orphan stack ${stack} on ${name}?`}
+        description="Stops and removes all containers in this stack and deletes their writable layers. Volumes are retained."
+        okText="Remove containers" okButtonProps={{ danger: true }} disabled={disabled}
+        onConfirm={() => submit(stack, 'purge-stack')}>
+        <Button danger disabled={disabled}>Remove orphan stack {stack}</Button>
+      </Popconfirm>
+    </div>)}
+    {history[0]?.action === 'purge-stack' && ['failed', 'expired'].includes(history[0].status) &&
+      <Alert type="warning" title="Stack cleanup incomplete"
+        description="Check Docker availability and protected containers. Retry from Trash for a project or use Remove orphan stack if its project record is gone." />}
+    {history[0]?.action === 'purge-stack' && history[0].status === 'done' &&
+      <Alert type="success" title={`Verified no containers remain for ${history[0].target}. Volumes were retained.`} />}
     {online && !report.cleanup && <Typography.Text type="secondary">Update the machine agent to enable Docker cleanup.</Typography.Text>}
     {cleanup?.status === 'done' && output.id === cleanup.id &&
       <Alert type="success" title="Docker cleanup complete" description={output.text} />}

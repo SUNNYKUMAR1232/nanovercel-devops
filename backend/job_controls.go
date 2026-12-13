@@ -70,6 +70,15 @@ func controlDeployment(w http.ResponseWriter, p Project, id, action string) {
 		if d.ID != id || id == "" || d.ProjectID != p.ID || (p.ID == "__control_plane__" && action != "delete-job") {
 			continue
 		}
+		if d.MachineAction == "remove" && action == "cancel" {
+			for _, row := range dockerHistory(d.MachineID, time.Now()) {
+				if row.DeploymentID == d.ID && row.Status == "running" {
+					mu.Unlock()
+					writeJSON(w, 409, map[string]string{"error": "Docker cleanup has already started"})
+					return
+				}
+			}
+		}
 		if d.MachineAction == "remove" && action != "delete-job" && !(action == "cancel" && d.Status == "queued") {
 			mu.Unlock()
 			writeJSON(w, 409, map[string]string{"error": "Only queued cleanup jobs can be cancelled"})
