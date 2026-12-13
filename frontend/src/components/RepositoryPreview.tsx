@@ -1,3 +1,4 @@
+import { DatabaseOutlined, GlobalOutlined, SyncOutlined, HddOutlined, CheckCircleOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import { Button, Checkbox, Form, Input, Select, Typography } from 'antd'
 import './repositoryPreview.css'
@@ -22,8 +23,28 @@ function AppPicker({ apps, value = [], onChange, deploy }: {
 }
 
 type ComposeService = { name: string, image?: string, type?: string, public?: boolean, migration?: boolean, ports?: string[] }
-type Preview = { apps: App[], containers: string[], compose?: { services: ComposeService[], variables: { name: string, hasDefault?: boolean, requirement?: string }[], warnings: string[] }, preflight?: { ready: boolean, checks: { name: string, status: string, message: string }[] } }
+function serviceOrder(service: ComposeService) {
+  if (service.public) return 3
+  if (service.migration) return 1
+  return ['application','backend','frontend'].includes(service.type || 'application') ? 2 : 0
+}
+type Preview = { composeFile?: string, apps: App[], containers: string[], compose?: { services: ComposeService[], variables: { name: string, hasDefault?: boolean, requirement?: string }[], warnings: string[] }, preflight?: { ready: boolean, checks: { name: string, status: string, message: string }[] } }
 type Result = { key: string, data?: Preview, error?: string }
+
+function ComposeAutomation({variables}: {variables: NonNullable<Preview['compose']>['variables']}) {
+  const form = Form.useFormInstance()
+  const required = variables.filter(v=>v.requirement === ':?').map(v=>v.name)
+  const secrets = required.filter(name=>/(^|_)(PASSWORD|SECRET)$/i.test(name))
+  const entries = Form.useWatch('envVars',form) ?? []
+  const generate = Form.useWatch('generateSecrets',form)
+  const missing = required.filter(name=>!(generate && secrets.includes(name)) && !entries.some((entry:{key?:string,value?:string})=>entry?.key?.trim()===name && entry.value))
+  return <>
+    {!!secrets.length && <Form.Item name="generateSecrets" valuePropName="checked" initialValue={true} preserve={false}>
+      <Checkbox>Automatically generate missing secrets ({secrets.join(', ')})</Checkbox>
+    </Form.Item>}
+    {!!missing.length && <Typography.Text type="warning">Required environment variables · {missing.join(', ')}</Typography.Text>}
+  </>
+}
 
 export function RepositoryPreview({ settings = false, deploy = true }: { settings?: boolean, deploy?: boolean }) {
   const form = Form.useFormInstance()
@@ -37,7 +58,11 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
   const [result, setResult] = useState<Result>()
   const [attempt, retry] = useState(0)
   const supported = /^(https:\/\/github\.com\/|git@github\.com:)[\w.-]+\/[\w.-]+\/?$/.test(repo)
-  const key = JSON.stringify([repo, branch, attempt])
+  const [choice, choose] = useState<{source:string,file:string}>()
+  const source = JSON.stringify([repo, branch])
+  const savedFile = Form.useWatch('composeFile', form)
+  const file = compose && choice?.source === source ? choice.file : settings && compose ? savedFile : ''
+  const key = JSON.stringify([source, file, compose, attempt])
   const current = result?.key === key ? result : undefined
   const preview = current?.data
   const apps = preview?.apps ?? []
@@ -56,7 +81,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
     const timer = setTimeout(async () => {
       try {
         const response = await fetch('/api/projects/inspect', { method: 'POST', signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repoUrl: repo, branch }) })
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repoUrl: repo, branch, composeFile:file }) })
         const data = await response.json()
         if (!response.ok || !Array.isArray(data.apps)) throw Error(data.error || 'Preview unavailable.')
         if (controller.signal.aborted) return
@@ -64,9 +89,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         if (!settings && compose && data.compose) {
           const services = data.compose.services ?? []
           const publicService = services.find((service: ComposeService) => service.public && service.ports?.length)
-          const match = publicService?.ports?.[0]?.match(/(?:^|:)(\d+)(?:$|[-:])/)
-          const composeFile = (data.containers ?? []).find((file: string) => /(?:^|\/)(?:compose|docker-compose)(?:\.[^/]+)?\.ya?ml$/i.test(file))
-          form.setFieldsValue({ stack: 'compose', composeFile: composeFile || form.getFieldValue('composeFile') || 'compose.yaml', composePublicService: publicService?.name, port: match ? Number(match[1]) : undefined, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
+          form.setFieldsValue({ stack: 'compose', composeFile: data.composeFile, secretNames: (data.compose.variables ?? []).filter((v:{name:string,requirement:string})=>v.requirement === ':?' && /(^|_)(PASSWORD|SECRET)$/i.test(v.name)).map((v:{name:string})=>v.name), composePorts: Object.fromEntries(services.map((s:ComposeService)=>[s.name,s.ports?.[0]])), composePublicService: publicService?.name, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         }
         if (!settings && !compose && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)
@@ -82,7 +105,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
       }
     }, 550)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [repo, branch, supported, settings, key, form, docker, compose])
+  }, [repo, branch, supported, settings, key, form, docker, compose, file])
 
   const select = (dir: string) => {
     const app = apps.find(a => a.rootDir === dir)
@@ -101,6 +124,42 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
       <Input placeholder="Repository root" />
     </Form.Item>}
   </>
+  if (compose) {
+    const files = containers.filter(name => /\.ya?ml$/i.test(name))
+    const published = composeServices.filter(s => s.public && s.ports?.length)
+    const production = /\.(release|production|prod)\.ya?ml$/i.test(preview?.composeFile || '')
+    return <section className="nv-stack">
+      <Form.Item name="stack" hidden><Input /></Form.Item>
+      <Form.Item name="composeFile" label="Compose configuration" rules={[{validator: async (_, value) => {
+        if (!preview?.compose || value !== preview.composeFile) throw Error('Select a detected Compose file and wait for its preview.')
+      }}]}>
+        <Select placeholder="Choose a Compose file" loading={supported && !current}
+          options={files.map(value => ({value}))} onChange={value => choose({source,file:value})} />
+      </Form.Item>
+      {current?.error && <div>{current.error} <Button onClick={() => retry(n=>n+1)}>Retry</Button></div>}
+      {!supported && <span>Choose a GitHub repository to detect services.</span>}
+      {preview && !preview.compose && <span>No readable Compose configuration found.</span>}
+      {preview?.compose && <>
+        <Typography.Text type="success"><CheckCircleOutlined /> {production ? 'Production configuration detected' : 'Compose configuration detected'}</Typography.Text>
+        <strong>Detected services</strong>
+        {[...composeServices].sort((a,b) => serviceOrder(a) - serviceOrder(b)).map(s => {
+          const Icon = s.migration ? SyncOutlined : s.public ? GlobalOutlined : s.type === 'postgresql' ? DatabaseOutlined : HddOutlined
+          const version = s.image?.match(/postgres:(\d+)/)?.[1]
+          return <div className="nv-service" key={s.name}><Icon /><div><b>{s.name}</b>
+            <small>{s.migration ? 'Migration' : s.type === 'postgresql' ? 'PostgreSQL ' + (version || '') : s.type}</small></div>
+            <small>{s.public ? 'Public' : 'Private'}</small></div>
+        })}
+        <Form.Item name="composePublicService" hidden={published.length < 2} label="Public service">
+          <Select options={published.map(s=>({value:s.name}))} />
+        </Form.Item>
+        {composeWarnings.map((warning,i)=><Typography.Text type="warning" key={i}>{warning}</Typography.Text>)}
+        <hr />
+        {!settings && <ComposeAutomation variables={composeVariables} />}
+        {preflightChecks.filter(check => check.status !== 'passed' && !check.message.includes('Required environment variable')).map((check,i) =>
+          <Typography.Text key={i} type="warning">{check.message}</Typography.Text>)}
+      </>}
+    </section>
+  }
   if (!repo) return null
   return <section className="nv-repository">
     <strong>Repository detection</strong>
@@ -119,9 +178,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
       {!!composeWarnings.length && <Typography.Text type="warning">Security review: {composeWarnings.join(' ')}</Typography.Text>}
       {preview.preflight && <div className={preview.preflight.ready ? 'nv-preflight-ready' : 'nv-preflight-blocked'}>{preview.preflight.ready ? 'Ready for deployment review' : 'Deployment blocked until required configuration is provided'}{preflightChecks.filter(check => check.status !== 'passed').map(check => <div key={check.name}>{check.status}: {check.message}</div>)}</div>}
     </div>}
-    {!settings && compose && preview?.compose && <Form.Item name="composePublicService" label="Public Compose service" extra="This service receives the project domain. Its published host port is used for Caddy routing.">
-      <Select options={composeServices.filter(service => service.public).map(service => ({ value: service.name, label: service.name + (service.ports?.length ? ' · ' + service.ports[0] : '') }))} placeholder="Choose the public service" />
-    </Form.Item>}
+
     {!settings && <>
       <Form.Item name="stack" hidden><Input /></Form.Item>
       <Form.Item name="publishDir" hidden><Input /></Form.Item>

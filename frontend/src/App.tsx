@@ -201,6 +201,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
   const [deployOnCreate, setDeployOnCreate] = useState(true);
   const [hookChoice, setHookChoice] = useState<boolean>();
   const [domainChoice, setDomainChoice] = useState<boolean>();
+  const creatingCompose = Form.useWatch("deploymentMode", createForm) === "compose";
   const repoInput = Form.useWatch('repo_url', createForm) as string | undefined;
   const nameInput = Form.useWatch('name', createForm) as string | undefined;
   const applications = (Form.useWatch('applications', createForm) as Application[] | undefined) || [];
@@ -547,9 +548,24 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           envVars[key] = value;
         }
       }
+      const compose = values.stack === 'compose';
+      const service = createForm.getFieldValue('composePublicService');
+      const mapping = createForm.getFieldValue('composePorts')?.[service];
+      const port = Number(mapping?.split(':').at(-2));
+      if (compose && createForm.getFieldValue('generateSecrets')) {
+        for (const key of createForm.getFieldValue('secretNames') || []) {
+          if (!envVars[key]) envVars[key] = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+        }
+      }
       const results = await createApplications(names.map((name, index) => {
         const app = apps[index] || values;
         return {
+          ...(compose && {
+            composeFile: createForm.getFieldValue('composeFile'),
+            composePublicService: service,
+            migrationServices: createForm.getFieldValue('migrationServices'),
+            port: port > 0 && port <= 65535 ? port : undefined,
+          }),
           name, repoUrl: values.repo_url, branch: values.branch,
           stack: app.stack, startCmd: app.stack === 'docker-image' ? values.startCmd : undefined, rootDir: app.rootDir, publishDir: app.publishDir,
           host: useSubdomain || apps.length > 1 ? '' : values.domain,
@@ -1125,6 +1141,9 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           </div>
           <DeploymentMachine source={fleet} />
           <RepositoryPreview deploy={deployOnCreate} />
+          {creatingCompose && <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
+            Automatically configure HTTPS domain {rootDomain ? '(' + rootDomain + ')' : '(set a main domain in Settings)'}
+          </Checkbox>}
           <section className="nv-env-upload-section">
             <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 8 }}>
               <Text strong>Environment variables</Text>
@@ -1176,10 +1195,10 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
               <strong>Auto deploy</strong>
               <Text type="secondary">{deployOnCreate ? 'Deploy now and on changes to this branch.' : 'Deploy manually from Projects.'}</Text>
             </Checkbox>
-            <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
+            {!creatingCompose && <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
               <strong>Set up subdomain</strong>
               <Text type="secondary">{!rootDomain ? 'Add a main domain in Settings first.' : useSubdomain ? batch ? 'Each app gets a subdomain with a suffix if needed.' : <><code>{projectSlug || 'my-app'}.{rootDomain}</code> · A suffix is added if the name is taken.</> : 'Use a custom domain below or leave it blank.'}</Text>
-            </Checkbox>
+            </Checkbox>}
           </fieldset>
           {!batch && !useSubdomain && <Form.Item name="domain" label="Custom domain (optional)" style={{marginTop:14}}>
             <Input placeholder="app.example.com" />

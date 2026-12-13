@@ -13,16 +13,20 @@ type ComposePlan struct {
 	Warnings  []string          `json:"warnings"`
 }
 type ComposeService struct {
-	Name, Image, Type string
-	Public            bool
-	Migration         bool     `json:"migration,omitempty"`
-	Persistent        bool     `json:"persistent,omitempty"`
-	Ports             []string `json:"ports,omitempty"`
-	DependsOn         []string `json:"dependsOn,omitempty"`
+	Name       string   `json:"name"`
+	Image      string   `json:"image,omitempty"`
+	Type       string   `json:"type"`
+	Public     bool     `json:"public"`
+	Migration  bool     `json:"migration,omitempty"`
+	Persistent bool     `json:"persistent,omitempty"`
+	Ports      []string `json:"ports,omitempty"`
+	DependsOn  []string `json:"dependsOn,omitempty"`
 }
 type ComposeVariable struct {
-	Name, Default, Requirement string
-	HasDefault                 bool `json:"hasDefault"`
+	Name        string `json:"name"`
+	Default     string `json:"-"`
+	Requirement string `json:"requirement"`
+	HasDefault  bool   `json:"hasDefault"`
 }
 
 var composeVarRE = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|:\?)([^}]*))?\}`)
@@ -33,11 +37,20 @@ func AnalyzeCompose(data []byte) ComposePlan {
 	var plan ComposePlan
 	seen := map[string]bool{}
 	current := -1
+	inside := false
+	ports := false
 	inDependsOn := false
 	for _, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "services:") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if raw == line {
+			inside = strings.HasPrefix(line, "services:")
 			current = -1
+			continue
+		}
+		if !inside {
 			continue
 		}
 		if len(raw)-len(strings.TrimLeft(raw, " ")) == 2 && strings.HasSuffix(line, ":") && !strings.HasPrefix(line, "#") {
@@ -52,6 +65,9 @@ func AnalyzeCompose(data []byte) ComposePlan {
 			continue
 		}
 		s := &plan.Services[current]
+		if !strings.HasPrefix(line, "-") {
+			ports = strings.HasPrefix(line, "ports:")
+		}
 		if strings.HasPrefix(line, "image:") {
 			s.Image = strings.TrimSpace(strings.TrimPrefix(line, "image:"))
 			s.Type = serviceType(s.Name, s.Image)
@@ -85,7 +101,7 @@ func AnalyzeCompose(data []byte) ComposePlan {
 			}
 			continue
 		}
-		if strings.HasPrefix(line, "-") && strings.Contains(line, ":") && strings.Contains(line, "'") {
+		if ports && strings.HasPrefix(line, "- ") && strings.Contains(line, ":") {
 			s.Ports = append(s.Ports, strings.Trim(line[2:], " '\""))
 		}
 		if line != "" && !strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "condition:") {

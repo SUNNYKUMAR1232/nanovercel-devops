@@ -1,11 +1,11 @@
 .nv-mode { container-type: inline-size }
 .nv-mode .nv-mode-options {
-  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; width: 100%;
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; width: 100%;
 }
 .nv-mode .nv-mode-options .ant-radio-wrapper {
   --accent: #8973ef;
-  align-items: flex-start; position: relative; padding: 15px; margin: 0;
-  border: 1px solid #8590ac42; border-radius: 13px; min-width: 0;
+  align-items: center; justify-content: center; text-align:center; position: relative; padding: 10px 2px; margin: 0;
+  border: 1px solid #8590ac42; border-radius: 7px; min-width: 0;
   transition: background .16s, border-color .16s;
 }
 .nv-mode .nv-mode-options .ant-radio-wrapper:last-child { --accent: #358ded }
@@ -14,16 +14,19 @@
   background: linear-gradient(120deg, color-mix(in srgb,var(--accent) 13%,transparent), transparent);
 }
 .nv-mode .ant-radio-wrapper:focus-within { outline: 2px solid var(--accent); outline-offset: 3px }
-.nv-mode .nv-mode-options .ant-radio { position: absolute; top: 16px; right: 16px }
-.nv-mode .nv-mode-options .ant-radio + span { display: grid; gap: 4px; padding: 0 }
+.nv-mode .nv-mode-options .ant-radio { position: absolute; opacity:0 }
+.nv-mode .nv-mode-options .ant-radio + span { display: grid; justify-items:center; gap: 4px; padding: 0 }
 .nv-mode .nv-mode-options .anticon {
-  font-size: 24px; width: 38px; height: 38px; justify-content: center; color: var(--accent);
-  background: color-mix(in srgb,var(--accent) 14%,transparent); border-radius: 10px; margin-bottom: 5px;
+  font-size: 17px; color: inherit;
 }
-.nv-mode strong { font-size: 14px }
-.nv-mode small { font-size: 12px; opacity: .78; line-height: 1.45 }
-@container (max-width: 395px) {
-  .nv-mode .nv-mode-options { grid-template-columns: 1fr; gap: 8px }
-  .nv-mode .nv-mode-options .ant-radio + span { grid-template-columns: 38px 1fr; column-gap: 12px; padding-right: 24px }
-  .nv-mode .nv-mode-options .anticon { grid-row: span 2; margin: 0 }
-}
+.nv-mode .ant-radio-wrapper-checked .anticon { color:#999aff }
+.nv-mode strong { font-size: 13px }
+.nv-mode small { display:none }
+.nv-stack { display:grid; gap:12px; margin-bottom:16px; min-width:0 }
+.nv-stack .ant-form-item { margin-bottom:0 }
+.nv-stack .ant-select { border-radius:22px }
+.nv-service { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; min-width:0 }
+.nv-service b { display:block; overflow-wrap:anywhere }
+.nv-service small { opacity:.8 }
+.nv-stack hr { width:100%; border:0; border-top:1px solid #8885 }
+.nv-stack .ant-checkbox-inner { border-radius:50% }

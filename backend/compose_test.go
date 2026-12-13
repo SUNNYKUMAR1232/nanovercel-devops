@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestAnalyzeCompose(t *testing.T) {
 	p := AnalyzeCompose([]byte(`services:
@@ -50,7 +54,16 @@ func TestAnalyzeComposeReleaseLayout(t *testing.T) {
     ports: ["127.0.0.1:8180:8080"]
   migrate:
     build:
-      target: migrate`))
+      target: migrate
+volumes:
+  pgdata:`))
+	if len(p.Services) != 4 {
+		t.Fatal(p.Services)
+	}
+	encoded, err := json.Marshal(p)
+	if err != nil || !strings.Contains(string(encoded), `"name":"web"`) || !strings.Contains(string(encoded), `"public":true`) {
+		t.Fatal(string(encoded), err)
+	}
 	byName := map[string]ComposeService{}
 	for _, service := range p.Services {
 		byName[service.Name] = service
