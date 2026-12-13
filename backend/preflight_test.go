@@ -30,3 +30,11 @@ func TestEvaluateComposePreflightChecksStatefulVolume(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateComposePreflightBlocksDependencyCycle(t *testing.T) {
+	plan := ComposePlan{Services: []ComposeService{{Name: "api", DependsOn: []string{"worker"}}, {Name: "worker", DependsOn: []string{"api"}}}}
+	result := EvaluateComposePreflight(plan, nil)
+	if result.Ready {
+		t.Fatal("expected dependency cycle to block")
+	}
+}

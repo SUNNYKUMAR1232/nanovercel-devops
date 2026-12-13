@@ -1,5 +1,7 @@
 package main
 
+import "fmt"
+
 type PreflightCheck struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"` // passed | warning | blocked
@@ -45,5 +47,43 @@ func EvaluateComposePreflight(plan ComposePlan, values map[string]string) Deploy
 			out.Checks = append(out.Checks, PreflightCheck{"volume:" + service.Name, status, message})
 		}
 	}
+	if cycle := composeDependencyCycle(plan.Services); cycle != "" {
+		out.Ready = false
+		out.Checks = append(out.Checks, PreflightCheck{"dependencies", "blocked", fmt.Sprintf("Dependency cycle detected: %s", cycle)})
+	}
 	return out
+}
+
+func composeDependencyCycle(services []ComposeService) string {
+	graph := map[string][]string{}
+	for _, service := range services {
+		graph[service.Name] = service.DependsOn
+	}
+	state := map[string]int{}
+	stack := []string{}
+	var visit func(string) string
+	visit = func(name string) string {
+		if state[name] == 1 {
+			return name
+		}
+		if state[name] == 2 {
+			return ""
+		}
+		state[name] = 1
+		stack = append(stack, name)
+		for _, dep := range graph[name] {
+			if cycle := visit(dep); cycle != "" {
+				return cycle
+			}
+		}
+		stack = stack[:len(stack)-1]
+		state[name] = 2
+		return ""
+	}
+	for _, service := range services {
+		if cycle := visit(service.Name); cycle != "" {
+			return cycle
+		}
+	}
+	return ""
 }
