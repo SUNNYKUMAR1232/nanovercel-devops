@@ -31,18 +31,23 @@ function serviceOrder(service: ComposeService) {
 type Preview = { composeFile?: string, apps: App[], containers: string[], compose?: { services: ComposeService[], variables: { name: string, hasDefault?: boolean, requirement?: string }[], warnings: string[] }, preflight?: { ready: boolean, checks: { name: string, status: string, message: string }[] } }
 type Result = { key: string, data?: Preview, error?: string }
 
-function ComposeAutomation({variables}: {variables: NonNullable<Preview['compose']>['variables']}) {
+function ComposeAutomation({variables, useSubdomain}: {variables: NonNullable<Preview['compose']>['variables'], useSubdomain: boolean}) {
   const form = Form.useFormInstance()
   const required = variables.filter(v=>v.requirement === ':?').map(v=>v.name)
   const secrets = required.filter(name=>/(^|_)(PASSWORD|SECRET)$/i.test(name))
   const entries = Form.useWatch('envVars',form) ?? []
-  const missing = required.filter(name=>!secrets.includes(name) && !entries.some((entry:{key?:string,value?:string})=>entry?.key?.trim()===name && entry.value))
+  const domain = Form.useWatch('domain', form)
+  const missing = required.filter(name=>name !== 'APP_ORIGIN' && !secrets.includes(name) && !entries.some((entry:{key?:string,value?:string})=>entry?.key?.trim()===name && entry.value))
+  const needsOrigin = required.includes('APP_ORIGIN') && !entries.some((entry:{key?:string,value?:string}) => entry?.key?.trim() === 'APP_ORIGIN' && entry.value?.trim())
   return <>
+    {needsOrigin && (useSubdomain || domain?.trim()
+      ? <Typography.Text type="secondary">APP_ORIGIN will use the assigned project URL.</Typography.Text>
+      : <Typography.Text type="warning">Choose a domain below or enter APP_ORIGIN.</Typography.Text>)}
     {!!missing.length && <Typography.Text type="warning">Required environment variables · {missing.join(', ')}</Typography.Text>}
   </>
 }
 
-export function RepositoryPreview({ settings = false, deploy = true }: { settings?: boolean, deploy?: boolean }) {
+export function RepositoryPreview({ settings = false, deploy = true, useSubdomain = false }: { settings?: boolean, deploy?: boolean, useSubdomain?: boolean }) {
   const form = Form.useFormInstance()
   const repo = String(Form.useWatch(settings ? 'repoUrl' : 'repo_url', form) || '').trim()
   const branch = String(Form.useWatch('branch', form) || 'main').trim()
@@ -84,6 +89,9 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         setResult({ key, data })
         if (!settings && compose && data.compose) {
           const services = data.compose.services ?? []
+          form.setFieldValue('autoAppOrigin', (data.compose.variables ?? []).some(
+            (variable: {name: string, requirement?: string}) => variable.name === 'APP_ORIGIN' && variable.requirement === ':?'
+          ))
           const publicService = services.find((service: ComposeService) => service.public && service.ports?.length)
           form.setFieldsValue({ stack: 'compose', composeFile: data.composeFile, secretNames: (data.compose.variables ?? []).filter((v:{name:string,requirement:string})=>v.requirement === ':?' && /(^|_)(PASSWORD|SECRET)$/i.test(v.name)).map((v:{name:string})=>v.name), composePorts: Object.fromEntries(services.map((s:ComposeService)=>[s.name,s.ports?.[0]])), composePublicService: publicService?.name, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         }
@@ -150,7 +158,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         </Form.Item>
         {composeWarnings.map((warning,i)=><Typography.Text type="warning" key={i}>{warning}</Typography.Text>)}
         <hr />
-        {!settings && <ComposeAutomation variables={composeVariables} />}
+        {!settings && <ComposeAutomation variables={composeVariables} useSubdomain={useSubdomain} />}
         {preflightChecks.filter(check => check.status !== 'passed' && !check.message.includes('Required environment variable')).map((check,i) =>
           <Typography.Text key={i} type="warning">{check.message}</Typography.Text>)}
       </>}

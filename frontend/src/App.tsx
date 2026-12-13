@@ -557,6 +557,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         return {
           ...(compose && {
             generatedSecrets: createForm.getFieldValue('secretNames') ?? [],
+            autoAppOrigin: createForm.getFieldValue('autoAppOrigin') === true,
             composeFile: createForm.getFieldValue('composeFile'),
             composePublicService: service,
             migrationServices: createForm.getFieldValue('migrationServices'),
@@ -1138,7 +1139,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             </Form.Item>
           </div>
           <DeploymentMachine source={fleet} />
-          <RepositoryPreview deploy={deployOnCreate} />
+          <RepositoryPreview deploy={deployOnCreate} useSubdomain={useSubdomain} />
           {creatingCompose && <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
             Automatically configure HTTPS domain {rootDomain ? '(' + rootDomain + ')' : '(set a main domain in Settings)'}
           </Checkbox>}
