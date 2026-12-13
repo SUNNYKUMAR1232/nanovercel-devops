@@ -35,7 +35,10 @@ func handleProjectSecretRotation(w http.ResponseWriter, r *http.Request) {
 	requested := map[string]bool{}
 	for _, name := range body.Keys {
 		name = strings.TrimSpace(name)
-		if name == "" || !validEnvironmentVariableKey(name) { writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid environment variable name"}); return }
+		if name == "" || !validEnvironmentVariableKey(name) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid environment variable name"})
+			return
+		}
 		requested[name] = true
 	}
 	mu.Lock()
@@ -66,7 +69,11 @@ func handleProjectSecretRotation(w http.ResponseWriter, r *http.Request) {
 		project.EnvVars[name] = value
 		rotated = append(rotated, name)
 	}
-	if len(requested) > 0 && len(rotated) == 0 { mu.Unlock(); writeJSON(w, http.StatusNotFound, map[string]string{"error": "No requested secret variables were found"}); return }
+	if len(requested) > 0 && len(rotated) == 0 {
+		mu.Unlock()
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No requested secret variables were found"})
+		return
+	}
 	encrypted, err := EncryptSecretMap(key, project.EnvVars, projectSecretOwner(*project))
 	if err != nil {
 		mu.Unlock()
