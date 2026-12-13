@@ -81,3 +81,4 @@ The [Go server](backend/main.go) serves the [dashboard](frontend/src/App.tsx) an
 
 [Developer setup](docs/development.md) · [Configuration](docs/server.md#configuration) · [Troubleshooting](docs/troubleshooting.md)
  
+ 
