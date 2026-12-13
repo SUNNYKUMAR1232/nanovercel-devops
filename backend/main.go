@@ -359,6 +359,7 @@ func stackDefaults(stack string, port int) (string, string) {
 func main() {
 	loadState()
 	startStateBackupScheduler()
+	startProjectBackupScheduler()
 	if os.Getenv("GOCACHE") == "" {
 		_ = os.Setenv("GOCACHE", "/tmp/go-build")
 	}
@@ -1712,6 +1713,8 @@ func main() {
 		invalidateHostCaches()
 		writeJSON(w, 201, map[string]any{"backup": b, "backups": listBackups()})
 	}))
+	mux.HandleFunc("/api/backups/projects", handleProjectBackups)
+	mux.HandleFunc("/api/machines/backups/report", handleProjectBackupReport)
 
 	mux.HandleFunc("/api/backups/download", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Base(r.URL.Query().Get("name"))

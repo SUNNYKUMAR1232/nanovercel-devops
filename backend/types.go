@@ -53,6 +53,35 @@ type DeploymentRecord struct {
 	ClaimedAt         string `json:"claimedAt,omitempty"`
 }
 
+type BackupSchedule struct {
+	ID        string `json:"id"`
+	TenantID  string `json:"tenantId,omitempty"`
+	ProjectID string `json:"projectId"`
+	MachineID string `json:"machineId"`
+	Frequency string `json:"frequency"` // daily | weekly | monthly
+	Hour      int    `json:"hour"`
+	Retention int    `json:"retention"`
+	Enabled   bool   `json:"enabled"`
+	LastRun   string `json:"lastRun,omitempty"`
+	NextRun   string `json:"nextRun"`
+	CreatedAt string `json:"createdAt"`
+}
+
+type BackupJob struct {
+	ID         string `json:"id"`
+	ScheduleID string `json:"scheduleId"`
+	ProjectID  string `json:"projectId"`
+	MachineID  string `json:"machineId"`
+	Status     string `json:"status"` // queued | running | ready | failed
+	QueuedAt   string `json:"queuedAt"`
+	StartedAt  string `json:"startedAt,omitempty"`
+	FinishedAt string `json:"finishedAt,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Size       string `json:"size,omitempty"`
+	Retention  int    `json:"retention,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
 type MachineDeploymentJob struct {
 	InspectRepository bool    `json:"inspectRepository,omitempty"`
 	DeploymentID      string  `json:"deploymentId"`
@@ -178,23 +207,25 @@ type Machine struct {
 }
 
 type State struct {
-	DockerHistory map[string][]dockerAction `json:"dockerHistory,omitempty"`
-	GitHubLinks   map[string]githubLink `json:"githubLinks,omitempty"`
-	Projects      []Project             `json:"projects"`
-	Deployments   []DeploymentRecord    `json:"deployments"`
-	Incidents     []IncidentRecord      `json:"incidents"`
-	Tenants       []Tenant              `json:"tenants,omitempty"`
-	Users         []TenantUser          `json:"users,omitempty"`
-	Machines      []Machine             `json:"machines,omitempty"`
-	DemoProjects  []DemoProject         `json:"demoProjects,omitempty"`
-	DemoUsageDate string                `json:"demoUsageDate,omitempty"`
-	DemoChatCount int                   `json:"demoChatCount,omitempty"`
-	MainDomain    string                `json:"mainDomain,omitempty"`
-	MainDomainSSL bool                  `json:"mainDomainSsl,omitempty"`
-	Security      SecurityConfig        `json:"security"`
-	DNSAuto       DNSAutoConfig         `json:"dnsAuto"`
-	GroqAI        GroqAIConfig          `json:"groqAi"`
-	GitHub        GitHubConfig          `json:"github"`
+	DockerHistory   map[string][]dockerAction `json:"dockerHistory,omitempty"`
+	GitHubLinks     map[string]githubLink     `json:"githubLinks,omitempty"`
+	Projects        []Project                 `json:"projects"`
+	Deployments     []DeploymentRecord        `json:"deployments"`
+	BackupSchedules []BackupSchedule          `json:"backupSchedules,omitempty"`
+	BackupJobs      []BackupJob               `json:"backupJobs,omitempty"`
+	Incidents       []IncidentRecord          `json:"incidents"`
+	Tenants         []Tenant                  `json:"tenants,omitempty"`
+	Users           []TenantUser              `json:"users,omitempty"`
+	Machines        []Machine                 `json:"machines,omitempty"`
+	DemoProjects    []DemoProject             `json:"demoProjects,omitempty"`
+	DemoUsageDate   string                    `json:"demoUsageDate,omitempty"`
+	DemoChatCount   int                       `json:"demoChatCount,omitempty"`
+	MainDomain      string                    `json:"mainDomain,omitempty"`
+	MainDomainSSL   bool                      `json:"mainDomainSsl,omitempty"`
+	Security        SecurityConfig            `json:"security"`
+	DNSAuto         DNSAutoConfig             `json:"dnsAuto"`
+	GroqAI          GroqAIConfig              `json:"groqAi"`
+	GitHub          GitHubConfig              `json:"github"`
 }
 
 type SystemMetrics struct {

@@ -820,6 +820,55 @@ func handleMachineJobClaim(w http.ResponseWriter, r *http.Request) {
 			dep.ClaimedAt = ""
 		}
 	}
+	for i := range appState.BackupJobs {
+		backup := &appState.BackupJobs[i]
+		if backup.MachineID != appState.Machines[machineIndex].ID || backup.Status != "running" {
+			continue
+		}
+		started, err := time.Parse(time.RFC3339, backup.StartedAt)
+		if err != nil || now.Sub(started) > 30*time.Minute {
+			backup.Status = "queued"
+			backup.StartedAt = ""
+		}
+	}
+	// Backups use the same authenticated machine poll, but have their own
+	// queue so they never appear as deployments in project history.
+	for i := len(appState.BackupJobs) - 1; i >= 0; i-- {
+		backup := &appState.BackupJobs[i]
+		if backup.MachineID != appState.Machines[machineIndex].ID || backup.Status != "queued" || busy[backup.ProjectID] {
+			continue
+		}
+		var project *Project
+		for j := range appState.Projects {
+			if appState.Projects[j].ID == backup.ProjectID && appState.Projects[j].TenantID == appState.Machines[machineIndex].TenantID && appState.Projects[j].DeletedAt == "" && projectPlacementMachineID(appState.Projects[j]) == backup.MachineID {
+				cp := appState.Projects[j]
+				project = &cp
+				break
+			}
+		}
+		if project == nil {
+			backup.Status = "failed"
+			backup.Error = "Project is unavailable to this machine."
+			backup.FinishedAt = now.Format(time.RFC3339)
+			continue
+		}
+		backup.Status = "running"
+		backup.StartedAt = now.Format(time.RFC3339)
+		project.AppDir = "/var/lib/nanovercel/apps/" + project.ID
+		project.TenantID = ""
+		project.EnvVars = nil
+		if err := saveStateLocked(); err != nil {
+			backup.Status = "queued"
+			backup.StartedAt = ""
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to save backup lease"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"job":      map[string]any{"deploymentId": backup.ID, "backupId": backup.ID, "action": "backup", "retention": backup.Retention, "project": *project},
+			"parallel": true,
+		})
+		return
+	}
 	// Records are newest first. Claim the oldest eligible project first.
 	for i := len(appState.Deployments) - 1; i >= 0; i-- {
 		dep := &appState.Deployments[i]

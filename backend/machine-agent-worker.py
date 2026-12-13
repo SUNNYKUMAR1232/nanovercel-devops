@@ -1067,6 +1067,58 @@ def ensure_env_example(work_dir, variables):
         return False
 
 
+def run_project_backup(job):
+    """Create a private, machine-local archive for one deployed project."""
+    project = job.get("project") or {}
+    project_id = project.get("id", "")
+    if not valid_project_id(project_id):
+        raise ValueError("invalid project ID")
+    app_dir = os.path.realpath(os.path.join(APP_ROOT, project_id))
+    app_root = os.path.realpath(APP_ROOT) + os.sep
+    if not app_dir.startswith(app_root) or not os.path.isdir(app_dir):
+        raise ValueError("project directory is not available on this machine")
+    backup_root = Path("/var/lib/nanovercel/backups/projects") / project_id
+    backup_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    archive = backup_root / (project_id + "-" + stamp + ".tar.gz")
+    temporary = backup_root / ("." + archive.name + ".tmp")
+    excludes = [".git", "node_modules", ".next/cache", "dist", "build", ".venv", "coverage"]
+    command = ["tar", "--create", "--gzip", "--file", str(temporary)]
+    for item in excludes:
+        command.append("--exclude=" + item)
+    command.extend(["--directory", app_dir, "."])
+    try:
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=900)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, archive)
+        retention = max(1, min(100, int(job.get("retention") or 14)))
+        archives = sorted((path for path in backup_root.glob("*.tar.gz") if path.is_file()), key=lambda path: path.stat().st_mtime, reverse=True)
+        for old in archives[retention:]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        size = archive.stat().st_size
+        if size < 1024 * 1024:
+            size_text = "{:.1f} KB".format(size / 1024)
+        else:
+            size_text = "{:.2f} MB".format(size / (1024 * 1024))
+        api_post("/api/machines/backups/report", {
+            "backupId": job.get("backupId") or job.get("deploymentId"),
+            "status": "ready", "name": archive.name, "size": size_text,
+        })
+    except Exception as error:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        api_post("/api/machines/backups/report", {
+            "backupId": job.get("backupId") or job.get("deploymentId"),
+            "status": "failed", "error": str(error)[:1024],
+        })
+        raise
+
+
 def detect_dockerfile_port(work_dir, fallback):
     """Return the first valid EXPOSE port from the committed Dockerfile."""
     path = os.path.join(work_dir, "Dockerfile")
@@ -1140,6 +1192,9 @@ def run_job(job):
     project_id = project.get("id", "")
     commit = ""
     try:
+        if job.get("action") == "backup":
+            run_project_backup(job)
+            return
         if job.get("action") == "remove":
             remove_project(project, deployment_id)
             return
@@ -1303,7 +1358,7 @@ def execute_claim(job):
         run_job(job)
     finally:
         with active_job_lock:
-            active_jobs.pop(job["deploymentId"], None)
+            active_jobs.pop(job.get("deploymentId") or job.get("backupId"), None)
         slot_available.set()
 
 
@@ -1322,7 +1377,7 @@ def fill_slots(pool, limit):
         with active_job_lock:
             if project_id in busy:
                 raise RuntimeError("Duplicate project lease")
-            active_jobs[job["deploymentId"]] = (project_id, response.get("parallel"))
+            active_jobs[job.get("deploymentId") or job.get("backupId")] = (project_id, response.get("parallel"))
         pool.submit(execute_claim, job)
         if not response.get("parallel"):
             return
