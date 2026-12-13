@@ -80,3 +80,4 @@ flowchart LR
 The [Go server](backend/main.go) serves the [dashboard](frontend/src/App.tsx) and coordinates deployments. The [Gemini service](backend/gemini/README.md) is optional. Built-in machine health checks work without an AI provider.
 
 [Developer setup](docs/development.md) · [Configuration](docs/server.md#configuration) · [Troubleshooting](docs/troubleshooting.md)
+ 
