@@ -1116,11 +1116,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           </Form.Item>
           </section>
           <div className="nv-create-pair">
-            <Form.Item name="name" label="Project name" rules={[{ required: true, whitespace: true, message: 'Enter a project name' },
-              { validator: async () => {
-                const slug = String(createForm.getFieldValue('name') || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-                if (!slug || (useSubdomain && slug.length > 63)) throw new Error('Use a valid project name' + (useSubdomain ? ' up to 63 characters' : ''));
-              } }]}>
+            <Form.Item name="name" label="Project name" rules={[{ required: true, whitespace: true, message: 'Enter a project name' }]}>
               <Input placeholder="my-app" />
             </Form.Item>
             <Form.Item name="branch" label="Branch" initialValue="main">
@@ -1182,7 +1178,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             </Checkbox>
             <Checkbox checked={useSubdomain} disabled={!rootDomain || creating} onChange={e => setDomainChoice(e.target.checked)}>
               <strong>Set up subdomain</strong>
-              <Text type="secondary">{!rootDomain ? 'Add a main domain in Settings first.' : useSubdomain ? batch ? 'Create one subdomain per selected app.' : <><code>{projectSlug || 'my-app'}.{rootDomain}</code> · Point DNS to the selected machine.</> : 'Use a custom domain below or leave it blank.'}</Text>
+              <Text type="secondary">{!rootDomain ? 'Add a main domain in Settings first.' : useSubdomain ? batch ? 'Each app gets a subdomain with a suffix if needed.' : <><code>{projectSlug || 'my-app'}.{rootDomain}</code> · A suffix is added if the name is taken.</> : 'Use a custom domain below or leave it blank.'}</Text>
             </Checkbox>
           </fieldset>
           {!batch && !useSubdomain && <Form.Item name="domain" label="Custom domain (optional)" style={{marginTop:14}}>

@@ -223,8 +223,38 @@ func autoSubdomainEnabled(p Project) bool {
 	return p.AutoSubdomain == nil || *p.AutoSubdomain
 }
 
+func newProjectID() string { return "prj-" + randomHex(12) }
+
+func (p Project) dnsLabel() string {
+	if p.SubdomainLabel != "" {
+		return p.SubdomainLabel
+	}
+	return p.ID // Existing projects keep their original URLs.
+}
+
+// Reserve labels under the creation lock, including projects that can be restored.
+func allocateProjectLabel(p Project, projects []Project) string {
+	base := sanitizeProjectID(p.Name)
+	if base == "" {
+		base = p.ID
+	}
+	base = strings.TrimRight(base[:min(len(base), 63)], "-")
+	used := make(map[string]bool)
+	for _, other := range projects {
+		used[other.dnsLabel()] = true
+		if host := sanitizeDomain(other.Host); host != "" {
+			label, _, _ := strings.Cut(host, ".")
+			used[label] = true
+		}
+	}
+	label := base
+	for used[label] {
+		label = strings.TrimRight(base[:min(len(base), 54)], "-") + "-" + randomHex(4)
+	}
+	return label
+}
+
 // effectiveProjectHost returns the public hostname and TLS flag for p.
-// Explicit project Host overrides the automatic <id>.<mainDomain> subdomain.
 func effectiveProjectHost(p Project, mainDomain string, mainDomainSSL bool) (string, bool) {
 	explicit := sanitizeDomain(p.Host)
 	md := sanitizeDomain(mainDomain)
@@ -234,7 +264,7 @@ func effectiveProjectHost(p Project, mainDomain string, mainDomainSSL bool) (str
 		}
 	}
 	if autoSubdomainEnabled(p) && isValidDomain(md) && p.ID != "" {
-		sub := sanitizeDomain(p.ID + "." + md)
+		sub := sanitizeDomain(p.dnsLabel() + "." + md)
 		if isValidDomain(sub) {
 			return sub, mainDomainSSL
 		}

@@ -668,15 +668,11 @@ func main() {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid project domain"})
 				return
 			}
-			if p.ID == "" {
-				p.ID = sanitizeProjectID(p.Name)
-			} else {
-				p.ID = sanitizeProjectID(p.ID)
-			}
-			if p.ID == "" {
-				writeJSON(w, 400, map[string]string{"error": "Invalid project ID (must contain alphanumeric or hyphen)"})
+			if p.Name == "" {
+				writeJSON(w, 400, map[string]string{"error": "Project name is required"})
 				return
 			}
+			p.ID = newProjectID()
 			role, err := normalizeRole(p.Role, p.Stack)
 			if err != nil {
 				writeJSON(w, 400, map[string]string{"error": err.Error()})
@@ -757,7 +753,7 @@ func main() {
 				}
 				if existing.ID == p.ID {
 					mu.Unlock()
-					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID already exists"})
+					writeJSON(w, http.StatusConflict, map[string]string{"error": "Project ID collision. Retry creation."})
 					return
 				}
 				if projectUsesPort(p) && projectUsesPort(existing) && existing.Port == p.Port {
@@ -772,11 +768,12 @@ func main() {
 				p.TenantID = "default"
 			}
 			p.OwnerUserID = claims.UserID
+			p.SubdomainLabel = allocateProjectLabel(p, appState.Projects)
 			if p.AutoSubdomain != nil && *p.AutoSubdomain {
 				root, _ := getTenantMainDomainLocked(p.TenantID)
-				if p.Host != "" || !isValidDomain(root) || !isValidDomain(p.ID+"."+root) || len(p.ID) > 63 {
+				if p.Host != "" || !isValidDomain(root) || !isValidDomain(p.SubdomainLabel+"."+root) {
 					mu.Unlock()
-					writeJSON(w, 400, map[string]string{"error": "Automatic subdomains require a valid workspace domain, a project ID up to 63 characters and no custom domain."})
+					writeJSON(w, 400, map[string]string{"error": "Automatic subdomains require a valid workspace domain and no custom domain."})
 					return
 				}
 			}
