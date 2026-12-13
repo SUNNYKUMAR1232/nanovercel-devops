@@ -10,6 +10,8 @@ Start with the dashboard on your computer or install the control plane on a dedi
 2. [Connect GitHub](access.md#dashboard-sign-in) for a private repository, or use a public repository URL.
 3. [Deploy a static site](deploy.md#deploy-a-vite-site) and verify the published page.
 
+For the complete operator and developer reference, see the [NanoVercel user and technical guide](guide.md).
+
 ### Run your projects
 
 | Guide | What you can do |
