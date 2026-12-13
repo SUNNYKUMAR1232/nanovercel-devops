@@ -2,10 +2,22 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"errors"
+	"os"
 	"regexp"
 	"strings"
 )
+
+func secretVaultKey() ([]byte, error) {
+	value := strings.TrimSpace(os.Getenv("NANOVERCEL_SECRET_KEY"))
+	if len(value) < 32 {
+		return nil, errors.New("NANOVERCEL_SECRET_KEY must contain at least 32 characters")
+	}
+	digest := sha256.Sum256([]byte(value))
+	return digest[:], nil
+}
 
 var secretNameRE = regexp.MustCompile(`(?i)(password|secret|token|api[_-]?key|private[_-]?key)`)
 

@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 func TestGenerateSecretIsRandomAndSufficient(t *testing.T) {
 	a, err := GenerateSecret(32)
@@ -23,5 +26,19 @@ func TestRedactEnv(t *testing.T) {
 	}
 	if out["APP_ORIGIN"] != "https://example.test" {
 		t.Fatalf("non-secret changed: %+v", out)
+	}
+}
+
+func TestSecretVaultKeyRequiresConfiguration(t *testing.T) {
+	old := os.Getenv("NANOVERCEL_SECRET_KEY")
+	defer os.Setenv("NANOVERCEL_SECRET_KEY", old)
+	os.Setenv("NANOVERCEL_SECRET_KEY", "short")
+	if _, err := secretVaultKey(); err == nil {
+		t.Fatal("expected weak key to be rejected")
+	}
+	os.Setenv("NANOVERCEL_SECRET_KEY", "01234567890123456789012345678901")
+	key, err := secretVaultKey()
+	if err != nil || len(key) != 32 {
+		t.Fatalf("key derivation failed: %v", err)
 	}
 }
