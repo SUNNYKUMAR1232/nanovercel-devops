@@ -24,5 +24,17 @@ class ComposeLifecycleTest(unittest.TestCase):
             self.assertEqual(calls[2][-3:], ("up", "-d", "--wait"))
             self.assertIn("--status", calls[3])
 
+    def test_runtime_env_file_is_removed_and_not_in_args(self):
+        with patch.dict(os.environ, NANOVERCEL_AGENT_TOKEN="dummy", NANOVERCEL_AGENT_SERVER="https://example.invalid"):
+            worker = runpy.run_path(str(Path(__file__).with_name("machine-agent-worker.py")))
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "compose.yaml").write_text("services: {}")
+            calls = []
+            worker["deploy_compose"].__globals__["docker_cli"] = lambda *args, **kwargs: calls.append(args) or ("web" if "--status" in args else "")
+            worker["deploy_compose"].__globals__["report"] = Mock()
+            worker["deploy_compose"]({"id": "stagepass", "envVars": {"DB_PASSWORD": "never-log-me"}}, "dep", root, "abc")
+            self.assertFalse((Path(root) / ".nanovercel.compose.env").exists())
+            self.assertNotIn("never-log-me", repr(calls))
+
 
 if __name__ == "__main__": unittest.main()
