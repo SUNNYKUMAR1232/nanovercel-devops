@@ -963,6 +963,7 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 	syncDNS := false
 	projectID := ""
 	cleanupMachineID := ""
+	cleanupProjectID := ""
 	found := false
 	for i := range appState.Deployments {
 		dep := &appState.Deployments[i]
@@ -1013,6 +1014,7 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 					dep.Stage = "done"
 					if dep.MachineAction == "remove" {
 						cleanupMachineID = dep.MachineID
+						cleanupProjectID = dep.ProjectID
 					}
 				}
 				for j := range appState.Projects {
@@ -1064,6 +1066,23 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 	}
 	if cleanupMachineID != "" {
 		mu.Lock()
+		if cleanupProjectID != "" {
+			remainingProjects := make([]Project, 0, len(appState.Projects))
+			for _, project := range appState.Projects {
+				if project.ID != cleanupProjectID {
+					remainingProjects = append(remainingProjects, project)
+				}
+			}
+			appState.Projects = remainingProjects
+			remainingDeployments := make([]DeploymentRecord, 0, len(appState.Deployments))
+			for _, item := range appState.Deployments {
+				if item.ProjectID != cleanupProjectID || item.ID == body.DeploymentID {
+					remainingDeployments = append(remainingDeployments, item)
+				}
+			}
+			appState.Deployments = remainingDeployments
+			syncDNS = true
+		}
 		pending := false
 		for _, dep := range appState.Deployments {
 			if dep.MachineID == cleanupMachineID && dep.MachineAction == "remove" && dep.Status != "ready" && dep.Status != "failed" {
