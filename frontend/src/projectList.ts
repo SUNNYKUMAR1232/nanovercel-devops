@@ -40,12 +40,24 @@ export function latestDeployments(deployments: DeploymentRecord[]) {
   return latest
 }
 
-export function historyServiceActions(project: Project | undefined, job: DeploymentRecord, jobs: DeploymentRecord[]) {
-  if (!project || project.id !== job.projectId || project.deletedAt || project.id === controlPlane.id ||
-      ['static', 'frontend-static'].includes(project.stack || '') || job.machineAction === 'remove' ||
-      (job.machineId || '') !== (project.activeMachineId || project.machineId || '') ||
-      jobs.some(d => d.projectId === project.id && ['running', 'building', 'queued'].includes(d.status))) return []
-  return ['start', 'restart', 'stop']
+export function historyJobControls(project: Project | undefined, job: DeploymentRecord, jobs: DeploymentRecord[]) {
+  const panel = job.projectId === controlPlane.id
+  const cleanup = job.machineAction === 'remove'
+  const busy = jobs.some(d => d.projectId === job.projectId && ['running', 'building', 'queued'].includes(d.status))
+  const reason = panel ? 'NanoVercel manages this service outside History.'
+    : cleanup ? 'Cleanup jobs have no service to start or stop.'
+    : !project || project.id !== job.projectId ? 'Project unavailable.'
+    : project.deletedAt ? 'Restore the project to manage its service.'
+    : busy ? 'Wait for the active job to finish.'
+    : ['static', 'frontend-static'].includes(project.stack || '') ? 'Static sites have no service process.'
+    : (job.machineId || '') !== (project.activeMachineId || project.machineId || '') ? 'This deployment belongs to a different machine.' : ''
+  return {
+    reason,
+    services: reason ? [] : ['start', 'restart', 'stop'],
+    canDelete: (panel || !!project) && ['failed', 'cancelled', 'ready', 'success'].includes(job.status),
+    retryCleanup: cleanup && !!project?.deletedAt && !busy && !!job.machineId &&
+      job.machineId === (project.activeMachineId || project.machineId) && ['failed', 'cancelled'].includes(job.status),
+  }
 }
 
 export function projectIconUrls(project: Project) {

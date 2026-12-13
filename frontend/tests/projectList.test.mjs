@@ -1,6 +1,21 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import { historyServiceActions, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../src/projectList.ts'
+import { historyJobControls, latestDeployments, projectIconUrls, projectList, serviceHealth } from '../src/projectList.ts'
+
+const historyServiceActions = (...args) => historyJobControls(...args).services
+
+test('cleanup and panel history allow record deletion without service commands', () => {
+  const p = { id: 'app', machineId: 'vm', deletedAt: 'today' }
+  const d = { projectId: p.id, machineId: 'vm', machineAction: 'remove', status: 'failed' }
+  const cleanup = historyJobControls(p, d, [d])
+  assert.ok(cleanup.canDelete && cleanup.retryCleanup && cleanup.reason)
+  assert.deepEqual(cleanup.services, [])
+  assert.equal(historyJobControls(p, { ...d, status: 'queued' }, []).canDelete, false)
+  assert.equal(historyJobControls(p, { ...d, machineId: 'old' }, []).retryCleanup, false)
+  const panel = historyJobControls(undefined, { projectId: '__control_plane__', status: 'ready' }, [])
+  assert.ok(panel.canDelete && panel.reason)
+  assert.deepEqual(panel.services, [])
+})
 
 test('history controls target only idle projects on the displayed machine', () => {
   const project = { id: 'app', machineId: 'old', activeMachineId: 'current' }

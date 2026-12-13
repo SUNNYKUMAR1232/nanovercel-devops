@@ -812,7 +812,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             )}
             {activeKey === 'history' && (
               <ProjectsPage
-                projects={activeProjects}
+                projects={projects}
                 deployments={deployments}
                 loading={loading}
                 onOpenCreate={() => setCreateOpen(true)}

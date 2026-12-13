@@ -526,7 +526,7 @@ func main() {
 				projsSnapshot = append(projsSnapshot, p)
 			}
 		}
-		rawDeps := append([]DeploymentRecord(nil), appState.Deployments...)
+		rawDeps := visibleHistory(claims, projsSnapshot, appState.Deployments)
 		incs := append([]IncidentRecord(nil), appState.Incidents...)
 		mainDomain, mainDomainSSL := getTenantMainDomainLocked(claims.TenantID)
 		dnsAutoSnap := appState.DNSAuto
@@ -1325,6 +1325,19 @@ func main() {
 			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
 			return
 		}
+		claims, ok := getRequestClaims(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+			return
+		}
+		if body.ProjectID == "__control_plane__" {
+			if body.Action != "delete-job" || !canManagePanelHistory(claims) {
+				writeJSON(w, 403, map[string]string{"error": "Control plane action unavailable"})
+				return
+			}
+			controlDeployment(w, Project{ID: body.ProjectID}, body.DeploymentID, body.Action)
+			return
+		}
 		mu.RLock()
 		var proj *Project
 		for i := range appState.Projects {
@@ -1337,11 +1350,6 @@ func main() {
 		mu.RUnlock()
 		if proj == nil {
 			writeJSON(w, 404, map[string]string{"error": "Project not found"})
-			return
-		}
-		claims, ok := getRequestClaims(r)
-		if !ok {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 			return
 		}
 		if !tenantOwnsProject(claims, *proj) {

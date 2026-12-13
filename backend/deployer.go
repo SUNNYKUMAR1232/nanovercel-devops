@@ -1419,7 +1419,7 @@ func queueProjectRemovalLocked(projectID, machineID string) bool {
 		return false
 	}
 	for _, dep := range appState.Deployments {
-		if dep.ProjectID == projectID && dep.MachineID == machineID && dep.MachineAction == "remove" && dep.Status != "failed" && dep.Status != "ready" {
+		if dep.ProjectID == projectID && dep.MachineID == machineID && dep.MachineAction == "remove" && dep.Status != "failed" && dep.Status != "ready" && dep.Status != "cancelled" {
 			return true
 		}
 	}
