@@ -1,6 +1,6 @@
 import { Button, Form, Radio, Select } from 'antd';
 import './deploymentMode.css';
-import { CloudServerOutlined, DockerOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CloudServerOutlined, DockerOutlined, ClusterOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { useFleet } from '../useFleet';
 import type { Project } from '../types';
 import { controlPlane } from '../projectList';
@@ -13,6 +13,7 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   const mode = Form.useWatch('deploymentMode', form);
   const machine = Form.useWatch('machineId', form);
   const docker = mode === 'docker';
+  const compose = mode === 'compose';
   // New projects should be able to target any machine visible in the fleet.
   // Existing projects stay scoped to their tenant so a settings edit cannot
   // accidentally move them across workspaces.
@@ -45,12 +46,12 @@ export function DeploymentMachine({ source, project }: { source: Source; project
   <Form.Item name="deploymentMode" label="Run application" initialValue="vm" className="nv-mode">
     <Radio.Group className="nv-mode-options" aria-label="Deployment mode"
       onChange={e => {
-        const container = e.target.value === 'docker';
+        const container = e.target.value === 'docker' || e.target.value === 'compose';
         if (container && machine === '__host__') form.setFieldValue('machineId', undefined);
-        const originalDocker = project?.stack === 'docker' || project?.stack === 'docker-image';
+        const originalDocker = project?.stack === 'docker' || project?.stack === 'docker-image' || project?.stack === 'compose';
         const restore = project && originalDocker === container;
         form.setFieldsValue({
-          stack: restore ? project.stack : container ? 'docker' : project ? 'node' : undefined,
+          stack: restore ? project.stack : e.target.value === 'compose' ? 'compose' : container ? 'docker' : project ? 'node' : undefined,
           startCmd: restore ? project.startCmd : '', buildCmd: restore ? project.buildCmd : '',
           publishDir: restore ? project.publishDir : '', rootDir: project?.rootDir || '',
           applications: [],
@@ -66,6 +67,11 @@ export function DeploymentMachine({ source, project }: { source: Source; project
         <strong>Docker container</strong>
         <small>Build a Dockerfile or pull an image.</small>
       </Radio>
+      <Radio value="compose">
+        <ClusterOutlined />
+        <strong>Docker Compose</strong>
+        <small>Run a multi-service application stack.</small>
+      </Radio>
     </Radio.Group>
   </Form.Item>
   {docker && <Form.Item name="stack" label="Container source" rules={[{ required: true }]}>
@@ -73,6 +79,10 @@ export function DeploymentMachine({ source, project }: { source: Source; project
       { value: 'docker', label: 'Build from Dockerfile' },
       { value: 'docker-image', label: 'Pull a registry image' },
     ]} />
+  </Form.Item>}
+  {compose && <Form.Item name="composeFile" label="Compose configuration" initialValue="compose.yaml"
+    extra="The file is validated on the target machine before services start. Use a repository-relative path.">
+    <Select options={["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"].map(value => ({ value, label: value }))} />
   </Form.Item>}
   </>;
 }

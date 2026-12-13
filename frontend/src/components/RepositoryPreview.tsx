@@ -32,6 +32,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
   const root = Form.useWatch('rootDir', form)
   const runtime = Form.useWatch('stack', form)
   const docker = Form.useWatch('deploymentMode', form) === 'docker'
+  const compose = Form.useWatch('deploymentMode', form) === 'compose'
   const selected = Form.useWatch('applications', form) as App[] | undefined
   const [result, setResult] = useState<Result>()
   const [attempt, retry] = useState(0)
@@ -43,8 +44,8 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
   const chosen = preview?.apps.find(app => app.rootDir === root)
 
   useEffect(() => {
-    if (!settings && !docker) form.setFieldsValue({ applications: [], rootDir: undefined, stack: undefined, publishDir: undefined })
-    if (!supported || docker) return
+    if (!settings && !docker && !compose) form.setFieldsValue({ applications: [], rootDir: undefined, stack: undefined, publishDir: undefined })
+    if (!supported || (docker && !compose)) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
@@ -68,7 +69,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
       }
     }, 550)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [repo, branch, supported, settings, key, form, docker])
+  }, [repo, branch, supported, settings, key, form, docker, compose])
 
   const select = (dir: string) => {
     const app = preview?.apps.find(a => a.rootDir === dir)
@@ -80,7 +81,7 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
     if (preview && !chosen) throw Error(preview.apps.length ? 'Choose the app to deploy.' : 'Save without auto deploy and configure custom commands in Settings.')
     if (chosen?.issue) throw Error(chosen.issue)
   }
-  if (docker) return <>
+  if (docker && !compose) return <>
     {runtime === 'docker-image' ? <Form.Item name="startCmd" label="Registry image" extra="Auto-filled from the GitHub repository. Change it for a different registry or tag." rules={[{ required: true, whitespace: true, message: 'Enter an image reference' }]}>
       <Input placeholder="registry.example.com/team/app:1.0" />
     </Form.Item> : !settings && <Form.Item name="rootDir" label="Dockerfile folder" extra="The application should listen on PORT. For a fixed port, set NV_CONTAINER_PORT in settings.">
