@@ -62,6 +62,7 @@ import { DataTable } from './components/DataTable';
 import { TerminalConsole } from './components/TerminalConsole';
 import { githubAuthError } from './githubAuthError';
 import { SecretManagerPage } from './components/SecretManagerPage';
+import { EnvFileUpload } from './components/EnvFileUpload';
 import './index.css';
 import './shell.css';
 
@@ -523,12 +524,22 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
     }
   };
 
-  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; startCmd?: string; applications?: Application[]; stack?: string; rootDir?: string; publishDir?: string }) => {
+  const handleCreateProject = async (values: { name: string; repo_url: string; branch: string; domain: string; machineId: string; startCmd?: string; applications?: Application[]; stack?: string; rootDir?: string; publishDir?: string; envVars?: Array<{ key?: string; value?: string }> }) => {
     if (creating) return;
     setCreating(true);
     try {
       const apps = values.applications || [];
       const names = applicationNames(values.name, apps);
+      const envVars: Record<string, string> = {};
+      for (const entry of values.envVars || []) {
+        const key = entry.key?.trim() || '';
+        const value = entry.value || '';
+        if (key || value) {
+          if (!key || !value) throw new Error('Every environment variable needs a name and value.');
+          if (Object.prototype.hasOwnProperty.call(envVars, key)) throw new Error(`Duplicate environment variable: ${key}`);
+          envVars[key] = value;
+        }
+      }
       const results = await createApplications(names.map((name, index) => {
         const app = apps[index] || values;
         return {
@@ -537,6 +548,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           host: useSubdomain || apps.length > 1 ? '' : values.domain,
           autoDeploy: deployOnCreate, autoWebhook: installHook, autoSubdomain: useSubdomain,
           machineId: values.machineId === '__host__' ? '' : values.machineId,
+          envVars,
         };
       }));
       const failures: number[] = [];
@@ -1099,6 +1111,42 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
           </div>
           <DeploymentMachine source={fleet} />
           <RepositoryPreview deploy={deployOnCreate} />
+          <section className="nv-env-upload-section">
+            <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 8 }}>
+              <Text strong>Environment variables</Text>
+              <Space wrap>
+                <EnvFileUpload onParsed={(uploaded) => {
+                  const current = (createForm.getFieldValue('envVars') || []) as Array<{ key?: string; value?: string }>;
+                  const rows = [...current];
+                  for (const [key, value] of Object.entries(uploaded)) {
+                    const existing = rows.find((row) => row.key?.trim() === key);
+                    if (existing) existing.value = value;
+                    else rows.push({ key, value });
+                  }
+                  createForm.setFieldValue('envVars', rows);
+                }} />
+                <Text type="secondary">Upload .env to use its values for this deployment. Read locally in your browser.</Text>
+              </Space>
+              <Form.List name="envVars">
+                {(fields, { add, remove }) => (
+                  <Space direction="vertical" style={{ width: '100%' }}>
+                    {fields.map((field) => (
+                      <Space key={field.key} align="start" wrap style={{ width: '100%' }}>
+                        <Form.Item {...field} name={[field.name, 'key']} style={{ width: 210, maxWidth: '100%', marginBottom: 0 }}>
+                          <Input placeholder="VARIABLE_NAME" autoComplete="off" />
+                        </Form.Item>
+                        <Form.Item {...field} name={[field.name, 'value']} style={{ width: 250, maxWidth: '100%', marginBottom: 0 }}>
+                          <Input.Password placeholder="Value" autoComplete="new-password" />
+                        </Form.Item>
+                        <Button danger type="text" icon={<DeleteOutlined />} aria-label="Remove environment variable" onClick={() => remove(field.name)} />
+                      </Space>
+                    ))}
+                    <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ key: '', value: '' })}>Add environment variable</Button>
+                  </Space>
+                )}
+              </Form.List>
+            </Space>
+          </section>
           {batch && <div className="nv-batch-targets" aria-live="polite">
             <strong>Projects to create</strong>
             {batchNames.map((name, index) => <div key={name}><code>{applications[index].rootDir}</code> → {name}{useSubdomain ? '.' + rootDomain : ''}</div>)}

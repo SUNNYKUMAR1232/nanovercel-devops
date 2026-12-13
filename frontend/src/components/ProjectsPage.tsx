@@ -30,6 +30,7 @@ import type { DeploymentRecord, Project } from '../types';
 const { Text } = Typography;
 
 import { DeploymentMachine } from './DeploymentMachine';
+import { EnvFileUpload } from './EnvFileUpload';
 import type { useFleet } from '../useFleet';
 
 interface ProjectsPageProps {
@@ -452,6 +453,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     } finally {
       setSettingsSaving(false);
     }
+  };
+
+  const importSettingsEnv = (uploaded: Record<string, string>) => {
+    const current = (settingsForm.getFieldValue('envVars') || []) as Array<{ key?: string; value?: string }>;
+    const rows = [...current];
+    for (const [key, value] of Object.entries(uploaded)) {
+      const existing = rows.find((row) => row.key?.trim() === key);
+      if (existing) existing.value = value;
+      else rows.push({ key, value });
+    }
+    settingsForm.setFieldValue('envVars', rows);
   };
 
   const renderDeploymentActions = (deployment: DeploymentRecord) => {
@@ -964,6 +976,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           <Text type="secondary">
             Secret values are never shown. Leave a value blank to keep it unchanged, or remove a variable to delete it.
           </Text>
+          <Space direction="vertical" size={4} style={{ marginTop: 12, marginBottom: 4 }}>
+            <EnvFileUpload onParsed={importSettingsEnv} />
+            <Text type="secondary">Upload a local .env file to add or update project secrets. Values are read in your browser.</Text>
+          </Space>
           <Form.List name="envVars">
             {(fields, { add, remove }) => (
               <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
