@@ -1319,9 +1319,10 @@ func main() {
 			return
 		}
 		var body struct {
-			ProjectID string `json:"projectId"`
-			Action    string `json:"action"` // deploy | rollback | restart | stop | start | db-seed
-			Commit    string `json:"commit"`
+			ProjectID    string `json:"projectId"`
+			Action       string `json:"action"` // deploy | rollback | restart | stop | start | db-seed
+			DeploymentID string `json:"deploymentId"`
+			Commit       string `json:"commit"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, 400, map[string]string{"error": "Invalid JSON"})
@@ -1351,6 +1352,15 @@ func main() {
 			return
 		}
 		switch body.Action {
+		case "cancel", "retry", "delete-job", "start", "stop", "restart":
+			if claims.Role != "owner" && (proj.Stack == "docker" || proj.Stack == "docker-image") {
+				writeJSON(w, 403, map[string]string{"error": "Docker controls require workspace owner access"})
+				return
+			}
+		}
+		switch body.Action {
+		case "cancel", "retry", "delete-job":
+			controlDeployment(w, *proj, body.DeploymentID, body.Action)
 		case "deploy", "optimized-redeploy":
 			trigger := "manual"
 			if body.Action == "optimized-redeploy" {
@@ -1374,6 +1384,14 @@ func main() {
 			}
 			writeJSON(w, http.StatusAccepted, map[string]any{"deployment": rec})
 		case "restart", "start", "stop":
+			if proj.DeletedAt != "" || proj.ID == "__control_plane__" {
+				writeJSON(w, 409, map[string]string{"error": "Project unavailable"})
+				return
+			}
+			if projectPlacementMachineID(*proj) != "" {
+				queueRuntimeAction(w, *proj, body.Action)
+				return
+			}
 			if isStaticStack(proj.Stack) {
 				if body.Action == "restart" || body.Action == "start" {
 					mu.RLock()
@@ -1389,7 +1407,23 @@ func main() {
 				writeJSON(w, 200, map[string]any{"ok": true, "output": "Static SPA has no systemd process to stop"})
 				return
 			}
+			if proj.ServiceName != "nv-"+proj.ID {
+				writeJSON(w, 409, map[string]string{"error": "Unmanaged service"})
+				return
+			}
 			out, err := exec.Command("systemctl", body.Action, proj.ServiceName).CombinedOutput()
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": string(out)})
+				return
+			}
+			mu.Lock()
+			for i, p := range appState.Projects {
+				if p.ID == proj.ID && p.TenantID == proj.TenantID {
+					appState.Projects[i].LastStatus = runtimeStatus(body.Action)
+				}
+			}
+			err = saveStateLocked()
+			mu.Unlock()
 			writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
 		case "delete":
 			if !isStaticStack(proj.Stack) && proj.ServiceName != "" {

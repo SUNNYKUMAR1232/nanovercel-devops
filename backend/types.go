@@ -50,6 +50,8 @@ type DeploymentRecord struct {
 	MachineID         string `json:"machineId,omitempty"`
 	PreviousMachineID string `json:"previousMachineId,omitempty"`
 	MachineAction     string `json:"machineAction,omitempty"`
+	CancelRequested   bool   `json:"cancelRequested,omitempty"`
+	CanCancel         bool   `json:"canCancel,omitempty"`
 	ClaimedAt         string `json:"claimedAt,omitempty"`
 }
 

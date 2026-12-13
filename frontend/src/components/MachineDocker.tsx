@@ -253,7 +253,7 @@ export function MachineDocker({ id, name }: { id: string; name: string }) {
         <div className="nv-engine-tools">
           {search('history', 'Search actions, users or targets')}
           <Select aria-label="Filter audit status" value={status} onChange={setStatus}
-            options={['all', 'done', 'running', 'queued', 'failed', 'expired'].map(value => ({
+            options={['all', 'done', 'running', 'queued', 'failed', 'expired', 'cancelled'].map(value => ({
               value, label: value === 'all' ? 'All statuses' : value[0].toUpperCase() + value.slice(1),
             }))} />
         </div>
@@ -273,6 +273,18 @@ export function MachineDocker({ id, name }: { id: string; name: string }) {
               <dt>Request</dt><dd><code>{row.id}</code></dd>
               <dt>Target</dt><dd><code>{row.target}</code></dd>
             </dl>
+            <Space wrap>
+              {row.status === 'queued' && <Popconfirm title="Cancel this queued Docker action?" onConfirm={() => submit(row.id, 'cancel-job')}>
+                <Button size="small" disabled={sending}>Cancel</Button>
+              </Popconfirm>}
+              {['failed', 'cancelled'].includes(row.status) && ['start','stop','restart','pull','stack-up','stack-restart','stack-stop'].includes(row.action) &&
+                <Popconfirm title={`Retry ${row.action} on ${row.name}?`} onConfirm={() => submit(row.target, row.action)}>
+                  <Button size="small" disabled={disabled}>Retry</Button>
+                </Popconfirm>}
+              {!['queued','running'].includes(row.status) && <Popconfirm title="Delete this audit entry?" description="This permanently removes the record only." onConfirm={() => submit(row.id, 'delete-job')}>
+                <Button size="small" danger disabled={sending}>Delete record</Button>
+              </Popconfirm>}
+            </Space>
           </details>)}
           {!actions.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={history.length ? 'No matching actions' : 'No actions recorded yet'} />}
         </div>

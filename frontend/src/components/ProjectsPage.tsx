@@ -39,7 +39,7 @@ interface ProjectsPageProps {
   deployments: DeploymentRecord[];
   loading: boolean;
   onOpenCreate: () => void;
-  onAction: (id: string, action: string, commit?: string) => void;
+  onAction: (id: string, action: string, commit?: string, deploymentId?: string) => void;
   onUpdateProject: (id: string, settings: Record<string, unknown>) => Promise<boolean>;
   onOpenAnalytics: (project: Project) => void;
   onOpenLogs: (project: Project) => void;
@@ -363,6 +363,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         menu={{
           items: [
             { key: 'optimized-redeploy', label: 'Redeploy (optimized)', icon: <RocketOutlined />, title: 'Redeploy using the optimized image path and automatic cleanup' },
+            { key: 'start', label: 'Start', icon: <RocketOutlined /> },
             { key: 'restart', label: 'Restart', icon: <ReloadOutlined /> },
             { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
             { key: 'build-log', label: 'Build log', icon: <BuildOutlined />, disabled: !latest,
@@ -371,7 +372,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           ],
           onClick: ({ key }) => {
             if (key === 'optimized-redeploy') onAction(record.id, 'optimized-redeploy');
-            if (key === 'restart') onAction(record.id, 'restart');
+            if (key === 'start' || key === 'restart') onAction(record.id, key);
             if (key === 'analytics') onOpenAnalytics(record);
             if (key === 'build-log' && latest) void openDeployLog(latest);
             if (key === 'logs') onOpenLogs(record);
@@ -493,6 +494,10 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
 
   const renderDeploymentActions = (deployment: DeploymentRecord) => {
     const project = projectMap.get(deployment.projectId);
+    const managed = project && project.id !== '__control_plane__' && deployment.machineAction !== 'remove';
+    const cancel = deployment.status === 'queued' || ((deployment.status === 'building' || (deployment.status === 'running' && deployment.canCancel)) &&
+      ['git', 'env', 'build'].includes(deployment.stage || ''));
+    const jobAction = (action: string) => onAction(deployment.projectId, action, undefined, deployment.id);
     const isCurrent =
       project?.lastCommit &&
       deployment.commit &&
@@ -504,7 +509,17 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
         <Button size="small" icon={<FileTextOutlined />} onClick={() => openDeployLog(deployment)}>
           Build Log
         </Button>
-        {deployment.commit && (
+        {managed && cancel && <Popconfirm title="Cancel this job?" description="A running build command may finish before cancellation takes effect."
+          onConfirm={() => jobAction('cancel')} okText="Cancel job" cancelText="Keep running">
+          <Button size="small" danger disabled={deployment.cancelRequested}>{deployment.cancelRequested ? 'Cancelling' : 'Cancel'}</Button>
+        </Popconfirm>}
+        {managed && !project.deletedAt && ['failed', 'cancelled'].includes(deployment.status) &&
+          <Popconfirm title="Retry this job?" description={deployment.machineAction ? deployment.machineAction + ' service' : deployment.commit ? 'Rebuild ' + deployment.commit : 'Use the latest branch revision'}
+            onConfirm={() => jobAction('retry')}><Button size="small" icon={<ReloadOutlined />}>Retry</Button></Popconfirm>}
+        {managed && ['failed', 'cancelled', 'ready', 'success'].includes(deployment.status) &&
+          <Popconfirm title="Delete this history record and log?" description="Running services are unaffected." okText="Delete" okButtonProps={{danger:true}}
+            onConfirm={() => jobAction('delete-job')}><Button size="small" danger>Delete</Button></Popconfirm>}
+        {managed && !deployment.machineAction && deployment.commit && (
           <Popconfirm
             title={`Rollback ${project?.name || 'project'} to ${deployment.commit.slice(0, 8)}?`}
             description="This checks out that commit, rebuilds, and restarts the service."

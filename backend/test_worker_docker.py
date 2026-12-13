@@ -7,6 +7,18 @@ from unittest.mock import Mock, patch
 
 
 class DockerTests(unittest.TestCase):
+    def test_service_stop_uses_project_container(self):
+        self.agent["report"] = Mock()
+        self.agent["project_containers"] = Mock(return_value=["a"*64])
+        self.cli.return_value = "false"
+        self.agent["run_job"]({"deploymentId": "d", "action": "stop", "project": {"id": "app", "stack": "docker"}})
+        self.cli.assert_called_with("stop", "a"*64, timeout=60)
+
+    def test_cancel_before_launch(self):
+        self.agent["api_post"] = Mock(return_value={"cancelled": True})
+        with self.assertRaises(self.agent["DeploymentCancelled"]):
+            self.agent["report"]("d", "systemd")
+
     def setUp(self):
         with patch.dict(os.environ, NANOVERCEL_AGENT_TOKEN="dummy", NANOVERCEL_AGENT_SERVER="https://example.invalid"):
             self.agent = runpy.run_path(str(Path(__file__).with_name("machine-agent-worker.py")))["docker_action"].__globals__

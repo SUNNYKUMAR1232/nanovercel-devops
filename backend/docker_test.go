@@ -45,6 +45,20 @@ func TestDockerAuditFlow(t *testing.T) {
 	send("one", "owner", "remove", 403)
 	poll("first", "", false)
 	send("one", "owner", "invalid", 400)
+	send("one", "owner", "start", 202)
+	containerID := target
+	target = appState.DockerHistory["a"][0].ID
+	send("one", "owner", "delete-job", 409)
+	send("two", "owner", "cancel-job", 404)
+	send("one", "owner", "cancel-job", 204)
+	cancelledID := target
+	target = containerID
+	if strings.Contains(poll("first", "", false), cancelledID) {
+		t.Fatal("cancelled job dispatched")
+	}
+	target = cancelledID
+	send("one", "owner", "delete-job", 204)
+	target = containerID
 	send("one", "owner", "logs", 202)
 	send("one", "owner", "logs", 409)
 	id := appState.DockerHistory["a"][0].ID
