@@ -36,5 +36,15 @@ class ComposeLifecycleTest(unittest.TestCase):
             self.assertFalse((Path(root) / ".nanovercel.compose.env").exists())
             self.assertNotIn("never-log-me", repr(calls))
 
+    def test_empty_running_service_report_fails_and_cleans_up(self):
+        with patch.dict(os.environ, NANOVERCEL_AGENT_TOKEN="dummy", NANOVERCEL_AGENT_SERVER="https://example.invalid"):
+            worker = runpy.run_path(str(Path(__file__).with_name("machine-agent-worker.py")))
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "compose.yaml").write_text("services: {}")
+            worker["deploy_compose"].__globals__["docker_cli"] = lambda *args, **kwargs: ""
+            worker["deploy_compose"].__globals__["report"] = Mock()
+            with self.assertRaises(RuntimeError): worker["deploy_compose"]({"id": "stagepass"}, "dep", root, "abc")
+            self.assertFalse((Path(root) / ".nanovercel.compose.env").exists())
+
 
 if __name__ == "__main__": unittest.main()
