@@ -21,7 +21,8 @@ function AppPicker({ apps, value = [], onChange, deploy }: {
   </div>
 }
 
-type Preview = { apps: App[], containers: string[] }
+type ComposeService = { name: string, image?: string, type?: string, public?: boolean, ports?: string[] }
+type Preview = { apps: App[], containers: string[], compose?: { services: ComposeService[], variables: { name: string, hasDefault?: boolean, requirement?: string }[], warnings: string[] }, preflight?: { ready: boolean, checks: { name: string, status: string, message: string }[] } }
 type Result = { key: string, data?: Preview, error?: string }
 
 export function RepositoryPreview({ settings = false, deploy = true }: { settings?: boolean, deploy?: boolean }) {
@@ -97,6 +98,13 @@ export function RepositoryPreview({ settings = false, deploy = true }: { setting
         preview.apps.length === 1 ? 'One application found.' : 'No supported app found. Check the branch or configure a custom runtime.')}
       {!!preview?.containers.length && <div>Container files · {preview.containers.join(', ')}. Docker is not started automatically.</div>}
     </div>
+    {preview?.compose && <div className="nv-compose-review" aria-label="Compose deployment review">
+      <strong>Compose deployment review</strong>
+      <div className="nv-compose-services">{preview.compose.services.map(service => <div key={service.name}><b>{service.name}</b><span>{service.type || 'application'}{service.public ? ' · public' : ' · private'}</span>{service.ports?.length ? <small>{service.ports.join(', ')}</small> : null}</div>)}</div>
+      {!!preview.compose.variables.length && <div><b>Configuration detected</b><div className="nv-compose-vars">{preview.compose.variables.map(variable => <span key={variable.name}>{variable.name}{variable.hasDefault ? ' · default' : variable.requirement === ':?' ? ' · required' : ' · review'}</span>)}</div></div>}
+      {!!preview.compose.warnings.length && <Typography.Text type="warning">Security review: {preview.compose.warnings.join(' ')}</Typography.Text>}
+      {preview.preflight && <div className={preview.preflight.ready ? 'nv-preflight-ready' : 'nv-preflight-blocked'}>{preview.preflight.ready ? 'Ready for deployment review' : 'Deployment blocked until required configuration is provided'}{preview.preflight.checks.filter(check => check.status !== 'passed').map(check => <div key={check.name}>{check.status}: {check.message}</div>)}</div>}
+    </div>}
     {!settings && <>
       <Form.Item name="stack" hidden><Input /></Form.Item>
       <Form.Item name="publishDir" hidden><Input /></Form.Item>
