@@ -16,6 +16,15 @@ func TestAutoDeployEnabledDefaultsToTrue(t *testing.T) {
 	}
 }
 
+func TestAutomaticBuildDoesNotInspectComposeProjects(t *testing.T) {
+	if automaticBuild(Project{Stack: "compose"}) {
+		t.Fatal("Compose projects must use the Compose worker path instead of native app inspection")
+	}
+	if !automaticBuild(Project{Stack: "node"}) {
+		t.Fatal("native Node projects should retain automatic build detection")
+	}
+}
+
 func TestNextAvailableProjectPort(t *testing.T) {
 	projects := []Project{
 		{ID: "app-one", Port: 3002},
