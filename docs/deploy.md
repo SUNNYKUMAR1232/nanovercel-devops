@@ -58,3 +58,9 @@ Point the domain’s DNS record at the serving host, assign the hostname to the 
 Enable **Automatic deployment** when the chosen branch is ready for continuous delivery. Branch polling and GitHub push webhooks can trigger updates. Automatic webhook creation is a separate opt-in setting.
 
 If a release fails, inspect the build log and runtime logs first. For a code regression, select a known working commit in deployment history and use rollback. Verify the health path and fix the branch before the next automatic deployment. A code rollback does not restore database contents or previous environment values.
+
+## First Compose deployment
+
+Review the selected Compose file in the project creation preview. NanoVercel generates missing required PASSWORD, SECRET, *_PASSWORD, *_SECRET and METRICS_TOKEN values once, using 32 random bytes per value. The preview lists names only. Required APP_ORIGIN uses the assigned project URL when omitted. Explicit values take precedence. Compose defaults such as CADDY_IMAGE and EDGE_PROXY_IP stay in the manifest. Supply required infrastructure settings and external credentials yourself.
+
+Redeployments reuse saved values. For existing databases, recover the original credentials before retrying. Creating a new project cannot recover a database password. Inspect validation, migration, startup and verification logs before retrying a partial deployment. A failed report does not roll back containers or migrations.

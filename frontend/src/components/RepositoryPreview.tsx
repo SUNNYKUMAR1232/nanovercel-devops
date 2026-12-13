@@ -29,18 +29,20 @@ function serviceOrder(service: ComposeService) {
   if (service.migration) return 1
   return ['application','backend','frontend'].includes(service.type || 'application') ? 2 : 0
 }
-type Preview = { composeFile?: string, apps: App[], containers: string[], compose?: { services: ComposeService[], variables: { name: string, hasDefault?: boolean, requirement?: string }[], warnings: string[] }, preflight?: { ready: boolean, checks: { name: string, status: string, message: string }[] } }
+type Preview = { composeFile?: string, apps: App[], containers: string[], compose?: { services: ComposeService[], variables: { name: string, autoGenerate?: boolean, hasDefault?: boolean, requirement?: string }[], warnings: string[] }, preflight?: { ready: boolean, checks: { name: string, status: string, message: string }[] } }
 type Result = { key: string, data?: Preview, error?: string }
 
 function ComposeAutomation({variables, useSubdomain}: {variables: NonNullable<Preview['compose']>['variables'], useSubdomain: boolean}) {
   const form = Form.useFormInstance()
   const required = variables.filter(v=>v.requirement === ':?').map(v=>v.name)
-  const secrets = required.filter(name=>/(^|_)(PASSWORD|SECRET)$/i.test(name))
+  const secrets = variables.filter(v => v.autoGenerate).map(v => v.name)
   const entries = Form.useWatch('envVars',form) ?? []
   const domain = Form.useWatch('domain', form)
+  const generated = secrets.filter(name => !entries.some((entry: {key?:string,value?:string}) => entry?.key?.trim() === name && entry.value))
   const missing = required.filter(name=>name !== 'APP_ORIGIN' && !secrets.includes(name) && !entries.some((entry:{key?:string,value?:string})=>entry?.key?.trim()===name && entry.value))
   const needsOrigin = required.includes('APP_ORIGIN') && !entries.some((entry:{key?:string,value?:string}) => entry?.key?.trim() === 'APP_ORIGIN' && entry.value?.trim())
   return <>
+    {!!generated.length && <Typography.Text type="secondary">NanoVercel will generate and save {generated.join(', ')} once when you create this project.</Typography.Text>}
     {needsOrigin && (useSubdomain || domain?.trim()
       ? <Typography.Text type="secondary">APP_ORIGIN will use the assigned project URL.</Typography.Text>
       : <Typography.Text type="warning">Choose a domain below or enter APP_ORIGIN.</Typography.Text>)}
@@ -107,7 +109,7 @@ export function RepositoryPreview({ settings = false, deploy = true, useSubdomai
             (variable: {name: string, requirement?: string}) => variable.name === 'APP_ORIGIN' && variable.requirement === ':?'
           ))
           const publicService = services.find((service: ComposeService) => service.public && service.ports?.length)
-          form.setFieldsValue({ stack: 'compose', composeFile: data.composeFile, secretNames: (data.compose.variables ?? []).filter((v:{name:string,requirement:string})=>v.requirement === ':?' && /(^|_)(PASSWORD|SECRET)$/i.test(v.name)).map((v:{name:string})=>v.name), composePorts: Object.fromEntries(services.map((s:ComposeService)=>[s.name,s.ports?.[0]])), composePublicService: publicService?.name, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
+          form.setFieldsValue({ stack: 'compose', composeFile: data.composeFile, secretNames: (data.compose.variables ?? []).filter((v: {autoGenerate?: boolean}) => v.autoGenerate).map((v:{name:string})=>v.name), composePorts: Object.fromEntries(services.map((s:ComposeService)=>[s.name,s.ports?.[0]])), composePublicService: publicService?.name, migrationServices: services.filter((service: ComposeService) => service.migration).map((service: ComposeService) => service.name) })
         }
         if (!settings && !compose && form.getFieldValue('stack') !== 'docker') {
           const valid = (data.apps as App[]).filter(app => !app.issue)

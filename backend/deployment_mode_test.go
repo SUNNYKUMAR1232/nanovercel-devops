@@ -77,3 +77,60 @@ func TestDeploymentModeValidation(t *testing.T) {
 		t.Fatal("invalid Dockerfile transition")
 	}
 }
+
+func TestComposeFirstDeploy(t *testing.T) {
+	t.Setenv("NANOVERCEL_SECRET_KEY", strings.Repeat("k", 32))
+	plan := AnalyzeCompose([]byte(`x-env: ${DB_PASSWORD:-fallback}
+services:
+  api:
+    environment:
+      DB: ${DB_PASSWORD:?required}
+      JWT: ${JWT_SECRET?required}
+      TOKEN: ${METRICS_TOKEN:?required}
+      IMAGE: ${CADDY_IMAGE:-caddy}
+      IP: ${EDGE_PROXY_IP:-127.0.0.1}
+      OTHER: ${EXTERNAL_TOKEN:?required}
+      LOCAL: $${LOCAL_SECRET:?escaped}
+`))
+	p := Project{}
+	for _, v := range plan.Variables {
+		if v.AutoGenerate {
+			p.GeneratedSecrets = append(p.GeneratedSecrets, v.Name)
+		}
+	}
+	if strings.Join(p.GeneratedSecrets, ",") != "DB_PASSWORD,JWT_SECRET,METRICS_TOKEN" {
+		t.Fatal("unexpected generation plan", p.GeneratedSecrets)
+	}
+	if err := generateMissingSecrets(&p); err != nil {
+		t.Fatal(err)
+	}
+	token := p.EnvVars["METRICS_TOKEN"]
+	p.GeneratedSecrets = []string{"METRICS_TOKEN"}
+	if err := generateMissingSecrets(&p); err != nil || len(token) != 64 || token != p.EnvVars["METRICS_TOKEN"] || token == p.EnvVars["DB_PASSWORD"] {
+		t.Fatal("invalid token generation or reuse")
+	}
+	p.GeneratedSecrets = []string{"EXTERNAL_TOKEN"}
+	if generateMissingSecrets(&p) == nil {
+		t.Fatal("generated external credential")
+	}
+}
+
+func TestComposeStageReports(t *testing.T) {
+	old, file := appState, stateFile
+	defer func() { appState, stateFile = old, file }()
+	stateFile = t.TempDir() + "/state.json"
+	appState = State{Machines: []Machine{{ID: "m", AgentToken: "a"}}, Deployments: []DeploymentRecord{{ID: "d", MachineID: "m", Status: "running"}}}
+	report := func(token, stage string) int {
+		w := httptest.NewRecorder()
+		handleMachineJobReport(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"token":"`+token+`","deploymentId":"d","stage":"`+stage+`","log":"progress"}`)))
+		return w.Code
+	}
+	if report("wrong", "validate") != 401 || report("a", "unknown") != 400 {
+		t.Fatal("invalid report accepted")
+	}
+	for _, stage := range []string{"validate", "migrate", "start", "verify"} {
+		if code := report("a", stage); code != 200 || appState.Deployments[0].Stage != stage || !strings.Contains(appState.Deployments[0].Log, "progress") {
+			t.Fatal(stage, code)
+		}
+	}
+}

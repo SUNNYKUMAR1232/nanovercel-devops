@@ -1042,7 +1042,7 @@ func handleMachineJobReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Stage {
-	case "git", "env", "build", "systemd", "proxy", "done", "failed":
+	case "git", "env", "build", "validate", "migrate", "start", "verify", "systemd", "proxy", "done", "failed":
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid deployment stage"})
 		return
