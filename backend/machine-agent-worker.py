@@ -221,6 +221,10 @@ def deploy_compose(project, deployment_id, app_dir, commit):
             docker_cli(*compose_args, "run", "--rm", str(service), timeout=900, deployment_id=deployment_id, report_stage="migrate")
         report(deployment_id, "start", "Starting Compose services.\n", commit=commit)
         docker_cli(*compose_args, "up", "-d", "--wait", timeout=900, deployment_id=deployment_id, report_stage="start")
+        health = docker_cli(*compose_args, "ps", "--services", "--status", "running", timeout=60,
+                            deployment_id=deployment_id, report_stage="verify")
+        if not health.strip(): raise RuntimeError("Compose stack started without a running service")
+        report(deployment_id, "verify", "Compose services are running.\n", commit=commit)
     finally:
         try: env_path.unlink()
         except FileNotFoundError: pass

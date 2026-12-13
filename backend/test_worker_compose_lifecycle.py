@@ -13,12 +13,16 @@ class ComposeLifecycleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             Path(root, "compose.yaml").write_text("services: {}")
             calls = []
-            worker["deploy_compose"].__globals__["docker_cli"] = lambda *args, **kwargs: calls.append(args)
+            def docker(*args, **kwargs):
+                calls.append(args)
+                return "web" if "--status" in args else ""
+            worker["deploy_compose"].__globals__["docker_cli"] = docker
             worker["deploy_compose"].__globals__["report"] = Mock()
             worker["deploy_compose"]({"id": "stagepass", "migrationServices": ["migrate"]}, "dep", root, "abc")
             self.assertIn("--quiet", calls[0])
             self.assertEqual(calls[1][-2:], ("--rm", "migrate"))
             self.assertEqual(calls[2][-3:], ("up", "-d", "--wait"))
+            self.assertIn("--status", calls[3])
 
 
 if __name__ == "__main__": unittest.main()
