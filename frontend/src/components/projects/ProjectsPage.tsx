@@ -21,6 +21,7 @@ import {
   RollbackOutlined,
   SettingOutlined,
   MinusCircleOutlined,
+  CheckOutlined,
   BranchesOutlined,
   BuildOutlined,
   CloudServerOutlined,
@@ -94,7 +95,7 @@ const deployStatusColor = (status: string) => {
 
 function ProjectSecret({ projectId, name }: { projectId: string, name: string }) {
   const [value, setValue] = useState('')
-  const [replacement, setReplacement] = useState<string | null>(null)
+  const [replacement, setReplacement] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -123,7 +124,7 @@ function ProjectSecret({ projectId, name }: { projectId: string, name: string })
   }
   async function saveReplacement(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!replacement || saving) return
+    if (!replacement || saving || loading) return
     setSaving(true)
     setError('')
     try {
@@ -132,7 +133,7 @@ function ProjectSecret({ projectId, name }: { projectId: string, name: string })
         body: JSON.stringify({ projectId, merge: true, envVars: { [name]: replacement } }),
       })
       if (!response.ok) throw Error()
-      setReplacement(null)
+      setReplacement('')
       setValue('')
       setSaved(true)
     } catch {
@@ -142,55 +143,29 @@ function ProjectSecret({ projectId, name }: { projectId: string, name: string })
     }
   }
   return (
-    <Card size="small" style={{ marginBottom: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-        <Space size={6}>
-          <KeyOutlined style={{ opacity: 0.65 }} />
-          <Typography.Text strong code>{name}</Typography.Text>
-        </Space>
-        <Space wrap>
-        <Button size="small" disabled={loading || replacement !== null} onClick={() => {
-          setValue('')
-          setError('')
-          setSaved(false)
-          setReplacement('')
-        }}>Update</Button>
-        <Button
-          size="small"
-          type={value ? 'default' : 'primary'}
-          ghost={!value}
-          icon={value ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-          loading={loading}
-          disabled={replacement !== null}
-          onClick={reveal}
-        >
-          {value ? 'Hide' : 'Reveal'}
-        </Button>
-        </Space>
+    <form onSubmit={saveReplacement} style={{ marginBottom: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 4fr) minmax(0, 6fr) auto', gap: 8, alignItems: 'center' }}>
+        <Input aria-label="Secret key" value={name} readOnly />
+        <Input aria-label={`Value for ${name}`} autoComplete="new-password"
+          type={value && !replacement ? 'text' : 'password'}
+          placeholder="????????" value={replacement || value} readOnly={Boolean(value)} disabled={saving || loading}
+          onChange={event => {
+            setReplacement(event.target.value)
+            setValue('')
+            setSaved(false)
+            setError('')
+          }}
+          suffix={<Button type="text" size="small" loading={loading}
+            disabled={Boolean(replacement) || saving}
+            icon={value ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+            aria-label={value ? `Hide ${name}` : `Reveal ${name}`} onClick={reveal} />} />
+        <Button htmlType="submit" type="primary" icon={<CheckOutlined />}
+          aria-label={`Save ${name}`} title="Save secret" loading={saving} disabled={!replacement || loading} />
       </div>
-      <div style={{ overflowWrap: 'anywhere' }}>
-        {value
-          ? <Typography.Text code copyable>{value}</Typography.Text>
-          : <Typography.Text type="secondary" code>••••••••••••</Typography.Text>}
-      </div>
-      {replacement !== null && <form onSubmit={saveReplacement}>
-        <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 5fr) minmax(0, 6fr) auto', gap: 8, alignItems: 'center' }}>
-            <Input aria-label="Secret name" value={name} readOnly />
-            <Input.Password aria-label={`New value for ${name}`} placeholder="New value" autoComplete="new-password"
-              value={replacement} disabled={saving} onChange={event => setReplacement(event.target.value)} />
-            <Button danger type="text" icon={<MinusCircleOutlined />} aria-label={`Cancel updating ${name}`}
-              title="Cancel update" disabled={saving} onClick={() => { setReplacement(null); setError('') }} />
-          </div>
-          <Space>
-            <Button htmlType="submit" type="primary" size="small" loading={saving} disabled={!replacement}>Save</Button>
-          </Space>
-        </Space>
-      </form>}
       {saved && <Typography.Text role="status">Saved. Deploy when ready to apply it.</Typography.Text>}
-      {error && <Typography.Text role="alert" type="warning" style={{ display: 'block', marginTop: 6 }}>{error}</Typography.Text>}
-    </Card>
-  );
+      {error && <Typography.Text role="alert" type="warning">{error}</Typography.Text>}
+    </form>
+  )
 }
 
 function ProjectIcon({ project }: { project: Project }) {
