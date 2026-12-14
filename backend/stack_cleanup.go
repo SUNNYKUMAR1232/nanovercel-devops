@@ -81,7 +81,7 @@ func prepareComposeRemoval(dep *DeploymentRecord, now time.Time) (bool, string) 
 	a := dockerAction{ID: randomHex(16), DeploymentID: dep.ID, Actor: "project-purge", Action: purgeStack, Name: stack, Target: stack, Status: "queued", Created: now, Updated: now}
 	rows = append([]dockerAction{a}, rows...)
 	dep.Stage = "systemd"
-	dep.Log += "Waiting for Docker to stop and remove Compose containers. Volumes are retained.\n"
+	dep.Log += "Waiting for Docker to stop and remove Compose containers before machine cleanup.\n"
 	if !saveDocker(id, rows[:min(100, len(rows))]) {
 		return false, "Could not save Docker cleanup."
 	}

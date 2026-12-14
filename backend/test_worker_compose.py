@@ -14,7 +14,7 @@ class ComposeSafetyTest(unittest.TestCase):
     def test_purge_targets_compose_and_skips_missing_unit(self):
         remove = self.load()["remove_project"]
         cid = "a" * 64
-        docker = Mock(side_effect=["", cid, ""])
+        docker = Mock(side_effect=["", cid, "", "network-id", "nv-app_pgdata", "", ""])
         report = Mock()
         with tempfile.TemporaryDirectory() as root, patch.dict(
                 remove.__globals__, APP_ROOT=root, SYSTEMD_UNIT_ROOT=root,
@@ -22,9 +22,24 @@ class ComposeSafetyTest(unittest.TestCase):
                 patch("shutil.which", return_value="docker"), patch("subprocess.run") as run:
             remove({"id": "app", "stack": "compose"}, "job")
             self.assertEqual(docker.call_args_list[1].args[-1], "label=com.docker.compose.project=nv-app")
-            docker.assert_called_with("rm", "-f", cid, timeout=90)
+            docker.assert_any_call("rm", "-f", cid, timeout=90)
+            docker.assert_any_call("network", "ls", "-q", "--filter", "label=com.docker.compose.project=nv-app")
+            docker.assert_any_call("volume", "ls", "-q", "--filter", "label=com.docker.compose.project=nv-app")
+            docker.assert_any_call("network", "rm", "network-id", timeout=90)
+            docker.assert_called_with("volume", "rm", "nv-app_pgdata", timeout=90)
             run.assert_not_called()
             self.assertEqual(report.call_args.kwargs["status"], "ready")
+
+    def test_busy_volume_keeps_cleanup_from_reporting_success(self):
+        remove = self.load()["remove_project"]
+        docker = Mock(side_effect=["", "", "", "nv-app_pgdata", RuntimeError("volume in use")])
+        report = Mock()
+        with patch.dict(remove.__globals__, docker_cli=docker, report=report), \
+                patch("shutil.which", return_value="docker"), patch("shutil.rmtree") as delete:
+            with self.assertRaisesRegex(RuntimeError, "volume in use"):
+                remove({"id": "app", "stack": "compose"}, "job")
+            delete.assert_not_called()
+            self.assertFalse(any(call.kwargs.get("status") == "ready" for call in report.call_args_list))
 
     def test_purge_rejects_invalid_inventory_before_deleting_files(self):
         remove = self.load()["remove_project"]
