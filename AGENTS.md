@@ -20,7 +20,9 @@ The deployment model includes native VM/systemd projects, Dockerfile or registry
 
 ## Repository map and module boundaries
 
-- `backend/main.go`: router, initialization, state loading, authentication entry points, and API wiring.
+Start with [the feature and test map](docs/CODE_MAP.md).
+
+- `backend/main.go` starts the server. `backend/routes.go` wires API handlers, `session.go` handles sessions, and `state.go` loads and saves state.
 - `backend/types.go`: persisted and transport structs; JSON tags are compatibility-sensitive.
 - `backend/tenants.go`, `security.go`, `admin_users.go`, `admin_secrets.go`: sessions, tenant ownership, access control, administration, and integration secrets.
 - `backend/repository.go`, `repository_preview.go`: untrusted GitHub/repository inspection.

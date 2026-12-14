@@ -1,0 +1,87 @@
+import { Button, Form, Radio, Select } from 'antd';
+import './deploymentMode.css';
+import { CloudServerOutlined, DockerOutlined, ClusterOutlined, ReloadOutlined } from '@ant-design/icons';
+import type { useFleet } from '../../useFleet';
+import type { Project } from '../../types';
+import { controlPlane } from '../../projectList';
+import { defaultRegistryImage, deploymentWorkspace } from '../../projectBatch';
+import { deploymentModeForStack } from '../../deploymentMode';
+
+type Source = ReturnType<typeof useFleet>;
+
+export function DeploymentMachine({ source, project }: { source: Source; project?: Project | null }) {
+  const { fleet, error, reload } = source;
+  const form = Form.useFormInstance();
+  const mode = Form.useWatch('deploymentMode', form);
+  const machine = Form.useWatch('machineId', form);
+  const docker = mode === 'docker';
+  const compose = mode === 'compose';
+  const tenant = deploymentWorkspace(fleet, project?.tenantId);
+  const options = (fleet?.machines ?? [])
+    .filter(m => !tenant || m.tenantId === tenant)
+    .map(m => ({
+      value: m.id, disabled: false,
+      label: [m.name, m.publicIp || m.id, m.status === 'connected' ? 'Online' : m.status === 'pending' ? 'Pending (will queue)' : 'Offline (will queue)'].join(' / '),
+    }));
+  const otherWorkspaces = options.length < (fleet?.machines?.length ?? 0);
+  if (fleet?.includeHost && tenant === 'default') {
+    options.unshift({ value: '__host__', disabled: docker || compose || !fleet.hostDeployable, label: controlPlane.name + (fleet.hostDeployable ? ' / Local' : ' / Agent required') });
+  }
+  const hint = error ? 'Could not load machines. Refresh to retry.'
+    : !fleet ? 'Loading machines...'
+    : machine && !options.some(option => option.value === machine) ? 'This machine is no longer available in this workspace. Select another machine.'
+    : otherWorkspaces ? 'Only machines in this workspace are listed. To use another machine, open its workspace or register a machine here under Resources.'
+    : !options.some(option => !option.disabled) ? 'Add a machine in Resources before deploying.'
+    : 'Offline machines queue deployments until they reconnect.';
+  return <>
+  <Form.Item name="machineId" label="Machine / VM" extra={hint}
+    rules={[{ required: true, message: 'Select a deployment machine' }, {
+      validator: async (_, value) => {
+        if (value && (error || !options.some(option => option.value === value && (!option.disabled || project?.machineId === value)))) {
+          throw new Error('Refresh and select an available machine');
+        }
+      },
+    }]}>
+    <Select placeholder="Choose a machine" options={options} loading={!fleet && !error}
+      notFoundContent={<Button type="text" icon={<ReloadOutlined />} onClick={reload}>Refresh machines</Button>} />
+  </Form.Item>
+  <Form.Item name="deploymentMode" label="Run application" initialValue="vm" className="nv-mode">
+    <Radio.Group className="nv-mode-options" aria-label="Deployment mode"
+      onChange={e => {
+        const container = e.target.value === 'docker' || e.target.value === 'compose';
+        if (container && machine === '__host__') form.setFieldValue('machineId', undefined);
+        const restore = project && deploymentModeForStack(project.stack) === e.target.value;
+        form.setFieldsValue({
+          stack: restore ? project.stack : e.target.value === 'compose' ? 'compose' : container ? 'docker' : project ? 'node' : undefined,
+          startCmd: restore ? project.startCmd : '', buildCmd: restore ? project.buildCmd : '',
+          publishDir: restore ? project.publishDir : '', rootDir: restore ? project.rootDir : '',
+          applications: [],
+        });
+      }}>
+      <Radio value="vm">
+        <CloudServerOutlined />
+        <strong>Native VM</strong>
+        <small>Use the native system runtime.</small>
+      </Radio>
+      <Radio value="docker">
+        <DockerOutlined />
+        <strong>Docker</strong>
+        <small>Build a Dockerfile or pull an image.</small>
+      </Radio>
+      <Radio value="compose">
+        <ClusterOutlined />
+        <strong>Compose</strong>
+        <small>Run a multi-service application stack.</small>
+      </Radio>
+    </Radio.Group>
+  </Form.Item>
+  {docker && <Form.Item name="stack" label="Container source" rules={[{ required: true }]}>
+    <Select onChange={value => form.setFieldValue('startCmd', value === 'docker-image'
+      ? defaultRegistryImage(form.getFieldValue(project ? 'repoUrl' : 'repo_url') || '') : '')} options={[
+      { value: 'docker', label: 'Build from Dockerfile' },
+      { value: 'docker-image', label: 'Pull a registry image' },
+    ]} />
+  </Form.Item>}
+
+  </>;
+}

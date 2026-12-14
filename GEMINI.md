@@ -16,7 +16,7 @@ NanoVercel is a self-hosted deployment and operations dashboard for connecting G
 ## 2. Repository Map
 
 - **Control Plane (`backend/`)**:
-  - `main.go`: HTTP router, initialization, state loading, auth entry points, API wiring.
+  - `main.go` starts the server. See `routes.go`, `session.go`, `state.go` and [the feature map](docs/CODE_MAP.md).
   - `types.go`: Persisted and transport structs (JSON tags are compatibility-sensitive).
   - `tenants.go`, `security.go`, `admin_users.go`, `admin_secrets.go`: Sessions, tenant ownership, RBAC, and integration secrets.
   - `repository.go`, `repository_preview.go`: Untrusted GitHub/repository inspection.

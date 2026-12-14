@@ -2,6 +2,8 @@
 
 # NanoVercel documentation
 
+[Find source code and tests by feature](CODE_MAP.md)
+
 Start with the dashboard on your computer or install the control plane on a dedicated server. The control plane is the NanoVercel instance that stores project settings and coordinates your machines.
 
 ### Get started

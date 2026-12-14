@@ -1,5 +1,5 @@
-import { PageLoader } from './components/PageLoader'
-import { marketingLabel } from './components/AdminUsers'
+import { PageLoader } from './components/shared/PageLoader'
+import { marketingLabel } from './components/admin/AdminUsers'
 import { animateBrand, animateAccess } from './pageMotion'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { Alert, Button, Checkbox, ConfigProvider, Divider, Form, Input, theme } from 'antd'
