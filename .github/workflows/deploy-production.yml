@@ -16,7 +16,8 @@ jobs:
   deploy:
     name: Promote NanoVercel to production
     if: >-
-      ${{ github.event.workflow_run.conclusion == 'success' &&
+      ${{ vars.NANOVERCEL_DEPLOY_MODE == 'source' &&
+          github.event.workflow_run.conclusion == 'success' &&
           github.event.workflow_run.event == 'push' &&
           github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-latest
@@ -31,6 +32,10 @@ jobs:
           script: |
             set -euo pipefail
             cd "${NANOVERCEL_REPO_DIR:-/opt/nanovercel}"
+            if [ ! -d .git ] || [ ! -x ./self-update.sh ]; then
+              echo 'Expected a source checkout with an executable updater. Bundle installations must promote the verified CI artifact.'
+              exit 1
+            fi
             ./self-update.sh "${{ github.event.workflow_run.head_sha }}"
         env:
           NANOVERCEL_REPO_DIR: ${{ secrets.NANOVERCEL_REPO_DIR }}
