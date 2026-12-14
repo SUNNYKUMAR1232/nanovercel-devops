@@ -296,6 +296,11 @@ func handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	ragContext, ragSources := formatRAGContext(RetrieveRelevantDocs(body.Prompt, 3))
 	if provider == "gemini" {
+		if retry := geminiUsers.take(claims, time.Now()); retry > 0 {
+			w.Header().Set("Retry-After", fmt.Sprint(int64((retry+time.Second-1)/time.Second)))
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Gemini limit reached: 5 requests per rolling 24 hours."})
+			return
+		}
 		chatGemini(w, r, body.Prompt, summary+"\n"+ragContext, body.History)
 		return
 	}
