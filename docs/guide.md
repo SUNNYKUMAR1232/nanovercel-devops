@@ -306,11 +306,11 @@ Use focused branches such as `feat/<name>`, `fix/<name>`, `chore/<name>` or `doc
 
 Useful files:
 
-- [`backend/main.go`](../backend/main.go) — HTTP server, routes and startup.
+- [`backend/main.go`](../backend/main.go) — HTTP server startup. See [routes](../backend/routes.go) and the [feature map](CODE_MAP.md).
 - [`backend/types.go`](../backend/types.go) — persisted project/deployment models.
 - [`backend/machine-agent-worker.py`](../backend/machine-agent-worker.py) — machine protocol worker.
 - [`frontend/src/App.tsx`](../frontend/src/App.tsx) — dashboard shell and navigation.
-- [`frontend/src/components/ProjectsPage.tsx`](../frontend/src/components/ProjectsPage.tsx) — project/deployment UI.
+- [`frontend/src/components/projects/ProjectsPage.tsx`](../frontend/src/components/ProjectsPage.tsx) — project/deployment UI.
 - [`compose.yaml`](../compose.yaml) and [`Dockerfile`](../Dockerfile) — container build and services.
 - [`AGENTS.md`](../AGENTS.md) — repository agent workflow and safety rules.
 

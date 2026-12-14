@@ -1,4 +1,4 @@
-import { PageLoader } from '../components/PageLoader'
+import { PageLoader } from '../components/shared/PageLoader'
 import { animatePage } from '../pageMotion'
 import './analytics.css'
 import { controlPlane } from '../projectList'
@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Col, Empty, Progress, Row, Select, Tooltip, Typography, theme } from 'antd'
 import { CalendarOutlined, CheckOutlined, CodeOutlined, CopyOutlined, DownOutlined, GlobalOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
-import { MetricKpiCard } from '../components/MetricKpiCard'
-import { ChartCard } from '../components/ChartCard'
+import { MetricKpiCard } from '../components/shared/MetricKpiCard'
+import { ChartCard } from '../components/shared/ChartCard'
 import type { Project } from '../types'
 
 type Counts = Record<string, number>

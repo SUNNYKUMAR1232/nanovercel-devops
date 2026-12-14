@@ -1,19 +1,19 @@
 import { applicationNames, createApplications, type Application } from './projectBatch';
 import { publishedPort } from './deploymentMode';
-import { RepositoryPreview } from './components/RepositoryPreview';
-import { AssistantMark } from './components/AssistantMark';
-import { PageLoader } from './components/PageLoader'
+import { RepositoryPreview } from './components/projects/RepositoryPreview';
+import { AssistantMark } from './components/assistant/AssistantMark';
+import { PageLoader } from './components/shared/PageLoader'
 import { openRouterModel } from './assistantStream'
-import { AdminUsers, EmailPreferences } from './components/AdminUsers';
+import { AdminUsers, EmailPreferences } from './components/admin/AdminUsers';
 import { animateHeading, animatePage } from './pageMotion';
-import { DeploymentMachine } from './components/DeploymentMachine';
-import { ProjectAlerts } from './components/ProjectAlerts';
+import { DeploymentMachine } from './components/projects/DeploymentMachine';
+import { ProjectAlerts } from './components/projects/ProjectAlerts';
 import { useFleet } from './useFleet';
-import { MachinesPage } from './components/MachinesPage';
-import { ConnectMachineModal } from './components/ConnectMachineModal';
-import { DeleteProject } from './components/DeleteProject';
-import './components/machines.css';
-import './components/createProject.css';
+import { MachinesPage } from './components/machines/MachinesPage';
+import { ConnectMachineModal } from './components/machines/ConnectMachineModal';
+import { DeleteProject } from './components/projects/DeleteProject';
+import './components/machines/machines.css';
+import './components/projects/createProject.css';
 import { controlPlane, projectList } from './projectList';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -57,19 +57,19 @@ import {
 } from '@ant-design/icons';
 import { Avatar, Card, Dropdown, Grid, Popconfirm, Select, Tabs, Tag } from 'antd';
 import type { DeploymentRecord, MetricsPayload, Project } from './types';
-import { ProjectsPage } from './components/ProjectsPage';
-import { DomainsPage } from './components/DomainsPage';
-import { AiAssistantPage } from './components/AiAssistantPage';
-import { DataTable } from './components/DataTable';
-import { TerminalConsole } from './components/TerminalConsole';
+import { ProjectsPage } from './components/projects/ProjectsPage';
+import { DomainsPage } from './components/domains/DomainsPage';
+import { AiAssistantPage } from './components/assistant/AiAssistantPage';
+import { DataTable } from './components/shared/DataTable';
+import { TerminalConsole } from './components/terminal/TerminalConsole';
 import { githubAuthError } from './githubAuthError';
-import { SecretManagerPage } from './components/SecretManagerPage';
-import { BackupManagerPage } from './components/BackupManagerPage';
-import { EnvFileUpload } from './components/EnvFileUpload';
+import { SecretManagerPage } from './components/secrets/SecretManagerPage';
+import { BackupManagerPage } from './components/backups/BackupManagerPage';
+import { EnvFileUpload } from './components/projects/EnvFileUpload';
 import './index.css';
 import './shell.css';
 
-const OverviewPage = React.lazy(() => import('./components/OverviewPage'));
+const OverviewPage = React.lazy(() => import('./components/overview/OverviewPage'));
 const AnalyticsView = React.lazy(() =>
   import('./pages/AnalyticsView').then(({ AnalyticsView }) => ({ default: AnalyticsView })),
 );

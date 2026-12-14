@@ -7,7 +7,7 @@
 - **Go Agent (`agent/`)**: New Go module (`nanovercel-agent`) scaffolded for Phase 1+ to replace the Python worker incrementally.
 - **Monitoring (`beszel/` + `backend/beszel.go`)**: Cloned `henrygd/beszel` open-source source code + Go adapter (`/api/monitoring/beszel/overview`, `/api/monitoring/beszel/history`) with `/proc` fallback.
 
-## 2. Existing Backend APIs (`backend/main.go`)
+## 2. Existing Backend APIs (`backend/routes.go`)
 - **Auth & Tenants**: `/api/auth/login`, `/api/auth/register`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/github`, `/api/auth/google`, `/api/tenants/members`
 - **Machines & Agent Protocol**:
   - `GET/POST/DELETE /api/machines` (tenant-scoped machine registry)

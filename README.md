@@ -5,6 +5,8 @@
 <p align="center"><strong>Deploy GitHub projects to your own Linux servers.</strong></p>
 <p align="center">Manage builds, domains, machine health and traffic from one self-hosted dashboard.</p>
 
+[Find source code and tests by feature](docs/CODE_MAP.md)
+
 ### Compose application origin
 
 When a selected Compose file uses `${APP_ORIGIN:?required}`,
