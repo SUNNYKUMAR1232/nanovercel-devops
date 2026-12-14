@@ -630,7 +630,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           </Popconfirm>;
         })}
         {controls.retryCleanup && project && <Popconfirm title={`Permanently delete ${project.name}?`}
-          description="Retrying cleanup removes project files and containers. Docker volumes are retained."
+          description="Retrying permanent deletion also removes project-owned Compose volumes and networks, including their stored data."
           okText="Retry cleanup" okButtonProps={{danger:true}} onConfirm={() => submitAction(project.id, 'purge')}>
           <Button size="small" danger>Retry cleanup</Button>
         </Popconfirm>}

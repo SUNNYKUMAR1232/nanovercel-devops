@@ -1251,6 +1251,19 @@ def remove_project(project, deployment_id):
             raise RuntimeError("Unexpected Docker inventory. Review Docker resources.")
         if containers:
             docker_cli("rm", "-f", *sorted(containers), timeout=90)
+        if stack == "compose":
+            # Only remove Compose-owned resources for this exact project. External
+            # volumes/networks and host bind mounts are not owned by this stack.
+            resources = []
+            for kind in ("network", "volume"):
+                names = docker_cli(kind, "ls", "-q", "--filter", label).splitlines()
+                if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) for name in names):
+                    raise RuntimeError("Unexpected Docker inventory. Review Docker resources.")
+                resources.append((kind, names))
+            for kind, names in resources:
+                if names:
+                    # Do not force removal: an in-use resource must fail cleanup.
+                    docker_cli(kind, "rm", *names, timeout=90)
     if os.path.exists(unit_path):
         subprocess.run(["systemctl", "disable", "--now", service_name], check=True, timeout=60)
         os.remove(unit_path)
