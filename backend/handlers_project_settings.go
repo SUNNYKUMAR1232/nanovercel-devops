@@ -95,18 +95,5 @@ func handleProjectEnv(w http.ResponseWriter, r *http.Request) {
 	}
 	mu.Unlock()
 
-	if err := writeEnvFile(*target); err != nil {
-		writeJSON(w, 500, map[string]string{"error": "Failed to write .env: " + err.Error()})
-		return
-	}
-	if autoDeployEnabled(*target) {
-		rec, err := startAsyncDeploy(target.ID, "environment-updated", "")
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Environment saved but deployment could not be queued: " + err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "deployment": rec})
-		return
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manualDeployRequired": true})
 }

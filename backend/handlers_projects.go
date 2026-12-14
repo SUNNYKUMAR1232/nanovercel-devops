@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
 	"runtime"
 	"strings"
 	"time"
@@ -531,8 +532,12 @@ func handleProjects(w http.ResponseWriter, r *http.Request) {
 			original.StartCmd != candidate.StartCmd ||
 			original.HealthPath != candidate.HealthPath ||
 			original.MachineID != candidate.MachineID ||
-			envChanged ||
 			autoDeployEnabled(original) != autoDeployEnabled(candidate)
+		// Compare the rest of the settings separately: the form sends unchanged
+		// fields alongside its environment edits.
+		withoutEnvChanges := candidate
+		withoutEnvChanges.EnvVars = original.EnvVars
+		envOnly := envChanged && reflect.DeepEqual(original, withoutEnvChanges)
 		cancelled := make(map[int]DeploymentRecord)
 		if original.MachineID != candidate.MachineID {
 			for i := range appState.Deployments {
@@ -559,6 +564,14 @@ func handleProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		mu.Unlock()
 
+		if envOnly {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok": true, "project": redactProjectForClaims(updatedProj, claims),
+				"manualDeployRequired": true,
+			})
+			return
+		}
+
 		for _, previous := range cancelled {
 			if stream := getDepStream(previous.ID); stream != nil {
 				stream.publish("Deployment cancelled because the target machine changed.")
@@ -582,12 +595,6 @@ func handleProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		if original.Host != updatedProj.Host || original.MachineID != updatedProj.MachineID {
 			go autoProvisionProjectDNS(updatedProj.ID)
-		}
-		if envChanged && updatedProj.MachineID == "" {
-			if err := writeEnvFile(updatedProj); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to write .env: " + err.Error()})
-				return
-			}
 		}
 		projectResponse := redactProjectForClaims(updatedProj, claims)
 		response := map[string]any{"ok": true, "project": projectResponse}
