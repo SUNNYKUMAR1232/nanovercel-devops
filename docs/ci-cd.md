@@ -32,9 +32,13 @@ Compare the revision with the GitHub commit. The archive contains the Go binary 
 
 ### Promote a tested build
 
+**Match the updater to the installation.** The Linux candidate is a binary and dashboard bundle, not a Git checkout. Do not configure the control-plane self-update webhook or the checkout-based production workflow for a bundle-only host. Promote the verified archive instead; project webhooks are independent. For a source installation, `NANOVERCEL_REPO_DIR` must point to the checkout containing `self-update.sh`, which needs the documented build toolchain and service permissions. A missing updater is reported as a failed update, not a successful release.
+
 Use a separate staging host with its own state file, credentials and domains. Run the candidate binary alongside its bundled `frontend/dist` directory. If the service sets `NANOVERCEL_WEB_DIR`, point it at that directory. Verify sign-in, a sample deployment and the public health path.
 
-Keep the previous working archive and a state backup. After review, deploy the same archive to production and repeat the checks. If the new version fails, restore the previous binary and dashboard together. Review state compatibility before restoring any data. The workflow stops at artifact delivery and has no production credentials.
+Keep the previous working archive and a state backup. After review, deploy the same archive to production and repeat the checks. If the new version fails, restore the previous binary and dashboard together. Review state compatibility before restoring any data.
+
+The CI workflow stops at artifact delivery. The separate [production SSH workflow](../.github/workflows/deploy-production.yml) runs only when the repository Actions variable `NANOVERCEL_DEPLOY_MODE` is set to `source`; leave it unset for bundles. Existing source installations that rely on automatic SSH updates must opt in and verify the checkout path before their next release. This non-secret setting does not grant SSH access; retain the existing protected deployment credentials.
 
 ## Manage CI/CD for a hosted project
 

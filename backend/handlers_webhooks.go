@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -36,16 +37,15 @@ func handleControlPlaneWebhook(w http.ResponseWriter, r *http.Request) {
 		shortCommit = shortCommit[:7]
 	}
 	rec := DeploymentRecord{
-		ID:         randomHex(8),
-		ProjectID:  "__control_plane__",
-		Trigger:    "github-webhook",
-		Status:     "ready",
-		Stage:      "done",
-		Commit:     shortCommit,
-		Summary:    strings.Split(strings.TrimSpace(payload.HeadCommit.Message), "\n")[0],
-		Log:        "GitHub webhook accepted; starting control-plane self-update.\n",
-		StartedAt:  time.Now().UTC().Format(time.RFC3339),
-		FinishedAt: time.Now().UTC().Format(time.RFC3339),
+		ID:        randomHex(8),
+		ProjectID: "__control_plane__",
+		Trigger:   "github-webhook",
+		Status:    "running",
+		Stage:     "build",
+		Commit:    shortCommit,
+		Summary:   strings.Split(strings.TrimSpace(payload.HeadCommit.Message), "\n")[0],
+		Log:       "GitHub webhook accepted; starting control-plane self-update.\n",
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	deploymentLog, logErr := openControlPlaneDeploymentLog(rec.ID)
 	if logErr != nil {
@@ -71,6 +71,17 @@ func handleControlPlaneWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mu.Unlock()
+	updater := filepath.Join(envOr("NANOVERCEL_REPO_DIR", "/opt/nanovercel"), "self-update.sh")
+	if info, err := os.Stat(updater); err != nil || !info.Mode().IsRegular() {
+		if deploymentLog != nil {
+			_ = deploymentLog.Close()
+		}
+		finishControlPlaneUpdate(rec.ID, fmt.Errorf("source updater unavailable"))
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "Source self-update is unavailable. Promote a verified CI bundle, or configure NANOVERCEL_REPO_DIR for a source installation.",
+		})
+		return
+	}
 	go func(deploymentID string, outputFile *os.File) {
 		if outputFile != nil {
 			defer func() {
@@ -79,8 +90,9 @@ func handleControlPlaneWebhook(w http.ResponseWriter, r *http.Request) {
 				}
 			}()
 		}
-		repoDir := envOr("NANOVERCEL_REPO_DIR", "/opt/nanovercel")
-		cmd := exec.Command("bash", filepath.Join(repoDir, "self-update.sh"))
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "bash", updater)
 		if outputFile != nil {
 			cmd.Stdout = outputFile
 			cmd.Stderr = outputFile
@@ -88,7 +100,8 @@ func handleControlPlaneWebhook(w http.ResponseWriter, r *http.Request) {
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
 		}
-		if err := cmd.Run(); err != nil {
+		err := cmd.Run()
+		if err != nil {
 			if outputFile != nil {
 				if _, writeErr := fmt.Fprintf(outputFile, "ERROR: control-plane self-update failed: %v\n", err); writeErr != nil {
 					log.Printf("write control-plane deployment log %s: %v", deploymentID, writeErr)
@@ -96,8 +109,30 @@ func handleControlPlaneWebhook(w http.ResponseWriter, r *http.Request) {
 			}
 			log.Printf("control-plane self-update %s failed: %v", deploymentID, err)
 		}
+		finishControlPlaneUpdate(deploymentID, err)
 	}(rec.ID, deploymentLog)
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "updating"})
+}
+
+func finishControlPlaneUpdate(id string, updateErr error) {
+	mu.Lock()
+	defer mu.Unlock()
+	for i := range appState.Deployments {
+		deployment := &appState.Deployments[i]
+		if deployment.ID != id || deployment.ProjectID != "__control_plane__" || deployment.Status != "running" {
+			continue
+		}
+		deployment.Status, deployment.Stage = "ready", "done"
+		if updateErr != nil {
+			deployment.Status, deployment.Stage = "failed", "failed"
+			deployment.Log += "Control-plane self-update did not complete. Check the build output and updater installation.\n"
+		}
+		deployment.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		if err := saveStateLocked(); err != nil {
+			log.Printf("save control-plane deployment result %s: %v", id, err)
+		}
+		return
+	}
 }
 
 func handleProjectWebhook(w http.ResponseWriter, r *http.Request) {
