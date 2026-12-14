@@ -53,7 +53,9 @@ export function DeleteProject({ project, onDelete }: Props) {
         </div>
       </div>
       <p style={{ color: token.colorTextSecondary }}>
-        This removes the project files, its service and its Caddy configuration from the server.
+        This requests removal of the project files, service, and Caddy configuration from the server.
+        Project-owned Compose volumes and networks are also removed, permanently deleting their database data.
+        External volumes and networks are kept.
       </p>
       <strong style={{color: token.colorErrorText}}>You can’t undo this action.</strong>
       {failed && <div role="alert" style={{color: token.colorErrorText}}>
