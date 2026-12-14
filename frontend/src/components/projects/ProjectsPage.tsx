@@ -94,6 +94,9 @@ const deployStatusColor = (status: string) => {
 
 function ProjectSecret({ projectId, name }: { projectId: string, name: string }) {
   const [value, setValue] = useState('')
+  const [replacement, setReplacement] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -118,6 +121,26 @@ function ProjectSecret({ projectId, name }: { projectId: string, name: string })
       setLoading(false)
     }
   }
+  async function saveReplacement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!replacement || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const response = await fetch('/api/projects/env', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, merge: true, envVars: { [name]: replacement } }),
+      })
+      if (!response.ok) throw Error()
+      setReplacement(null)
+      setValue('')
+      setSaved(true)
+    } catch {
+      setError('Could not update this secret. Check your access and try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <Card size="small" style={{ marginBottom: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
@@ -125,23 +148,47 @@ function ProjectSecret({ projectId, name }: { projectId: string, name: string })
           <KeyOutlined style={{ opacity: 0.65 }} />
           <Typography.Text strong code>{name}</Typography.Text>
         </Space>
+        <Space wrap>
+        <Button size="small" disabled={loading || replacement !== null} onClick={() => {
+          setValue('')
+          setError('')
+          setSaved(false)
+          setReplacement('')
+        }}>Update</Button>
         <Button
           size="small"
           type={value ? 'default' : 'primary'}
           ghost={!value}
           icon={value ? <EyeInvisibleOutlined /> : <EyeOutlined />}
           loading={loading}
+          disabled={replacement !== null}
           onClick={reveal}
         >
           {value ? 'Hide' : 'Reveal'}
         </Button>
+        </Space>
       </div>
       <div style={{ overflowWrap: 'anywhere' }}>
         {value
           ? <Typography.Text code copyable>{value}</Typography.Text>
           : <Typography.Text type="secondary" code>••••••••••••</Typography.Text>}
       </div>
-      {error && <Typography.Text type="warning" style={{ display: 'block', marginTop: 6 }}>{error}</Typography.Text>}
+      {replacement !== null && <form onSubmit={saveReplacement}>
+        <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 5fr) minmax(0, 6fr) auto', gap: 8, alignItems: 'center' }}>
+            <Input aria-label="Secret name" value={name} readOnly />
+            <Input.Password aria-label={`New value for ${name}`} placeholder="New value" autoComplete="new-password"
+              value={replacement} disabled={saving} onChange={event => setReplacement(event.target.value)} />
+            <Button danger type="text" icon={<MinusCircleOutlined />} aria-label={`Cancel updating ${name}`}
+              title="Cancel update" disabled={saving} onClick={() => { setReplacement(null); setError('') }} />
+          </div>
+          <Space>
+            <Button htmlType="submit" type="primary" size="small" loading={saving} disabled={!replacement}>Save</Button>
+          </Space>
+        </Space>
+      </form>}
+      {saved && <Typography.Text role="status">Saved. Deploy when ready to apply it.</Typography.Text>}
+      {error && <Typography.Text role="alert" type="warning" style={{ display: 'block', marginTop: 6 }}>{error}</Typography.Text>}
     </Card>
   );
 }
@@ -978,6 +1025,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
           </Form.Item>
           <Text type="secondary">
             Leave a value blank to keep it unchanged, or remove a variable to delete it.
+            Environment changes alone do not trigger a deployment. Deploy when you are ready to apply them.
           </Text>
           <Space direction="vertical" size={4} style={{ marginTop: 12, marginBottom: 4 }}>
             <EnvFileUpload onParsed={importSettingsEnv} />
