@@ -119,11 +119,17 @@ function ProviderSettings({ config, close, refresh }: {
       <Select id="ai-provider" value={provider} onChange={value => {
         setProvider(value); setModels([]); setKey(''); setModel(value === 'openrouter' ? openRouterModel : ''); setLoading(false)
       }} options={['OpenRouter', 'Gemini', 'Groq', 'APInex', 'OpenCode', 'OpenAI', 'Anthropic'].map(label => ({ value: label.toLowerCase(), label }))} />
-      {provider === 'gemini' ? <span>Gemini uses the server API key.</span> : <><label htmlFor="ai-key">API key</label>
+      {provider === 'gemini' ? <div>
+        Gemini credentials are configured on the server, not in this form.
+        Set <code>GEMINI_API_KEY</code> on the Gemini service and use the same
+        <code> NANOVERCEL_GEMINI_TOKEN</code> in both services. Start Gemini and
+        restart NanoVercel before saving.
+      </div> : <><label htmlFor="ai-key">API key</label>
       <Input.Password id="ai-key" autoComplete="new-password" placeholder={saved ? 'Keep saved key' : 'Enter API key'}
         value={apiKey} onChange={e => { setKey(e.target.value); setModels([]); setModel(provider === 'openrouter' ? openRouterModel : ''); setLoading(false) }} /></>}
       <label htmlFor="ai-model">Model</label>
-      <Select id="ai-model" showSearch loading={loading} value={model || undefined} placeholder="Enter a key to load models"
+      <Select id="ai-model" showSearch loading={loading} value={model || undefined}
+        placeholder={provider === 'gemini' ? 'Server-configured model' : 'Enter a key to load models'}
         onChange={setModel} options={models.map(value => ({ value }))} />
     </div>
   </Modal>
