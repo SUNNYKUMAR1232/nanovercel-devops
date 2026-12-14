@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -126,43 +127,43 @@ func handleDeploymentStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func handleProjectLogs(w http.ResponseWriter, r *http.Request) {
+func visibleLogService(r *http.Request) string {
+	claims, ok := getRequestClaims(r)
+	if !ok || !isControlPlaneAdmin(claims) {
+		return ""
+	}
 	projectID := r.URL.Query().Get("projectId")
 	if projectID == "" {
 		projectID = r.URL.Query().Get("id")
 	}
-	var svc string
 	if projectID == "__control_plane__" {
-		svc = "nanovercel"
-	} else {
-		mu.RLock()
-		for _, p := range appState.Projects {
-			if p.ID == projectID {
-				svc = p.ServiceName
-				break
-			}
-		}
-		mu.RUnlock()
+		return "nanovercel"
 	}
+	mu.RLock()
+	defer mu.RUnlock()
+	for _, p := range appState.Projects {
+		// This endpoint reads the control-plane journal, never a remote worker.
+		if p.ID == projectID && projectPlacementMachineID(p) == "" && p.ServiceName != "nanovercel" {
+			return p.ServiceName
+		}
+	}
+	return ""
+}
+
+func handleProjectLogs(w http.ResponseWriter, r *http.Request) {
+	svc := visibleLogService(r)
 	if svc == "" {
 		writeJSON(w, 404, map[string]string{"error": "Project not found"})
 		return
 	}
-	out, _ := exec.Command("journalctl", "-u", svc, "-n", "120", "--no-pager").CombinedOutput()
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "journalctl", "-u", svc, "-n", "120", "--no-pager").CombinedOutput()
 	writeJSON(w, 200, map[string]string{"logs": string(out)})
 }
 
 func handleProjectLogStream(w http.ResponseWriter, r *http.Request) {
-	projectID := r.URL.Query().Get("projectId")
-	mu.RLock()
-	var svc string
-	for _, p := range appState.Projects {
-		if p.ID == projectID {
-			svc = p.ServiceName
-			break
-		}
-	}
-	mu.RUnlock()
+	svc := visibleLogService(r)
 	if svc == "" {
 		http.Error(w, "Not found", 404)
 		return

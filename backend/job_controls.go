@@ -5,17 +5,13 @@ import (
 	"time"
 )
 
-func canManagePanelHistory(claims SessionClaims) bool {
-	return claims.TenantID == "default" && claims.UserID == "admin"
-}
-
 // projects has already been scoped to the caller, including Trash.
 func visibleHistory(claims SessionClaims, projects []Project, jobs []DeploymentRecord) []DeploymentRecord {
 	allowed := make(map[string]bool)
 	for _, p := range projects {
 		allowed[p.ID] = true
 	}
-	allowed["__control_plane__"] = canManagePanelHistory(claims)
+	allowed["__control_plane__"] = isControlPlaneAdmin(claims)
 	out := make([]DeploymentRecord, 0, len(jobs))
 	for _, job := range jobs {
 		if allowed[job.ProjectID] {

@@ -38,7 +38,7 @@ func machineContext(c SessionClaims, target string) (string, bool) {
 	}
 	var summary strings.Builder
 	if target == "__host__" {
-		if c.TenantID != "default" || c.UserID != "admin" {
+		if !isControlPlaneAdmin(c) {
 			return "", false
 		}
 		m := getSystemMetrics()
@@ -49,7 +49,7 @@ func machineContext(c SessionClaims, target string) (string, bool) {
 	defer mu.RUnlock()
 	if target != "" {
 		for _, m := range appState.Machines {
-			if m.ID != target || !(c.TenantID == m.TenantID || (c.TenantID == "default" && c.UserID == "admin")) {
+			if m.ID != target || !(c.TenantID == m.TenantID || isControlPlaneAdmin(c)) {
 				continue
 			}
 			fmt.Fprintf(&summary, "Machine %q online=%t last heartbeat=%q RAM %.1f%% disk %.1f%% load %.2f\n", m.Name, isMachineOnline(m, time.Now()), m.LastSeen, m.MemPercent, m.DiskPctNum, m.Load1m)

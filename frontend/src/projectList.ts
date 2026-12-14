@@ -12,8 +12,9 @@ export const controlPlane: Project = {
   port: 9090,
 };
 
-export function projectList(projects: Project[], search = '') {
-  const rows = [controlPlane, ...projects.filter(p => !p.deletedAt && p.id !== controlPlane.id)]
+export function projectList(projects: Project[], search = '', includeHost = false) {
+  const rows = projects.filter(p => !p.deletedAt && p.id !== controlPlane.id)
+  if (includeHost) rows.unshift(controlPlane)
   const query = search.trim().toLowerCase()
   if (!query) return rows
   return rows.filter(p =>

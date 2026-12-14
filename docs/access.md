@@ -2,6 +2,12 @@
 
 # Accounts and access
 
+## Control plane access
+
+Only the primary administrator can view the control-plane project, local machine, host telemetry, system activity, dashboard analytics and host journal. This requires the built-in admin identity with the owner role in the default workspace. Owning another workspace does not grant server administration.
+
+New accounts start with their workspace projects and registered machines. Add a machine before deploying. Project analytics, deployment logs, repository connections and owner-scoped project backups remain available. Host monitoring, system cleanup, local database snapshots, security settings, automatic DNS credentials and AI provider settings require the primary administrator.
+
 Keep registration closed while you configure the administrator account. Use a separate workspace for each team that needs its own projects.
 
 ## Dashboard sign-in

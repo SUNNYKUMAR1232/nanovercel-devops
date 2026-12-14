@@ -35,7 +35,7 @@ func controlPlaneBackupProject() Project {
 // so it must stay with the project owner instead of being shared workspace-wide.
 func backupProjectVisibleToClaims(claims SessionClaims, project Project) bool {
 	if project.ID == "__control_plane__" {
-		return claims.TenantID == "default" && claims.UserID == "admin"
+		return isControlPlaneAdmin(claims)
 	}
 	if claims.TenantID == "" || (project.TenantID != "" && project.TenantID != claims.TenantID) {
 		return false
@@ -45,7 +45,7 @@ func backupProjectVisibleToClaims(claims SessionClaims, project Project) bool {
 	}
 	// Legacy projects without an owner remain visible only to the primary
 	// administrator; newly created projects always have OwnerUserID set.
-	return claims.TenantID == "default" && claims.UserID == "admin"
+	return isControlPlaneAdmin(claims)
 }
 
 func nextBackupTime(now time.Time, frequency string, hour int) time.Time {
@@ -327,6 +327,10 @@ func handleProjectBackups(w http.ResponseWriter, r *http.Request) {
 			mu.Unlock()
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Project not found"})
 			return
+		} else if (projectMachineID == "" || body.MachineID == "__host__") && !isControlPlaneAdmin(claims) {
+			mu.Unlock()
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Select a workspace machine"})
+			return
 		} else if projectMachineID == "" && body.MachineID == "__host__" {
 			// Keep the control-plane target explicit in schedules while the
 			// project model uses an empty machine ID for local deployment.
@@ -428,4 +432,3 @@ func handleProjectBackupReport(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "Backup job not found"})
 }
-

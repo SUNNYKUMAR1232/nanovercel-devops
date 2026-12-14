@@ -4,7 +4,6 @@ import { Alert, Button, Progress, Select, Tag, Tooltip, theme } from 'antd'
 import { ArrowRightOutlined, BarChartOutlined, CloudServerOutlined, CodeSandboxOutlined, DeploymentUnitOutlined, RocketOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
 import type { MachineRecord, MetricsPayload, Project, SystemMetrics } from '../../types'
-import { controlPlane } from '../../projectList'
 import './overview.css'
 
 type Props = {
@@ -125,14 +124,14 @@ export default function OverviewPage({ projects, machines, fleetError, canViewHo
   const failures = deployments.filter(d => failed(d.status)).length
   const incidents = (payload.incidents ?? []).filter(i => byID.has(i.projectId) && Date.parse(i.timestamp) >= start)
   const nodes: (SystemMetrics & { id: string; name: string; status: string })[] = [
-    { ...payload.metrics, id: '__host__', name: 'Control plane', status: payload.metrics && !metricsError ? 'connected' : 'unavailable' },
+    ...(canViewHostServices ? [{ ...payload.metrics, id: '__host__', name: 'Control plane', status: payload.metrics && !metricsError ? 'connected' : 'unavailable' }] : []),
     ...(machines ?? []),
   ]
   const machine = nodes.find(m => m.id === node) ?? nodes[0]
   const online = nodes.filter(m => m.status === 'connected').length
   const tiles = [
     { label: 'Healthy projects', value: metricsAvailable ? projects.filter(healthy).length + ' / ' + projects.length : '-',
-      hint: 'Including control plane', icon: <CodeSandboxOutlined />, color: '#818cf8', target: 'projects' },
+      hint: canViewHostServices ? 'Including control plane' : 'Workspace projects', icon: <CodeSandboxOutlined />, color: '#818cf8', target: 'projects' },
     { label: 'Pageviews', value: fmt(allViews), hint: 'All projects / 7 days', icon: <BarChartOutlined />, color: '#38bdf8', target: 'analytics' },
     { label: 'Machines online', value: machines ? online + ' / ' + nodes.length : '-', hint: machines ? (nodes.length - online) + ' pending or offline' : 'Waiting for inventory',
       icon: <CloudServerOutlined />, color: '#14b8a6', target: 'resources' },
@@ -140,7 +139,7 @@ export default function OverviewPage({ projects, machines, fleetError, canViewHo
       icon: <RocketOutlined />, color: '#e99a39', target: 'history' },
   ]
   const link = (label: string, action: () => void) => <Button size="small" type="link" onClick={action}>{label}<ArrowRightOutlined /></Button>
-  const mem = machine.memTotalMB ? [machine.memUsedMB, machine.memTotalMB].map(v => ((v ?? 0) / 1024).toFixed(1)).join(' / ') + ' GiB' : ''
+  const mem = machine?.memTotalMB ? [machine.memUsedMB, machine.memTotalMB].map(v => ((v ?? 0) / 1024).toFixed(1)).join(' / ') + ' GiB' : ''
   const partial = error || fleetError || metricsError || (data && !complete)
   return <div className="ov" style={{ color: token.colorText }}>
     {partial && <Alert showIcon type="warning" title={metricsError || (fleetError ? 'Machine list could not refresh.' : 'Traffic data is incomplete. Retrying automatically.')} />}
@@ -183,12 +182,13 @@ export default function OverviewPage({ projects, machines, fleetError, canViewHo
           </ResponsiveContainer> : error || data ? 'Traffic unavailable' : <PageLoader size="compact" label="Loading traffic" />}
         </div>
         <div className="ov-line ov-foot"><small>{selected ? 'Daily pageviews' : 'Visitors counted per project'}</small>
-          {link('Web analytics', () => onAnalytics(selected ?? controlPlane))}</div>
+          {projects.length > 0 && link('Web analytics', () => onAnalytics(selected ?? projects[0]))}</div>
       </section>
       <section className="ov-panel">
         <div className="ov-line"><h2>Machine resources</h2>
-          <Select size="small" aria-label="Resource machine" value={machine.id} onChange={setNode}
-            options={nodes.map(m => ({ value: m.id, label: m.name }))} /></div>
+          {machine && <Select size="small" aria-label="Resource machine" value={machine.id} onChange={setNode}
+            options={nodes.map(m => ({ value: m.id, label: m.name }))} />}</div>
+        {machine ? <>
         <div className="ov-line ov-host"><strong>{machine.hostname || machine.name}</strong>
           <Tag color={machine.status === 'connected' ? 'success' : 'default'}>{machine.status === 'connected' ? 'Online' : machine.status}</Tag></div>
         {machine.status === 'connected' ? <>
@@ -198,6 +198,7 @@ export default function OverviewPage({ projects, machines, fleetError, canViewHo
           {(machine.id !== '__host__' || canViewHostServices) && <ServiceCount key={machine.id} id={machine.id} />}
         </> : <p>Waiting for current machine readings.</p>}
         <div className="ov-line ov-foot"><small>Uptime &middot; {machine.uptime || '-'}</small>{link('Resources', () => onNavigate('resources'))}</div>
+        </> : <p>{machines ? 'Add a machine to see resource usage.' : 'Waiting for machine inventory.'}</p>}
       </section>
     </div>
     <div className="ov-pair">
@@ -224,12 +225,12 @@ export default function OverviewPage({ projects, machines, fleetError, canViewHo
         </button>)}
       </section>
     </div>
-    <section className="ov-panel ov-line ov-security">
+    {canViewHostServices && <section className="ov-panel ov-line ov-security">
       <h2><SafetyCertificateOutlined /> System activity</h2>
       <span>Allowed since restart <b>{fmt(payload.security?.totalAllowed)}</b></span>
       <span>Blocked <b>{fmt(payload.security?.totalBlocked)}</b></span>
       <span>Locked IPs <b>{fmt(payload.security?.lockedCount)}</b></span>
       <span>Incidents (7d) <b>{metricsAvailable ? incidents.length : '-'}</b></span>
-    </section>
+    </section>}
   </div>
 }

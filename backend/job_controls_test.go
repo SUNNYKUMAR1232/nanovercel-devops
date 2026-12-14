@@ -17,7 +17,7 @@ func TestCleanupAndPanelHistory(t *testing.T) {
 		{ID: "b", ProjectID: panel.ID, Status: "ready"},
 	}}
 	if len(visibleHistory(SessionClaims{TenantID: "other", UserID: "admin"}, []Project{p}, appState.Deployments)) != 1 ||
-		len(visibleHistory(SessionClaims{TenantID: "default", UserID: "admin"}, nil, appState.Deployments)) != 1 {
+		len(visibleHistory(SessionClaims{TenantID: "default", UserID: "admin", Role: "owner"}, nil, appState.Deployments)) != 1 {
 		t.Fatal("incorrect history visibility")
 	}
 	check := func(project Project, id, action string, want int) {

@@ -50,7 +50,7 @@ func requireSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 			return
 		}
-		if claims.TenantID != "default" {
+		if !isControlPlaneAdmin(claims) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Admin access required"})
 			return
 		}

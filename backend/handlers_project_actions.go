@@ -31,7 +31,7 @@ func handleProjectAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.ProjectID == "__control_plane__" {
-		if body.Action != "delete-job" || !canManagePanelHistory(claims) {
+		if body.Action != "delete-job" || !isControlPlaneAdmin(claims) {
 			writeJSON(w, 403, map[string]string{"error": "Control plane action unavailable"})
 			return
 		}
@@ -54,6 +54,10 @@ func handleProjectAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if !tenantOwnsProject(claims, *proj) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Project not found"})
+		return
+	}
+	if !isControlPlaneAdmin(claims) && (projectPlacementMachineID(*proj) == "" || projectPlacementMachineID(*proj) == "__host__" || body.Action == "db-seed") {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Local actions require administrator access"})
 		return
 	}
 	switch body.Action {
@@ -131,7 +135,7 @@ func handleProjectAction(w http.ResponseWriter, r *http.Request) {
 		mu.Unlock()
 		writeJSON(w, 200, map[string]any{"ok": err == nil, "output": string(out)})
 	case "delete":
-		if !isStaticStack(proj.Stack) && proj.ServiceName != "" {
+		if projectPlacementMachineID(*proj) == "" && !isStaticStack(proj.Stack) && proj.ServiceName != "" {
 			_ = exec.Command("systemctl", "stop", proj.ServiceName).Run()
 		}
 		mu.Lock()

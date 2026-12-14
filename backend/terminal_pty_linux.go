@@ -18,7 +18,7 @@ var termWSUpgrader = websocket.Upgrader{}
 
 func handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	claims, ok := getRequestClaims(r)
-	if !ok || claims.TenantID != "default" || claims.UserID != "admin" || r.URL.Query().Get("machineId") != "__host__" {
+	if !ok || !isControlPlaneAdmin(claims) || r.URL.Query().Get("machineId") != "__host__" {
 		w.WriteHeader(403)
 		return
 	}

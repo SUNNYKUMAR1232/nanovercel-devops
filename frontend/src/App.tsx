@@ -373,7 +373,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
   }, [activeKey]);
 
   useEffect(() => {
-    if ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
+    if (!admin || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
     let pulseTimer: number | undefined;
     let pulse: (() => void) | undefined;
     // A cancelled render or StrictMode remount should not count as a visit.
@@ -399,7 +399,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
       window.clearInterval(pulseTimer);
       if (pulse) document.removeEventListener('visibilitychange', pulse);
     };
-  }, [activeKey]);
+  }, [activeKey, admin]);
 
   useEffect(() => {
     const onHashChange = () => setActiveKey(getTabFromHash());
@@ -450,6 +450,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
 
         const m: MetricsPayload = await res.json();
         setMetricsPayload((prev) => {
+          if (!m.metrics) return m;
           const prevHist = Array.isArray(prev?.history) ? prev.history : [];
           const serverHist = Array.isArray(m.history) && m.history.length > 0 ? m.history : prevHist;
           const nowSample = {
@@ -806,16 +807,16 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
             <div key={activeKey} data-page={activeKey} ref={animatePage}>
             {activeKey === 'analytics' && (
               <AnalyticsView
-                  projects={projectList(activeProjects)}
+                  projects={projectList(activeProjects, '', admin)}
                   selected={analyticsProject}
                   onSelect={setAnalyticsProject}
                 />
             )}
             {activeKey === 'overview' && (
               <OverviewPage
-                  projects={projectList(activeProjects)}
+                  projects={projectList(activeProjects, '', admin)}
                   machines={fleet.fleet?.machines}
-                  canViewHostServices={!!fleet.fleet?.includeHost}
+                  canViewHostServices={admin}
                   fleetError={fleet.error}
                   metricsPayload={metricsPayload}
                   metricsAvailable={metricsLoaded}
@@ -947,7 +948,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                     ),
                     children: <DomainsPage metricsPayload={metricsPayload} onRefresh={fetchDashboardData} />,
                   },
-                  {
+                  ...(admin ? [{
                     key: 'keys',
                     label: (
                       <span>
@@ -1025,7 +1026,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
                       </span>
                     ),
                     children: <SecretManagerPage />,
-                  },
+                  }] : []),
                   {
                     key: 'backups',
                     label: (
@@ -1236,7 +1237,7 @@ const App: React.FC<AppProps> = ({ isDark, toggleTheme, admin, emailPreferences,
         {logsLoading ? <PageLoader size="panel" label="Loading logs" /> : <div className="nv-log-viewer">{logsContent}</div>}
       </Drawer>
 
-      {aiOpen && <AiAssistantPage key={JSON.stringify([account, workspace])} account={JSON.stringify([account, workspace])} metricsPayload={metricsPayload}
+      {aiOpen && <AiAssistantPage admin={admin} key={JSON.stringify([account, workspace])} account={JSON.stringify([account, workspace])} metricsPayload={metricsPayload}
         onRefresh={fetchDashboardData} onClose={() => setAiOpen(false)} />}
 
     </ConfigProvider>

@@ -11,12 +11,18 @@ import (
 
 func handleMetrics(w http.ResponseWriter, r *http.Request) {
 	claims, _ := getRequestClaims(r)
-	m := getSystemMetrics()
-	tunnel := getCachedTunnelStatus()
+	w.Header().Set("Cache-Control", "no-store")
+	admin := isControlPlaneAdmin(claims)
+	var tunnel TunnelStatus
+	if admin {
+		tunnel = getCachedTunnelStatus()
+	}
+	visibleIDs := make(map[string]bool)
 	mu.RLock()
 	projsSnapshot := make([]Project, 0, len(appState.Projects))
 	for _, p := range appState.Projects {
 		if tenantOwnsProject(claims, p) {
+			visibleIDs[p.ID] = true
 			projsSnapshot = append(projsSnapshot, p)
 		}
 	}
@@ -27,8 +33,17 @@ func handleMetrics(w http.ResponseWriter, r *http.Request) {
 			repairs[p.ID] = routingRepairLocked(p, time.Now().UTC())
 		}
 	}
-	incs := append([]IncidentRecord(nil), appState.Incidents...)
-	mainDomain, mainDomainSSL := getTenantMainDomainLocked(claims.TenantID)
+	incs := make([]IncidentRecord, 0)
+	for _, incident := range appState.Incidents {
+		if admin || visibleIDs[incident.ProjectID] {
+			incs = append(incs, incident)
+		}
+	}
+	var mainDomain string
+	var mainDomainSSL bool
+	if admin || (claims.TenantID != "" && claims.TenantID != "default") {
+		mainDomain, mainDomainSSL = getTenantMainDomainLocked(claims.TenantID)
+	}
 	dnsAutoSnap := appState.DNSAuto
 	groqSnap := appState.GroqAI
 	ghSnap := GitHubConfig{TokenSet: len(appState.GitHubLinks[githubKey(claims)].Encrypted) > 0}
@@ -68,7 +83,7 @@ func handleMetrics(w http.ResponseWriter, r *http.Request) {
 			pubUrl = projectOrigin(p, host, useSSL)
 		} else if isPrimary && baseTunnel != "" {
 			pubUrl = baseTunnel + "/"
-		} else if pubUrl == "" {
+		} else if admin && pubUrl == "" {
 			pubUrl = fmt.Sprintf("http://%s/app/%s/", publicIP, p.ID)
 		}
 		if projectPlacementMachineID(p) != "" {
@@ -110,24 +125,24 @@ func handleMetrics(w http.ResponseWriter, r *http.Request) {
 		d.Log = ""
 		depsSummary[i] = d
 	}
-	rootCheck, wildCheck := getCachedMainDomainDNS(mainDomain)
-
-	writeJSON(w, 200, map[string]any{
-		"metrics":            m,
-		"history":            getHistory(),
-		"projects":           list,
-		"deployments":        depsSummary,
-		"incidents":          incs,
-		"postgres":           getCachedPostgresOverview(),
-		"diskBreakdown":      getCachedDiskBreakdown(),
-		"tunnel":             tunnel,
-		"mainDomain":         mainDomain,
-		"mainDomainSsl":      mainDomainSSL,
-		"mainDomainRoot":     rootCheck,
-		"mainDomainWildcard": wildCheck,
-		"security":           getSecuritySnapshot(),
-		"dnsAuto":            dnsAutoSnap,
-		"groqAi":             groqSnap,
-		"github":             ghSnap,
-	})
+	response := map[string]any{
+		"projects": list, "deployments": depsSummary, "incidents": incs,
+		"mainDomain": mainDomain, "mainDomainSsl": mainDomainSSL, "github": ghSnap,
+		"groqAi": GroqAIConfig{KeySet: groqSnap.KeySet},
+	}
+	// Keep host probes and global settings out of workspace requests.
+	if admin {
+		rootCheck, wildCheck := getCachedMainDomainDNS(mainDomain)
+		response["metrics"] = getSystemMetrics()
+		response["history"] = getHistory()
+		response["postgres"] = getCachedPostgresOverview()
+		response["diskBreakdown"] = getCachedDiskBreakdown()
+		response["tunnel"] = tunnel
+		response["mainDomainRoot"] = rootCheck
+		response["mainDomainWildcard"] = wildCheck
+		response["security"] = getSecuritySnapshot()
+		response["dnsAuto"] = dnsAutoSnap
+		response["groqAi"] = groqSnap
+	}
+	writeJSON(w, http.StatusOK, response)
 }

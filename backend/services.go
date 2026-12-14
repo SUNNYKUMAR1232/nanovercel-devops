@@ -50,7 +50,7 @@ func handleMachineServices(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.URL.Query().Get("id")
 	if id == "__host__" {
-		if claims.TenantID != "default" {
+		if !isControlPlaneAdmin(claims) {
 			w.WriteHeader(403)
 			return
 		}
@@ -64,7 +64,7 @@ func handleMachineServices(w http.ResponseWriter, r *http.Request) {
 	}
 	mu.RLock()
 	for _, m := range appState.Machines {
-		if m.ID == id && (claims.TenantID == "default" || claims.TenantID == m.TenantID) {
+		if m.ID == id && (isControlPlaneAdmin(claims) || claims.TenantID == m.TenantID) {
 			report := serviceReport{Services: m.ServiceStatuses, Updated: m.ServicesUpdated, Offline: !isMachineOnline(m, time.Now())}
 			mu.RUnlock()
 			writeJSON(w, 200, report)

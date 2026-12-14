@@ -112,7 +112,7 @@ export const DomainsPage: React.FC<DomainsPageProps> = ({ metricsPayload, onRefr
         </Space>
       </Card>
 
-      <Card title={<><CloudSyncOutlined /> Auto-DNS Subdomain Provisioning</>}>
+      {metricsPayload.dnsAuto && <Card title={<><CloudSyncOutlined /> Auto-DNS Subdomain Provisioning</>}>
         <Space direction="vertical" size="middle" style={{ width: '100%', maxWidth: 560 }}>
           <Space>
             <Switch checked={autoEnabled} onChange={setAutoEnabled} />
@@ -144,7 +144,7 @@ export const DomainsPage: React.FC<DomainsPageProps> = ({ metricsPayload, onRefr
             Save &amp; Sync DNS Now
           </Button>
         </Space>
-      </Card>
+      </Card>}
     </Space>
   );
 };

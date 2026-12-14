@@ -319,7 +319,7 @@ If the user asks to deploy a GitHub repo URL that is not yet in Projects, includ
 
 	sysPrompt += markdownGuidance + " Apply Markdown only inside the JSON answer string. Escape newlines and quotes for JSON. Do not fence the JSON object."
 	ctxSummary := summary
-	if body.MachineID == "" && claims.UserID == "admin" && claims.TenantID == "default" {
+	if body.MachineID == "" && isControlPlaneAdmin(claims) {
 		ctxSummary = buildNanoVercelContextSummary()
 	}
 	userContent := "LIVE SERVER STATE:\n" + ctxSummary
@@ -613,7 +613,7 @@ func handleAIAutoFix(w http.ResponseWriter, r *http.Request) {
 		}
 		port := body.Port
 		claims, ok := getRequestClaims(r)
-		if !ok || claims.TenantID != "default" || claims.UserID != "admin" {
+		if !ok || !isControlPlaneAdmin(claims) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Local AI deployment requires the control plane administrator"})
 			return
 		}

@@ -36,8 +36,16 @@ test('history controls target only idle projects on the displayed machine', () =
   }
 })
 
-test('service totals include the control plane once and exclude deleted projects', () => {
-  const rows = projectList([{ id: '__control_plane__' }, { deletedAt: '2026-01-01' }, { serviceState: 'failed' }])
+test('workspace lists exclude the control plane even if supplied by the server', () => {
+  const app = { id: 'app', name: 'App' }
+  const projects = [app, { id: '__control_plane__', name: 'Control plane' }]
+  assert.deepEqual(projectList(projects), [app])
+  assert.deepEqual(projectList(projects, 'control'), [])
+  assert.deepEqual(projectList([]), [])
+})
+
+test('admin service totals include the control plane once and exclude deleted projects', () => {
+  const rows = projectList([{ id: '__control_plane__' }, { deletedAt: '2026-01-01' }, { serviceState: 'failed' }], '', true)
   assert.deepEqual(rows.map(serviceHealth), ['live', 'error'])
 })
 

@@ -91,11 +91,15 @@ func getRequestClaims(r *http.Request) (SessionClaims, bool) {
 	return SessionClaims{}, false
 }
 
+func isControlPlaneAdmin(claims SessionClaims) bool {
+	return claims.UserID == "admin" && claims.TenantID == "default" && claims.Role == "owner"
+}
+
 func tenantOwnsProject(claims SessionClaims, p Project) bool {
-	if claims.TenantID == "" || claims.TenantID == "default" {
+	if isControlPlaneAdmin(claims) {
 		return true
 	}
-	return p.TenantID == claims.TenantID
+	return claims.TenantID != "" && claims.TenantID != "default" && p.ID != "__control_plane__" && p.TenantID == claims.TenantID
 }
 
 func getTenantMainDomainLocked(tenantID string) (string, bool) {
@@ -365,7 +369,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		mu.RLock()
 		list := make([]map[string]any, 0)
 		for _, m := range appState.Machines {
-			if claims.TenantID == "default" || m.TenantID == claims.TenantID {
+			if isControlPlaneAdmin(claims) || m.TenantID == claims.TenantID {
 				status := "offline"
 				if m.LastSeen == "" {
 					status = "pending"
@@ -387,7 +391,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		mu.RUnlock()
-		writeJSON(w, http.StatusOK, map[string]any{"machines": list, "workspaceId": claims.TenantID, "includeHost": claims.TenantID == "default", "hostDeployable": runtime.GOOS == "linux" && envOr("NANOVERCEL_REMOTE_ONLY", "false") != "true" && claims.TenantID == "default"})
+		writeJSON(w, http.StatusOK, map[string]any{"machines": list, "workspaceId": claims.TenantID, "includeHost": isControlPlaneAdmin(claims), "hostDeployable": runtime.GOOS == "linux" && envOr("NANOVERCEL_REMOTE_ONLY", "false") != "true" && isControlPlaneAdmin(claims)})
 
 	case http.MethodPost:
 		var body struct {
@@ -448,7 +452,7 @@ func handleMachines(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		machineIndex := -1
 		for i := range appState.Machines {
-			if appState.Machines[i].ID == id && (claims.TenantID == "default" || appState.Machines[i].TenantID == claims.TenantID) {
+			if appState.Machines[i].ID == id && (isControlPlaneAdmin(claims) || appState.Machines[i].TenantID == claims.TenantID) {
 				machineIndex = i
 				break
 			}
@@ -525,7 +529,7 @@ func handleMachineSettings(w http.ResponseWriter, r *http.Request) {
 	idx := -1
 	for i := range appState.Machines {
 		if appState.Machines[i].ID == strings.TrimSpace(body.ID) &&
-			(claims.TenantID == "default" || appState.Machines[i].TenantID == claims.TenantID) {
+			(isControlPlaneAdmin(claims) || appState.Machines[i].TenantID == claims.TenantID) {
 			idx = i
 			break
 		}
@@ -1220,7 +1224,7 @@ func handleAdminMatrix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claims, ok := getRequestClaims(r)
-	if !ok || claims.TenantID != "default" {
+	if !ok || !isControlPlaneAdmin(claims) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Admin access required"})
 		return
 	}

@@ -33,6 +33,7 @@ function Answer({ text }: { text: string }) {
 }
 
 type Props = {
+  admin: boolean
   metricsPayload: MetricsPayload
   onRefresh: () => void
   onClose: () => void
@@ -129,7 +130,7 @@ function ProviderSettings({ config, close, refresh }: {
   </Modal>
 }
 
-export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }: Props) {
+export function AiAssistantPage({ admin, metricsPayload, onRefresh, onClose, account }: Props) {
   const config = metricsPayload.groqAi || {}
   const { fleet, error: fleetError, reload } = useFleet(true)
   const [target, setTarget] = useState<string>()
@@ -233,6 +234,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
       setPlan({ task: task === 'cleanup_storage' ? 'cache' : 'deploy', text, repo: act.repoUrl, projectId: act.projectId, machineId })
       return
     }
+    if (!admin) return reply('This action requires the administrator.')
     modal.confirm({
       title: 'Review action', content: task + ' on ' + (act.projectId || 'the control plane'), okText: 'Run action',
       async onOk() {
@@ -278,7 +280,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
       return
     }
     if (!guidance && !config.keySet) {
-      reply('I don’t have a built-in answer for that yet. Try “What is NanoVercel?”, “Show my projects” or “How do I deploy?”. For open-ended questions, connect a provider in AI settings.')
+      reply('I don’t have a built-in answer for that yet. Try “What is NanoVercel?”, “Show my projects” or “How do I deploy?”. An administrator can connect a provider for open-ended questions.')
       return
     }
     const controller = new AbortController()
@@ -325,7 +327,7 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
         message.info('Check the error text for secrets before sending.')
       }}
       report={text => { reply(text); onRefresh() }} />}
-    {settings && <ProviderSettings config={config} close={() => setSettings(false)} refresh={onRefresh} />}
+    {admin && settings && <ProviderSettings config={config} close={() => setSettings(false)} refresh={onRefresh} />}
     <div className="nv-ai-shade" onClick={onClose} />
     <section ref={panel} className={'nv-ai' + (expanded ? ' nv-ai-wide' : '')}
       role="dialog" aria-label="NanoVercel AI" aria-modal="true"
@@ -334,11 +336,11 @@ export function AiAssistantPage({ metricsPayload, onRefresh, onClose, account }:
         <header>
           <span className="nv-ai-logo"><AssistantMark /></span>
           <div className="nv-ai-name"><strong>NanoVercel AI</strong>
-            <button type="button" onClick={() => setSettings(true)}>
+            {admin && <button type="button" onClick={() => setSettings(true)}>
               {config.keySet ? config.model || config.provider || 'AI connected' : 'Connect AI provider ↗'}
-            </button>
+            </button>}
           </div>
-          <Button type="text" title="AI settings" aria-label="AI settings" icon={<SettingOutlined />} onClick={() => setSettings(true)} />
+          {admin && <Button type="text" title="AI settings" aria-label="AI settings" icon={<SettingOutlined />} onClick={() => setSettings(true)} />}
           {!!messages.length && <Button type="text" disabled={loading} title="Clear chat" aria-label="Clear chat" icon={<DeleteOutlined />}
             onClick={() => modal.confirm({ title: 'Clear this conversation?', content: 'This removes the messages saved in this tab.',
               okText: 'Clear chat', okButtonProps: { danger: true }, onOk: () => { setRestored(0); setMessages([]) } })} />}

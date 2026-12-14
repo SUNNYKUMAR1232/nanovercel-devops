@@ -171,7 +171,7 @@ func handleProjects(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if p.MachineID == "" && p.TenantID != "default" {
+		if p.MachineID == "" && (!isControlPlaneAdmin(claims) || p.TenantID != "default") {
 			mu.Unlock()
 			writeJSON(w, 400, map[string]string{"error": "Select a deployment machine in this workspace"})
 			return
@@ -470,7 +470,7 @@ func handleProjects(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if candidate.MachineID != original.MachineID || candidate.Stack != original.Stack {
-			if candidate.MachineID == "" && candidate.TenantID != "default" {
+			if candidate.MachineID == "" && (!isControlPlaneAdmin(claims) || candidate.TenantID != "default") {
 				mu.Unlock()
 				writeJSON(w, 403, map[string]string{"error": "Select a deployment machine in this workspace"})
 				return
@@ -605,6 +605,12 @@ func handleProjects(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodDelete:
 		id := r.URL.Query().Get("projectId")
+		claims, _ := getRequestClaims(r)
+		// Legacy deletion runs local systemd and filesystem cleanup.
+		if !isControlPlaneAdmin(claims) {
+			writeJSON(w, 403, map[string]string{"error": "Use project trash and machine cleanup"})
+			return
+		}
 		if err := deleteProject(id); err != nil {
 			writeJSON(w, 404, map[string]string{"error": err.Error()})
 			return
