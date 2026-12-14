@@ -155,7 +155,7 @@ func handleAIConfig(w http.ResponseWriter, r *http.Request) {
 			body.Provider = previous.Provider
 		}
 		if body.Provider == "gemini" && (geminiToken() == "" || body.ApiKey != "") {
-			writeJSON(w, 400, map[string]string{"error": "Configure Gemini on the server."})
+			writeJSON(w, 400, map[string]string{"error": "Set GEMINI_API_KEY on the Gemini service and configure matching NANOVERCEL_GEMINI_TOKEN values on both services. Do not submit a Gemini key in this form."})
 			return
 		}
 		if body.Provider == "openrouter" && strings.TrimSpace(body.ApiKey) == "" && providerKey("openrouter") == "" {
