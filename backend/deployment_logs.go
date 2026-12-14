@@ -38,7 +38,7 @@ func visibleDeployment(claims SessionClaims, id string) *DeploymentRecord {
 			continue
 		}
 		if dep.ProjectID == "__control_plane__" {
-			if canManagePanelHistory(claims) {
+			if isControlPlaneAdmin(claims) {
 				return &dep
 			}
 			return nil

@@ -70,7 +70,7 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
   const [selected, setSelected] = useState('')
   const { fleet, error } = source
   const nodes: Node[] = [...(fleet?.machines ?? [])]
-  if (metrics || fleet?.includeHost) nodes.unshift({
+  if (fleet?.includeHost) nodes.unshift({
     ...metrics, id: '__host__', name: controlPlane.name, provider: 'primary',
     lastSeen: metrics?.timestamp, status: metrics && !metricsError ? 'connected' : 'unavailable',
   })
@@ -101,7 +101,7 @@ export function MachinesPage({ source, metrics, metricsError, onAdd, onRefresh }
       }))} />
     </div>
     {error && <Alert type="warning" title="Could not refresh machines. Displayed readings may be stale." />}
-    {metricsError && (metrics || fleet?.includeHost) && <Alert type="warning" title={metricsError} />}
+    {metricsError && (fleet?.includeHost) && <Alert type="warning" title={metricsError} />}
     {!fleet && !error && <PageLoader size="panel" label="Loading machines" />}
     {fleet && !visible.length && <Empty description={nodes.length ? 'No machines match your filters' : 'Add a machine to start monitoring it.'} />}
     {visible.map(m => {

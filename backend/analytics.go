@@ -39,7 +39,7 @@ func analyticsScope(r *http.Request, collecting bool) string {
 	}
 	claims, ok := getRequestClaims(r)
 	if id == "__control_plane__" {
-		if !ok || claims.TenantID == "" {
+		if !ok || !isControlPlaneAdmin(claims) {
 			return ""
 		}
 		// Retain existing visits in the workspace's original dashboard namespace.
@@ -295,7 +295,10 @@ func overviewTraffic(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	scopes := map[string]string{"__control_plane__": "dashboard:" + claims.TenantID}
+	scopes := make(map[string]string)
+	if isControlPlaneAdmin(claims) {
+		scopes["__control_plane__"] = "dashboard:" + claims.TenantID
+	}
 	mu.RLock()
 	for _, p := range appState.Projects {
 		if p.DeletedAt == "" && p.ID != "__control_plane__" && tenantOwnsProject(claims, p) {

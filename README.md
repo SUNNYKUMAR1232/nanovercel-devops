@@ -43,6 +43,8 @@ Connect a GitHub repository, pick a branch and choose a machine. NanoVercel buil
 | Measure visits and custom events | [Set up web analytics](docs/operations.md#live-web-analytics) |
 | Configure GitHub, Google login or demo access | [Manage access](docs/access.md) |
 
+Only the [primary administrator](docs/access.md#control-plane-access) can see and manage the control plane. New users can connect their own machines and deploy projects in their workspace.
+
 ## Try it locally
 
 Use Git, Go 1.26+ and Node.js 24 with npm. From a Bash terminal on Linux or macOS, run the following commands. [Windows instructions](docs/quickstart.md#windows) are also available.

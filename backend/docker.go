@@ -155,11 +155,11 @@ func handleDocker(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	defer mu.Unlock()
 	machines := appState.Machines
-	if id == "__host__" && claims.TenantID == "default" {
+	if id == "__host__" && isControlPlaneAdmin(claims) {
 		machines = []Machine{{ID: id, TenantID: "default"}}
 	}
 	for _, m := range machines {
-		if id != m.ID || (claims.TenantID != "default" && claims.TenantID != m.TenantID) {
+		if id != m.ID || (!isControlPlaneAdmin(claims) && claims.TenantID != m.TenantID) {
 			continue
 		}
 		now := time.Now().UTC()

@@ -99,6 +99,7 @@ type AnalyticsProps = {
 
 export function AnalyticsView({ projects, selected, onSelect }: AnalyticsProps) {
   const project = projects.find(p => p.id === selected) ?? projects[0]
+  if (!project) return <p role="status">Create a project to view web analytics.</p>
   return <LiveReport key={project.id} project={project} projects={projects} onSelect={onSelect} />
 }
 

@@ -123,6 +123,7 @@ func handleDomainCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleDomainConnect(w http.ResponseWriter, r *http.Request) {
+	claims, _ := getRequestClaims(r)
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -147,7 +148,7 @@ func handleDomainConnect(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	idx := -1
 	for i, p := range appState.Projects {
-		if p.ID == body.ProjectID {
+		if p.ID == body.ProjectID && tenantOwnsProject(claims, p) {
 			idx = i
 			break
 		}
@@ -188,13 +189,13 @@ func handleDomainConnect(w http.ResponseWriter, r *http.Request) {
 	go autoProvisionProjectDNS(updated.ID)
 
 	var dnsRes *DomainCheckResult
-	if clean != "" && mode != "clear" {
+	if isControlPlaneAdmin(claims) && clean != "" && mode != "clear" {
 		r := checkDomainDNS(clean)
 		dnsRes = &r
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
-		"project":     updated,
+		"project":     redactProjectForClaims(updated, claims),
 		"domainCheck": dnsRes,
 	})
 }
@@ -370,12 +371,20 @@ func getCachedMainDomainDNS(mainDomain string) (*DomainCheckResult, *DomainCheck
 
 func handleMainDomain(w http.ResponseWriter, r *http.Request) {
 	claims, _ := getRequestClaims(r)
+	if (claims.TenantID == "" || claims.TenantID == "default") && !isControlPlaneAdmin(claims) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Administrator access required"})
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		mu.RLock()
 		md, ssl := getTenantMainDomainLocked(claims.TenantID)
 		mu.RUnlock()
 
+		if !isControlPlaneAdmin(claims) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mainDomain": md, "mainDomainSsl": ssl})
+			return
+		}
 		var rootRes, wildRes *DomainCheckResult
 		if md != "" {
 			if r.URL.Query().Get("refresh") == "1" {
@@ -444,6 +453,10 @@ func handleMainDomain(w http.ResponseWriter, r *http.Request) {
 		}
 		invalidateHostCaches()
 
+		if !isControlPlaneAdmin(claims) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mainDomain": md, "mainDomainSsl": ssl})
+			return
+		}
 		var rootRes, wildRes *DomainCheckResult
 		if md != "" {
 			if appState.DNSAuto.Enabled {

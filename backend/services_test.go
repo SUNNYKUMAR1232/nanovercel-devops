@@ -15,7 +15,7 @@ func TestMachineServiceVisibility(t *testing.T) {
 		tenant, id string
 		code       int
 	}{
-		{"", "node", 401}, {"two", "node", 404}, {"one", "node", 200}, {"default", "node", 200}, {"one", "__host__", 403},
+		{"", "node", 401}, {"two", "node", 404}, {"one", "node", 200}, {"default", "node", 404}, {"default", "__host__", 403}, {"one", "__host__", 403},
 	} {
 		r := httptest.NewRequest("GET", "/api/machines/services?id="+tc.id, nil)
 		if tc.tenant != "" {

@@ -36,7 +36,7 @@ func newRouter() *http.ServeMux {
 	mux.HandleFunc("/api/machines/jobs/report", handleMachineJobReport)
 	mux.HandleFunc("/api/admin/users", requireSuperAdmin(handleAdminUsers))
 	mux.HandleFunc("/api/account/marketing", requireAuth(handleMarketing))
-	mux.HandleFunc("/api/admin/matrix", requireAuth(handleAdminMatrix))
+	mux.HandleFunc("/api/admin/matrix", requireSuperAdmin(handleAdminMatrix))
 	mux.HandleFunc("/api/admin/secrets", requireSuperAdmin(handleAdminSecretCatalog))
 	mux.HandleFunc("/api/admin/secrets/unlock", requireSuperAdmin(handleAdminSecretsUnlock))
 	mux.HandleFunc("/api/admin/secrets/integration", requireSuperAdmin(handleAdminIntegrationSecret))
@@ -78,20 +78,20 @@ func newRouter() *http.ServeMux {
 			"user":                claims,
 			"workspaceName":       wsName,
 		}
-		if authed && claims.Role != "demo" {
+		if authed && isControlPlaneAdmin(claims) {
 			response["publicIp"] = publicIP
 		}
 		writeJSON(w, 200, response)
 	})
 
-	mux.HandleFunc("/api/monitoring/beszel/overview", requireAuth(handleBeszelOverview))
-	mux.HandleFunc("/api/monitoring/beszel/history", requireAuth(handleBeszelHistory))
-	mux.HandleFunc("/api/monitoring/alerts", requireAuth(handleMonitoringAlerts))
+	mux.HandleFunc("/api/monitoring/beszel/overview", requireSuperAdmin(handleBeszelOverview))
+	mux.HandleFunc("/api/monitoring/beszel/history", requireSuperAdmin(handleBeszelHistory))
+	mux.HandleFunc("/api/monitoring/alerts", requireSuperAdmin(handleMonitoringAlerts))
 	mux.HandleFunc("/api/metrics", requireAuth(handleMetrics))
 
 	mux.HandleFunc("/api/projects", requireAuth(handleProjects))
 
-	mux.HandleFunc("/api/projects/primary", requireAuth(handlePrimaryProject))
+	mux.HandleFunc("/api/projects/primary", requireSuperAdmin(handlePrimaryProject))
 
 	mux.HandleFunc("/api/projects/env", requireAuth(handleProjectEnv))
 	mux.HandleFunc("/api/projects/repair-routing", requireAuth(handleRoutingRepair))
@@ -109,31 +109,31 @@ func newRouter() *http.ServeMux {
 	// Real-time SSE Log Stream
 	mux.HandleFunc("/api/projects/logs/stream", requireAuth(handleProjectLogStream))
 
-	mux.HandleFunc("/api/backups/create", requireAuth(handleBackupCreate))
+	mux.HandleFunc("/api/backups/create", requireSuperAdmin(handleBackupCreate))
 	mux.HandleFunc("/api/backups/projects", handleProjectBackups)
 	mux.HandleFunc("/api/machines/backups/report", handleProjectBackupReport)
 
-	mux.HandleFunc("/api/backups/download", requireAuth(handleBackupDownload))
+	mux.HandleFunc("/api/backups/download", requireSuperAdmin(handleBackupDownload))
 
-	mux.HandleFunc("/api/tunnel", requireAuth(handleTunnel))
+	mux.HandleFunc("/api/tunnel", requireSuperAdmin(handleTunnel))
 
-	mux.HandleFunc("/api/domains/check", requireAuth(handleDomainCheck))
+	mux.HandleFunc("/api/domains/check", requireSuperAdmin(handleDomainCheck))
 	mux.HandleFunc("/api/domains/connect", requireAuth(handleDomainConnect))
 	mux.HandleFunc("/api/domains/main", requireAuth(handleMainDomain))
-	mux.HandleFunc("/api/domains/auto-dns", requireAuth(handleAutoDNS))
-	mux.HandleFunc("/api/ai/config", requireAuth(handleAIConfig))
-	mux.HandleFunc("/api/ai/models", requireAuth(handleAIModels))
+	mux.HandleFunc("/api/domains/auto-dns", requireSuperAdmin(handleAutoDNS))
+	mux.HandleFunc("/api/ai/config", requireSuperAdmin(handleAIConfig))
+	mux.HandleFunc("/api/ai/models", requireSuperAdmin(handleAIModels))
 	mux.HandleFunc("/api/ai/chat", requireAuth(handleAIChat))
-	mux.HandleFunc("/api/ai/autofix", requireAuth(handleAIAutoFix))
+	mux.HandleFunc("/api/ai/autofix", requireSuperAdmin(handleAIAutoFix))
 	mux.HandleFunc("/api/github/config", requireAuth(handleGitHubConfig))
 	mux.HandleFunc("/api/github/repos", requireAuth(handleGitHubRepos))
-	mux.HandleFunc("/api/security", requireAuth(handleSecurityConfig))
-	mux.HandleFunc("/api/security/block", requireAuth(handleSecurityBlock))
-	mux.HandleFunc("/api/security/cloudflare", requireAuth(handleSecurityCloudflare))
+	mux.HandleFunc("/api/security", requireSuperAdmin(handleSecurityConfig))
+	mux.HandleFunc("/api/security/block", requireSuperAdmin(handleSecurityBlock))
+	mux.HandleFunc("/api/security/cloudflare", requireSuperAdmin(handleSecurityCloudflare))
 	mux.HandleFunc("/api/terminal/exec", requireAuth(handleTerminalExec))
 	mux.HandleFunc("/api/terminal/ws", requireAuth(handleTerminalWS))
 
-	mux.HandleFunc("/api/system/cleanup", requireAuth(handleSystemCleanup))
+	mux.HandleFunc("/api/system/cleanup", requireSuperAdmin(handleSystemCleanup))
 
 	mux.HandleFunc("/api/webhook/control-plane", handleControlPlaneWebhook)
 

@@ -77,7 +77,7 @@ func TestDeploymentLogVisibility(t *testing.T) {
 	if visibleDeployment(claims, "dep") == nil || visibleDeployment(claims, "panel") != nil || visibleDeployment(SessionClaims{TenantID: "other"}, "dep") != nil {
 		t.Fatal("unexpected log access")
 	}
-	if visibleDeployment(SessionClaims{TenantID: "default", UserID: "admin"}, "panel") == nil {
+	if visibleDeployment(SessionClaims{TenantID: "default", UserID: "admin", Role: "owner"}, "panel") == nil {
 		t.Fatal("panel history unavailable")
 	}
 }

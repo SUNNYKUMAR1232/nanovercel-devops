@@ -42,7 +42,9 @@ func TestAnalyticsRoutes(t *testing.T) {
 	registerAnalytics(mux)
 	request := func(method, host, path, tenant string) int {
 		r := httptest.NewRequest(method, "https://"+host+"/api/analytics"+path, strings.NewReader(`{"visitor":"`+randomHex(16)+`","path":"/pricing?private=1#part","referrer":"https://example.org/path"}`))
-		if tenant != "" {
+		if tenant == "default" {
+			r.AddCookie(&http.Cookie{Name: "nv_session", Value: signTenantSession(SessionClaims{UserID: "admin", TenantID: "default", Role: "owner"})})
+		} else if tenant != "" {
 			r.AddCookie(&http.Cookie{Name: "nv_session", Value: signTenantSession(SessionClaims{TenantID: tenant, UserID: "test"})})
 		}
 		w := httptest.NewRecorder()
@@ -59,10 +61,13 @@ func TestAnalyticsRoutes(t *testing.T) {
 	if request("POST", "localhost", "/event"+control, "") != 403 || request("GET", "localhost", control, "") != 401 {
 		t.Fatal("anonymous control plane access")
 	}
-	if request("POST", "localhost", "/event"+control, "one") != 204 || request("GET", "localhost", control, "one") != 200 {
+	if request("POST", "localhost", "/event"+control, "one") != 403 || request("GET", "localhost", control, "one") != 404 {
+		t.Fatal("workspace accessed control plane traffic")
+	}
+	if request("POST", "localhost", "/event"+control, "default") != 204 || request("GET", "localhost", control, "default") != 200 {
 		t.Fatal("control plane tracking")
 	}
-	for scope, want := range map[string]int{"dashboard:one": 1, "dashboard:two": 0, "project:one:site": 0} {
+	for scope, want := range map[string]int{"dashboard:default": 1, "dashboard:one": 0, "dashboard:two": 0, "project:one:site": 0} {
 		result, err := readTraffic(scope, time.Now())
 		if err != nil || result.Pageviews != want {
 			t.Fatalf("unexpected count for %s", scope)
@@ -98,7 +103,7 @@ func TestOverviewTrafficIsolation(t *testing.T) {
 	w := httptest.NewRecorder()
 	overviewTraffic(w, r)
 	var result struct{ Projects map[string]projectTraffic }
-	if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Projects) != 2 || result.Projects["mine"].Pageviews != 1 || result.Projects["__control_plane__"].Pageviews != 1 || strings.Contains(w.Body.String(), "/private") {
+	if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Projects) != 1 || result.Projects["mine"].Pageviews != 1 || strings.Contains(w.Body.String(), "/private") {
 		t.Fatal("overview must only include totals from accessible projects")
 	}
 }
@@ -107,12 +112,14 @@ func TestLivePresence(t *testing.T) {
 	prev := stateFile
 	defer func() { stateFile = prev }()
 	stateFile = filepath.Join(t.TempDir(), "state.json")
-	tenant := randomHex(8)
-	scope := "dashboard:" + tenant
+	scope := "dashboard:default"
+	previous := presence.scopes[scope]
+	delete(presence.scopes, scope)
+	defer func() { presence.scopes[scope] = previous }()
 	id := randomHex(16)
 	for _, visitor := range []string{id, id, randomHex(16)} {
 		r := httptest.NewRequest("POST", "/api/analytics/event?project=__control_plane__", strings.NewReader(`{"visitor":"`+visitor+`","path":"/","heartbeat":true}`))
-		r.AddCookie(&http.Cookie{Name: "nv_session", Value: signTenantSession(SessionClaims{TenantID: tenant, UserID: "test"})})
+		r.AddCookie(&http.Cookie{Name: "nv_session", Value: signTenantSession(SessionClaims{TenantID: "default", UserID: "admin", Role: "owner"})})
 		w := httptest.NewRecorder()
 		collectVisit(w, r)
 		if w.Code != 204 {

@@ -10,7 +10,7 @@ func TestTerminalMachineRouting(t *testing.T) {
 	defer func() { appState.Machines = old }()
 	appState.Machines = []Machine{{ID: "node", TenantID: "one", LastSeen: time.Now().UTC().Format(time.RFC3339)}, {ID: "offline", TenantID: "one"}}
 	owner := SessionClaims{UserID: "owner", Role: "owner", TenantID: "one"}
-	admin := SessionClaims{UserID: "admin", TenantID: "default"}
+	admin := SessionClaims{UserID: "admin", TenantID: "default", Role: "owner"}
 	t.Setenv("NANOVERCEL_TERMINAL_SSH", "{\"node\":\"production\"}")
 	for _, tc := range []struct {
 		user   SessionClaims

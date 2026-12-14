@@ -39,7 +39,7 @@ func recordLogin(c SessionClaims, method string) {
 
 func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	c, ok := getRequestClaims(r)
-	if !ok || c.UserID != "admin" || c.TenantID != "default" || c.Role != "owner" {
+	if !ok || !isControlPlaneAdmin(c) {
 		http.Error(w, "Admin access required", 403)
 		return
 	}

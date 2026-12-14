@@ -255,7 +255,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   const logGenerationRef = useRef(0);
   const logPaneRef = useRef<HTMLPreElement | null>(null);
 
-  const filtered = projectList(projects, debouncedSearch);
+  const includeHost = source.fleet?.includeHost === true;
+  const filtered = projectList(projects, debouncedSearch, includeHost);
   const trashedProjects = projects.filter((project) => project.deletedAt && project.id !== '__control_plane__');
   const initialLoading = loading && !projects.length;
   const tableRef = useRef<HTMLTableElement>(null);
@@ -274,7 +275,8 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     return () => media.revert();
   }, [hasRows, debouncedSearch]);
 
-  const projectMap = new Map([...projects, controlPlane].map((p) => [p.id, p]));
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  if (includeHost) projectMap.set(controlPlane.id, controlPlane);
 
   const latestByProject = latestDeployments(deployments);
   const latestChange = selectedProject ? latestByProject.get(selectedProject.id) : undefined;
@@ -509,7 +511,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
             { key: 'analytics', label: 'Web Analytics', icon: <BarChartOutlined /> },
             { key: 'build-log', label: 'Build log', icon: <BuildOutlined />, disabled: !latest,
               title: latest ? 'Latest deployment' : 'No deployment recorded yet' },
-            { key: 'logs', label: 'Logs', icon: <FileTextOutlined /> },
+            ...(includeHost && !(record.activeMachineId || record.machineId) ? [{ key: 'logs', label: 'Logs', icon: <FileTextOutlined /> }] : []),
             ...(canViewSecrets ? [
               { type: 'divider' as const },
               { key: 'secrets', label: 'Secrets', icon: <KeyOutlined /> },
@@ -709,7 +711,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   };
 
   const machineLabel = (id?: string) =>
-    id ? source.fleet?.machines?.find(m => m.id === id)?.name || id : 'Control plane';
+    id ? source.fleet?.machines?.find(m => m.id === id)?.name || id : includeHost ? 'Control plane' : 'Unassigned';
 
   const machineName = (project: Project) => machineLabel(project.machineId);
 
@@ -756,7 +758,9 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
     error: 'Live updates unavailable',
   }[depLogConnection];
 
-  const noMatches = (
+  const noMatches = !debouncedSearch.trim() ? (
+    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No projects yet. Choose New Project to get started." />
+  ) : (
     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No projects match your search">
       <Button onClick={() => setSearchText('')}>Clear search</Button>
     </Empty>

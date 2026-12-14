@@ -42,7 +42,7 @@ func terminalTarget(c SessionClaims, id string) (string, int, string) {
 		return "", 400, "Select a machine"
 	}
 	if id == "__host__" {
-		if c.TenantID != "default" || c.UserID != "admin" {
+		if !isControlPlaneAdmin(c) {
 			return "", 403, "Administrator access required"
 		}
 		return "", 200, ""
@@ -50,7 +50,7 @@ func terminalTarget(c SessionClaims, id string) (string, int, string) {
 	mu.RLock()
 	defer mu.RUnlock()
 	for _, m := range appState.Machines {
-		if m.ID != id || !(c.TenantID == "default" && c.UserID == "admin" || c.TenantID == m.TenantID && c.Role == "owner") {
+		if m.ID != id || !(isControlPlaneAdmin(c) || c.TenantID == m.TenantID && c.Role == "owner") {
 			continue
 		}
 		if !isMachineOnline(m, time.Now()) {
